@@ -14,7 +14,7 @@ from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory
 from .commerce.demo import demo_factories
 from .company import load_profiles
 from .config import Settings
-from .db import Store
+from .db import SqliteEngineStore, Store
 from .engine import Engine, api_error
 from .limits import RequestLimiter
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
@@ -91,7 +91,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     except Exception:
         store.close()
         raise
-    engine = Engine(store, config, registry)
+    engine = Engine(SqliteEngineStore(store), config, registry)
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)

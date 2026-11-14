@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from gateway.app import create_app
 from gateway.config import Settings
-from gateway.db import canonical, utcnow
+from gateway.db import utcnow
 from gateway.engine import Engine
 
 AGENT = {"Authorization": "Bearer demo-agent-key"}
@@ -76,10 +76,9 @@ class UnresolvedOrderOperationTests(TestCase):
 
         def concurrent_writer_first(engine, conn, doc):
             # Another writer committed an operation on the same order after this plan was checked.
-            request = {"order_id": doc["input"]["order_id"], "tenant_id": doc["tenant_id"]}
-            conn.execute("INSERT INTO operations VALUES (?,?,?,?,?,?,?,?,?)",
-                         ("op_other", doc["tenant_id"], "int_other", "op_other", "prepared",
-                          canonical(request), None, utcnow(), utcnow()))
+            other = {"id": "op_other", "idempotency_key": "op_other", "tenant_id": doc["tenant_id"],
+                     "order_id": doc["input"]["order_id"]}
+            conn.insert_operation(other, "int_other", utcnow())
             return prepare(engine, conn, doc)
 
         with patch.object(Engine, "_prepare_operation", concurrent_writer_first), \
