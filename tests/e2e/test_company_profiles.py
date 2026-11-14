@@ -323,3 +323,21 @@ class WorkspaceAndCapabilityTests(TestCase):
         self.assertEqual(replay.status_code, 200, replay.text)
         self.assertEqual((replay.json()["status"], replay.json()["receipt"]), ("succeeded", first.json()["receipt"]))
         self.assertEqual(self.provider_returns(), 1)
+
+    def test_idempotent_replay_after_a_disable_returns_the_stored_intent_but_a_new_key_is_refused(self):
+        self.start(profile())
+        request = {"capability": "returns.create", "input": {"order_id": "ord_1001", "reason": "too small"},
+                   "constraints": {"max_fee_cents": 0}}
+        keyed = {**AGENT, "Idempotency-Key": "return-ord-1001"}
+        created = self.client.post("/v1/intents", headers=keyed, json=request).json()
+        self.assertEqual(created["status"], "pending_approval", created)
+        self.app.state.profiles["maison_demo"] = CompanyProfile.model_validate(
+            profile(capabilities=["products.search", "orders.track"], bindings={"read": "shop"}))
+        before = self.intents()
+        replay = self.client.post("/v1/intents", headers=keyed, json=request)
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(replay.json()["id"], created["id"])
+        fresh = self.client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": "return-ord-1001-b"}, json=request)
+        self.assertEqual(fresh.status_code, 403, fresh.text)
+        self.assertEqual(fresh.json()["detail"]["code"], "capability_not_enabled")
+        self.assertEqual((self.intents(), self.provider_returns()), (before, 0))
