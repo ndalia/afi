@@ -53,3 +53,4 @@ These have no safe default and are recorded here so nobody invents an answer.
 | D7 | Write path: `returnCreate` (immediately `OPEN`, approval is ours) or `returnRequest` (`REQUESTED`, merchant approves in Shopify), plus the concurrency agreement above | merchant + viraj.p | write enablement |
 | D8 | Region and currency, eligible line-item scope (for example, no exchanges or gift cards), return window, and approved fees (return shipping and restocking) as provider-side amounts | merchant | policy, fee bounds |
 | D9 | Verifier source: the gateway's own readback via the `return` query, or an independent channel such as `returns/*` webhooks | Bot 04 + 00 | verification |
+| D10 | Whether to accept manual-only writes: a write binding under `reconcile_by="none"`, where every ambiguous outcome goes to manual review | viraj.p | write enablement |

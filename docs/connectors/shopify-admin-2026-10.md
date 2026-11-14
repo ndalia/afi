@@ -140,8 +140,8 @@ Status transitions are described in [returns apps](https://shopify.dev/docs/apps
 | Provider signal | v1 error |
 | - | - |
 | `userErrors.code` `NOT_FOUND`, `INVALID`, `INVALID_STATE`, `ALREADY_EXISTS`, `GREATER_THAN*`/`LESS_THAN*`, `MISSING_PERMISSION` | `KnownRejection` |
-| `THROTTLED`, HTTP 401 or 403 (invalid or expired token), cost limit exceeded, `X-Shopify-API-Version` mismatch | `SafePreDispatchFailure` (nothing executed) |
-| Connect or read timeout after the request was sent, HTTP 5xx, `INTERNAL_ERROR`, a 200 without `return` and without `userErrors` | `AmbiguousOutcome` |
+| Connect failure before anything was sent, `THROTTLED`, HTTP 401 or 403 (invalid or expired token), cost limit exceeded, `X-Shopify-API-Version` mismatch | `SafePreDispatchFailure` (nothing executed) |
+| Read timeout after the request was sent, HTTP 5xx, `INTERNAL_ERROR`, a 200 without `return` and without `userErrors` | `AmbiguousOutcome` |
 | Readback missing fields, wrong customer or order, line item or quantity mismatch, unexpected status | `InvalidEvidence` |
 | `return(id:)` or `order(id:)` unavailable or throttled during reconciliation | `VerificationUnavailable` |
 
