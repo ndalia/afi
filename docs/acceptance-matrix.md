@@ -2,7 +2,7 @@
 
 Requirement-to-evidence map for the agent gateway, kept by verification (brief 08). Interfaces, shared-file slots and open decisions are tracked in the [integration log](devin/integration-log.md), which lands with #6.
 
-Recorded on 2026-11-13 against `main` at `e970fa2`, Python 3.12.16. Suites that are still in review are named by PR. A result counts only for the environment it ran in.
+Recorded on 2026-11-13 against `main` at `cfe7a1d`, Python 3.12.16. Suites that are still in review are named by PR. A result counts only for the environment it ran in.
 
 ## Evidence levels
 
@@ -24,13 +24,13 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 
 | Suite | Location | PR | Tests | Last observed |
 | --- | --- | --- | --- | --- |
-| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/` | on `main` | 59 | pass (59 OK on `e970fa2`) |
+| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/` | on `main` | 81 | pass (81 OK on `cfe7a1d`) |
 | Tenant and customer isolation | `tests/isolation/` | [#5](https://github.com/ndalia/afi/pull/5) | 16 | pass |
 | Cross-process crash recovery | `tests/e2e/test_crash_recovery.py`, `tests/e2e/_crash_child.py` | [#8](https://github.com/ndalia/afi/pull/8) | 5 | 4 pass, 1 xfail (F-01) |
 | Decision rules, approvals and concurrency | `tests/evaluation/` | [#13](https://github.com/ndalia/afi/pull/13) | 12 | pass |
-| Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | [#17](https://github.com/ndalia/afi/pull/17) (on #14) | 27 | pass on #14 `d62a322` (108 OK in total) |
+| Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | [#17](https://github.com/ndalia/afi/pull/17) | 27 | pass (108 OK on `main` + #17) |
 
-With `main` plus #5, #8 and #13 merged locally, the suite reports `Ran 92 tests … OK (expected failures=1)`. To reproduce, run `python -m unittest discover -s tests -v` on that tree.
+With `main` plus #5, #8, #13 and #17 merged locally, the suite reports `Ran 141 tests … OK (expected failures=1)`. To reproduce, run `python -m unittest discover -s tests -v` on that tree.
 
 ## PRD functional requirements (PRD §7)
 
@@ -67,7 +67,7 @@ Test names are unittest method names. `gw` is `tests/test_gateway.py`, `bd` is `
 | PRO 01 | Protocol adapter conformance | 09 | — | — | Protocol tests | — | — | blocked | No MCP or A2A adapter on `main` |
 | OPT 01 | Proposed change evaluated before publication | 16 | — | — | Gated publication | — | — | blocked | No optimizer on `main` |
 
-## Company profiles (brief 00 extension, [#14](https://github.com/ndalia/afi/pull/14))
+## Company profiles (brief 00 extension, merged in [#14](https://github.com/ndalia/afi/pull/14))
 
 | ID | Scenario | Evidence | Test (`cp`) | Result | Remaining gate |
 | --- | --- | --- | --- | --- | --- |
@@ -124,7 +124,7 @@ The eight-step full-platform scenario and demonstrations A to D in brief 08 are 
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (92 with #5, #8 and #13; 108 on #17) |
+| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (81 on `main`; 141 with #5, #8, #13 and #17) |
 | OpenAPI drift | `python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` | pass, no diff |
 | Package install | `python -m pip install -e .` in a fresh venv | pass; `gateway/static` ships `app.js`, `index.html`, `styles.css` |
 | UI tests | — | not run (06) |
