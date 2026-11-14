@@ -37,7 +37,7 @@ class Engine:
     def __init__(self, store: Store, settings: Settings, registry: ConnectorRegistry | None = None):
         self.store, self.settings = store, settings
         # Every read, write and verification goes through the tenant's own connectors.
-        self.registry = registry or ConnectorRegistry.from_profiles(load_profiles(None), demo_factories(store))
+        self.registry = registry or ConnectorRegistry.from_profiles(load_profiles(None).values(), demo_factories(store))
 
     def capabilities(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
