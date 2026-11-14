@@ -26,9 +26,9 @@ CAPABILITY_ROLES: dict[str, tuple[Role, ...]] = {
     "orders.track": ("read",),
     "returns.create": ("read", "write", "verify"),
 }
-SECRET_KEY_PARTS = frozenset({"secret", "secrets", "token", "password", "passwd", "pwd", "key", "apikey",
-                              "bearer", "auth", "authorization", "credential", "credentials", "private",
-                              "signing", "signature", "cookie", "session"})
+SECRET_KEY_PARTS = frozenset({"key", "pwd", "auth", "private", "signing", "signature", "cookie", "session"})
+SECRET_KEY_WORDS = ("secret", "token", "password", "passwd", "apikey", "bearer", "credential",
+                    "authorization", "privatekey", "signingkey")
 IDENTIFIER = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
 
 
@@ -57,7 +57,7 @@ class ConnectorConfig(_Strict):
     def no_inline_secrets(cls, settings):
         for key in settings:
             parts = set(re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key).lower()))
-            if parts & SECRET_KEY_PARTS:
+            if parts & SECRET_KEY_PARTS or any(word in "".join(parts) for word in SECRET_KEY_WORDS):
                 raise ValueError(f"setting {key!r} looks like a secret; use credential_ref")
             value = settings[key]
             if isinstance(value, str) and "@" in value and "://" in value:

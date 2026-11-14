@@ -75,6 +75,7 @@ class ProfileValidationTests(TestCase):
 
     def test_secret_detection_covers_key_name_variants_and_url_userinfo(self):
         for key, value in [("signing_key", "x"), ("privateKey", "x"), ("bearer", "x"), ("X-Api-Key", "x"),
+                           ("clientsecret", "x"), ("authtoken", "x"), ("APISecret", "x"),
                            ("base_url", "https://user:pw@erp.example.com")]:
             doc = profile()
             doc["connectors"][0]["settings"] = {key: value}
