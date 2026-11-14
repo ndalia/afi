@@ -72,5 +72,8 @@ The adapter registers as a `ConnectorConfig` with `kind="shopify"` in the per-co
 (`gateway/company.py`). Its `settings` (str/int/bool only, with no secret-looking keys) are
 `shop_domain`, `api_version` (pinned), `write_enabled` (`false`), and `reconcile_by`
 (`"order_diff"` or `"none"`). The Shopify credential is named only by the separate
-`credential_ref` field. The profile refuses non-demo connectors unless that reference resolves to a non-empty
-value in the environment, and it never holds a secret value.
+`credential_ref` field, and the profile never holds a secret value. If that reference is unset or
+resolves to an empty value, `CompanyProfile.connector_status` reports the connector as
+`missing_credentials`, and every capability bound to it stays unavailable (fail closed). Until a
+`shopify` factory is registered, `kind="shopify"` is an unsupported kind: the gateway refuses to
+start with a profile that names it and never falls back to demo commerce (fail closed).
