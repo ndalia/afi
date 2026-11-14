@@ -94,15 +94,19 @@ class CompanyProfile(_Strict):
         unknown = sorted(set(self.capability_bindings) - set(self.capabilities))
         if unknown:
             raise ValueError(f"capability_bindings for capabilities not enabled: {unknown}")
-        for capability in self.capabilities:
-            for role in CAPABILITY_ROLES[capability]:
-                bound = self.binding(capability, role)
+        for bindings in (self.bindings, *self.capability_bindings.values()):
+            for role in ("read", "write", "verify"):
+                bound = getattr(bindings, role)
                 if bound is None:
-                    raise ValueError(f"{capability} needs a {role} binding")
+                    continue
                 if bound not in by_id:
                     raise ValueError(f"{role} binding {bound!r} is not a configured connector")
                 if role not in by_id[bound].roles:
                     raise ValueError(f"connector {bound!r} does not declare the {role} role")
+        for capability in self.capabilities:
+            for role in CAPABILITY_ROLES[capability]:
+                if self.binding(capability, role) is None:
+                    raise ValueError(f"{capability} needs a {role} binding")
         demo = [c.id for c in self.connectors if c.kind == "demo"]
         if self.environment == "mock" and len(demo) != len(self.connectors):
             raise ValueError("mock profiles may only use demo connectors")

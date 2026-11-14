@@ -39,6 +39,15 @@ class ProfileValidationTests(TestCase):
         p = CompanyProfile.model_validate(profile(capabilities=["products.search", "orders.track"],
                                                   bindings={"read": "erp_api"}))
         self.assertIsNone(p.connector_for("orders.track", "write"))
+        for bindings in ({"read": "erp_api", "write": "ghost"}, {"read": "erp_api", "verify": "returns_hook"}):
+            with self.assertRaises(ValidationError, msg=bindings):
+                CompanyProfile.model_validate(profile(capabilities=["orders.track"], bindings=bindings))
+
+    def test_shadowed_default_bindings_are_still_validated(self):
+        with self.assertRaisesRegex(ValidationError, "not a configured connector"):
+            CompanyProfile.model_validate(profile(
+                capabilities=["orders.track"], bindings={"read": "ghost"},
+                capability_bindings={"orders.track": {"read": "erp_api"}}))
 
     def test_capability_bindings_override_defaults_per_capability(self):
         doc = profile(capability_bindings={"products.search": {"read": "returns_hook"}})
