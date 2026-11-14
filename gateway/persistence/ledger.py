@@ -24,6 +24,9 @@ OPERATION_FIELDS = frozenset({
     "escalated_at", "last_error_class"})
 
 
+OPERATORS = ("worker", "system", "operator")
+
+
 def canonical_hash(value) -> str:
     """Stable fingerprint of a JSON-compatible value (sorted keys, no whitespace)."""
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -307,6 +310,7 @@ class Ledger:
         entry; terminal and escalated states close the outbox and release the lease. The row is locked first;
         then, in the same transaction, moving to dispatching re-checks the grant and `guard(row)` runs. Any
         reasons raise PreconditionFailed and nothing is written."""
+        self._require(ctx, *OPERATORS)
         if expected_state in TERMINAL:
             return False
         unknown = set(fields) - OPERATION_FIELDS
@@ -366,6 +370,7 @@ class Ledger:
     def schedule(self, ctx: TenantContext, op_id: str, next_attempt_at: datetime,
                  lease_token: int | None = None) -> bool:
         """Release the lease and make the operation's open outbox entries due at `next_attempt_at`."""
+        self._require(ctx, *OPERATORS)
         fence = " AND lease_token = %s AND lease_expires_at > now()" if lease_token is not None else ""
         with self._tx(ctx) as conn:
             row = conn.execute(f"""UPDATE operations SET next_attempt_at = %s, lease_owner = NULL,
@@ -382,6 +387,7 @@ class Ledger:
 
     def record_evidence(self, ctx: TenantContext, op_id: str, *, outcome: str, connector_id: str, document: dict) -> int:
         """Append immutable verification evidence observed from the authoritative source."""
+        self._require(ctx, *OPERATORS)
         with self._tx(ctx) as conn:
             return conn.execute("""INSERT INTO verification_evidence (tenant_id, operation_id, outcome, connector_id, document)
                                    VALUES (%s, %s, %s, %s, %s) RETURNING id""",
@@ -389,6 +395,11 @@ class Ledger:
 
     def evidence(self, ctx: TenantContext, op_id: str) -> list[dict]:
         with self._tx(ctx) as conn:
+            op = conn.execute("SELECT intent_id FROM operations WHERE tenant_id = %s AND id = %s",
+                              (ctx.tenant_id, op_id)).fetchone()
+            if op is None:
+                raise NotFound("operation not found")
+            self._intent(conn, ctx, op["intent_id"])
             return conn.execute("SELECT * FROM verification_evidence WHERE tenant_id = %s AND operation_id = %s ORDER BY id",
                                 (ctx.tenant_id, op_id)).fetchall()
 
