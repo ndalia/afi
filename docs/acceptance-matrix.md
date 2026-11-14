@@ -2,7 +2,7 @@
 
 Requirement-to-evidence map for the agent gateway, kept by verification (brief 08). Interfaces, shared-file slots and open decisions are tracked in the [integration log](devin/integration-log.md), which lands with #6.
 
-Recorded on 2026-11-13 against `main` at `cfe7a1d`, Python 3.12.16. Suites that are still in review are named by PR. A result counts only for the environment it ran in.
+Recorded on 2026-11-13 against `main` at `ec40f28`, Python 3.12.16. Suites that are still in review are named by PR. A result counts only for the environment it ran in.
 
 ## Evidence levels
 
@@ -24,13 +24,13 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 
 | Suite | Location | PR | Tests | Last observed |
 | --- | --- | --- | --- | --- |
-| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/` | on `main` | 81 | pass (81 OK on `cfe7a1d`) |
+| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/` | on `main` | 81 | pass |
 | Tenant and customer isolation | `tests/isolation/` | [#5](https://github.com/ndalia/afi/pull/5) | 16 | pass |
 | Cross-process crash recovery | `tests/e2e/test_crash_recovery.py`, `tests/e2e/_crash_child.py` | [#8](https://github.com/ndalia/afi/pull/8) | 5 | 4 pass, 1 xfail (F-01) |
 | Decision rules, approvals and concurrency | `tests/evaluation/` | [#13](https://github.com/ndalia/afi/pull/13) | 12 | pass |
-| Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | [#17](https://github.com/ndalia/afi/pull/17) | 27 | pass (108 OK on `main` + #17) |
+| Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | on `main` ([#17](https://github.com/ndalia/afi/pull/17)) | 27 | pass (108 OK on `main` at `ec40f28`) |
 
-With `main` plus #5, #8, #13 and #17 merged locally, the suite reports `Ran 141 tests … OK (expected failures=1)`. To reproduce, run `python -m unittest discover -s tests -v` on that tree.
+With `main` plus #5, #8 and #13 merged locally, the suite reports `Ran 141 tests … OK (expected failures=1)`. To reproduce, run `python -m unittest discover -s tests -v` on that tree.
 
 ## PRD functional requirements (PRD §7)
 
@@ -124,7 +124,7 @@ The eight-step full-platform scenario and demonstrations A to D in brief 08 are 
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (81 on `main`; 141 with #5, #8, #13 and #17) |
+| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (108 on `main`; 141 with #5, #8 and #13) |
 | OpenAPI drift | `python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` | pass, no diff |
 | Package install | `python -m pip install -e .` in a fresh venv | pass; `gateway/static` ships `app.js`, `index.html`, `styles.css` |
 | UI tests | — | not run (06) |
@@ -150,5 +150,5 @@ These stay open until people supply them. Verification does not decide them.
 | ID | Finding | Owner | Status |
 | --- | --- | --- | --- |
 | F-01 | After a crash leaves a write unresolved, a new request for the same order is planned and written under a new key | 01 (engine), reviewed by 04 | Open: xfail in #8 |
-| F-02 | Secrets under unflagged or compound key names, and URLs with `user:pw@`, passed profile validation | 00 | Fixed in #14, now a passing test in #17 |
-| F-03 | A rejected inline secret was echoed in the startup error | 00 | Fixed in #14, now a passing test in #17 |
+| F-02 | Secrets under unflagged or compound key names, and URLs with `user:pw@`, passed profile validation | 00 | Fixed in #14, now a passing test on `main` (#17) |
+| F-03 | A rejected inline secret was echoed in the startup error | 00 | Fixed in #14, now a passing test on `main` (#17) |

@@ -1,6 +1,6 @@
 # Verification report
 
-Recorded on 2026-11-13 against `main` at `cfe7a1d` with Python 3.12.16, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1 and httpx 0.28.1. This report covers the local reference implementation only. It is not evidence of production readiness. Requirement-by-requirement results are in [acceptance-matrix.md](acceptance-matrix.md).
+Recorded on 2026-11-13 against `main` at `ec40f28` with Python 3.12.16, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1 and httpx 0.28.1. This report covers the local reference implementation only. It is not evidence of production readiness. Requirement-by-requirement results are in [acceptance-matrix.md](acceptance-matrix.md).
 
 ## What was run
 
@@ -12,9 +12,8 @@ python scripts/export_openapi.py && git diff --exit-code docs/openapi.json
 
 | Tree | Tests | Result |
 | --- | --- | --- |
-| `main` (includes company profiles, [#14](https://github.com/ndalia/afi/pull/14)) | 81 | OK |
-| `main` + profile verification [#17](https://github.com/ndalia/afi/pull/17) | 108 | OK |
-| `main` + isolation [#5](https://github.com/ndalia/afi/pull/5) + crash recovery [#8](https://github.com/ndalia/afi/pull/8) + evaluation [#13](https://github.com/ndalia/afi/pull/13) + #17, merged locally | 141 | OK (expected failures=1, F-01) |
+| `main` (includes company profiles [#14](https://github.com/ndalia/afi/pull/14) and their verification [#17](https://github.com/ndalia/afi/pull/17)) | 108 | OK |
+| `main` + isolation [#5](https://github.com/ndalia/afi/pull/5) + crash recovery [#8](https://github.com/ndalia/afi/pull/8) + evaluation [#13](https://github.com/ndalia/afi/pull/13), merged locally | 141 | OK (expected failures=1, F-01) |
 
 The exported OpenAPI matched the committed `docs/openapi.json`. A fresh virtual environment installed the package with `gateway/static` (`app.js`, `index.html`, `styles.css`). The Starlette `TestClient` deprecation warning still appears and does not fail the run.
 
