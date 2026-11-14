@@ -10,6 +10,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from .auth import DEMO_PRINCIPALS, Principal
+from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory
+from .commerce.demo import demo_factories
 from .company import load_profiles
 from .config import Settings
 from .db import Store
@@ -23,7 +25,6 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Investigation stays available when writes are paused: reconcile only reads the provider.
 INVESTIGATION_ROUTES = {("POST", "/v1/intents/{intent_id}/reconcile")}
 
-SUPPORTED_CONNECTOR_KINDS = frozenset({"demo"})
 
 
 class ConsoleAssets(StaticFiles):
@@ -88,13 +89,22 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     if config.cache_ttl_seconds < 0 or config.approval_ttl_seconds < 0:
         raise ValueError("TTLs cannot be negative")
     profiles = load_profiles(config.company_config)
-    unsupported = sorted({f"{p.tenant_id}:{c.id} ({c.kind})" for p in profiles.values()
-                          for c in p.connectors if c.kind not in SUPPORTED_CONNECTOR_KINDS})
-    if unsupported:
-        raise RuntimeError("No connector implementation is registered for: " + ", ".join(unsupported)
-                           + ". The gateway will not fall back to demo commerce.")
     store = Store(config.db_path)
-    engine = Engine(store, config)
+    factories = {**demo_factories(store), "http": http_factory}
+    unsupported = sorted({f"{p.tenant_id}:{c.id} ({c.kind})" for p in profiles.values()
+                          for c in p.connectors if c.kind not in factories})
+    try:
+        if unsupported:
+            raise RuntimeError("No connector implementation is registered for: " + ", ".join(unsupported)
+                               + ". The gateway will not fall back to demo commerce.")
+        registry = ConnectorRegistry.from_profiles(profiles.values(), factories)
+    except ConnectorConfigError as exc:
+        store.close()
+        raise RuntimeError(f"{exc}. The gateway will not fall back to demo commerce.") from exc
+    except Exception:
+        store.close()
+        raise
+    engine = Engine(store, config, registry)
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
@@ -116,6 +126,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.settings = config
     app.state.limiter = limiter
     app.state.profiles = profiles
+    app.state.registry = registry
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)

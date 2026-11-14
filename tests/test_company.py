@@ -171,8 +171,19 @@ class WorkspaceHttpTests(TestCase):
         self.assertEqual(client.get("/v1/workspace").status_code, 401)
 
     def test_startup_refuses_connector_kinds_without_an_implementation(self):
-        with self.assertRaisesRegex(RuntimeError, "will not fall back to demo commerce"):
-            create_app(settings=Settings(db_path=":memory:", company_config=str(EXAMPLE)))
+        with TemporaryDirectory() as temp:
+            doc = CompanyProfile.model_validate(json.loads(EXAMPLE.read_text())).model_dump(mode="json")
+            doc["connectors"][0]["kind"] = "shopify"
+            path = Path(temp, "shopify.json")
+            path.write_text(json.dumps(doc))
+            with self.assertRaisesRegex(RuntimeError, "will not fall back to demo commerce"):
+                create_app(settings=Settings(db_path=":memory:", company_config=str(path)))
+
+    def test_http_company_without_its_credentials_serves_no_capability(self):
+        client = self.client(company_config=str(EXAMPLE))
+        self.assertEqual(client.get("/v1/capabilities", headers=AGENT).json()["capabilities"], [])
+        self.assertEqual(client.app.state.registry.tenant("example_co").status,
+                         {"erp_api": "missing_credentials", "returns_hook": "missing_credentials"})
 
     def test_disabled_connector_stops_its_capabilities(self):
         with TemporaryDirectory() as temp:

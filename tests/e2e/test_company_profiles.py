@@ -80,7 +80,7 @@ class FailClosedStartupTests(TestCase):
         for value in absent:
             self.assertNotIn(value, result.stderr)
 
-    def test_unimplemented_connector_kind_refuses_startup_even_with_credentials_present(self):
+    def test_http_connector_without_the_required_guarantees_refuses_startup(self):
         with ProfileDir(http_profile()) as path:
             result = start_server_process(path, ACME_ERP_KEY=SECRET_VALUE)
         self.assert_refused(result, SECRET_VALUE, INTERNAL_URL)
@@ -101,11 +101,14 @@ class FailClosedStartupTests(TestCase):
                 with self.subTest(path=path):
                     self.assert_refused(start_server_process(path))
 
-    def test_disabled_unimplemented_connector_still_refuses(self):
+    def test_disabled_connector_leaves_the_gateway_running_for_other_companies(self):
         doc = http_profile()
         doc["connectors"][0]["enabled"] = False
         with ProfileDir(doc) as path:
-            self.assert_refused(start_server_process(path, ACME_ERP_KEY=SECRET_VALUE))
+            result = start_server_process(path, ACME_ERP_KEY=SECRET_VALUE)
+        # The company's capabilities fail closed on their own; startup is not a global kill switch.
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(SECRET_VALUE, result.stderr)
 
     def test_production_mode_still_refuses_with_a_valid_mock_profile(self):
         with ProfileDir(profile()) as path:

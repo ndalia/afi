@@ -2,8 +2,9 @@
 
 Implemented in `gateway/commerce/`. This is the boundary between the gateway's
 authorization/execution service and a company's own systems. It is local
-reference code: only the mock fixture connector exists today, and nothing here
-proves the guarantees of a real provider.
+reference code: the connectors that exist today are the local mock fixture and
+the generic `http` kind, and nothing here proves the guarantees of a real
+provider.
 
 ## Roles and per-tenant bindings
 
@@ -69,7 +70,7 @@ status all match the approved request.
 | `VerificationUnavailable` | Lookup could not run | Leave unresolved; distinct from "not found" |
 
 `AmbiguousWrite` and `BusinessConflict` in `gateway/connectors.py` remain as
-aliases of `AmbiguousOutcome` and `KnownRejection`.
+aliases of `AmbiguousOutcome` and `KnownRejection`; that module holds nothing else.
 
 ## Guarantees and pinning
 
@@ -118,3 +119,24 @@ python -m gateway.commerce.fake_provider --port 8100 --db data/fake-provider.db 
 Inject one-shot faults with `POST /_admin/faults` (`{"operation": "create_return", "mode": "commit_then_timeout"}`, admin bearer token) and inspect everything it committed with `GET /_admin/returns`. Modes: `commit_then_timeout`, `timeout` (no commit), `conflict`, `malformed`, `foreign_record`, `unavailable`, `stale`. Duplicate requests under one key replay the original record; a changed payload under the same key returns 409 `idempotency_key_reused`.
 
 `tests/fake_provider/` runs it as a subprocess and shows that a gateway rollback leaves the provider's commit in place, that reconciliation by operation key finds the original without a second create, and that a restart keeps committed effects. Its semantics are what that file implements. It is not evidence for any real provider: each pilot adapter has to prove its own idempotency and lookup behavior in a sandbox.
+
+## How the engine uses it
+
+`Engine` holds a `ConnectorRegistry` and never touches a provider directly:
+
+- reads and ownership/eligibility evidence come from
+  `registry.tenant(tenant_id).reader(capability)`, called outside the gateway
+  transaction so no database lock is held across a provider call;
+- `_prepare_operation` stores the worker's request shape on the operation,
+  including `connector_pin` from `TenantConnectors.pin(capability)`;
+- the write uses `pinned_writer(pin)` and reconciliation `pinned_verifier(pin)`,
+  so a repointed or removed connector fails closed instead of resolving an
+  operation it never performed;
+- reconciliation passes the operation's own customer in `CommerceContext`, never
+  the operator's empty one, and typed outcomes map to intent state:
+  `KnownRejection` and `SafePreDispatchFailure` fail the operation (`failed`,
+  `aborted`), everything else leaves it unresolved until an authoritative lookup.
+
+A company whose write or verify connector is unbound (disabled, missing
+credentials) is denied at planning with `connector_unavailable`; no other
+company is affected.

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from gateway.app import create_app
 from gateway.config import Settings
-from gateway.connectors import DemoCommerce
+from gateway.commerce.demo import DemoConnector
 
 CHILD = Path(__file__).with_name("_crash_child.py")
 ALICE = {"Authorization": "Bearer demo-agent-key"}
@@ -101,7 +101,7 @@ class CrashRecoveryTests(TestCase):
     def test_evidence_temporarily_unavailable_after_restart_then_recovers(self):
         intent = self.crash("after_write")
         self.restart()
-        with patch.object(DemoCommerce, "find_return", side_effect=ConnectionError("provider down")):
+        with patch.object(DemoConnector, "find_return", side_effect=ConnectionError("provider down")):
             unavailable = self.reconcile(intent)
         self.assertEqual(unavailable["status"], "verification_pending")
         self.assertEqual(unavailable["error"]["code"], "verification_unavailable")

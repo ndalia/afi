@@ -96,7 +96,7 @@ class ExecutionBoundaryTests(TestCase):
     def test_timeout_before_write_stays_uncertain_without_blind_retry(self):
         app, client = self.client_for()
         intent = self.submit_return(client).json()
-        with patch.object(app.state.engine.connector, "create_return", side_effect=TimeoutError) as create:
+        with patch.object(app.state.engine.registry.tenant("maison_demo").writer("returns.create"), "create_return", side_effect=TimeoutError) as create:
             approved = self.approve(client, intent)
             repeated = self.approve(client, intent)
             reconciled = client.post(f"/v1/intents/{intent['id']}/reconcile", headers=OPERATOR)
@@ -138,7 +138,7 @@ class ExecutionBoundaryTests(TestCase):
     def test_malformed_provider_evidence_cannot_be_reported_as_success(self):
         app, client = self.client_for()
         intent = self.submit_return(client).json()
-        connector = app.state.engine.connector
+        connector = app.state.engine.registry.tenant("maison_demo").writer("returns.create")
         with patch.object(connector, "find_return", return_value={"status": "created"}):
             response = self.approve(client, intent)
         self.assertEqual(response.status_code, 200, response.text)
@@ -159,12 +159,11 @@ class ExecutionBoundaryTests(TestCase):
             with self.subTest(field=field):
                 app, client = self.client_for()
                 intent = self.submit_return(client).json()
-                connector = app.state.engine.connector
+                connector = app.state.engine.registry.tenant("maison_demo").writer("returns.create")
                 original = connector.find_return
 
-                def mismatched(*, tenant_id, idempotency_key):
-                    resource = original(tenant_id=tenant_id, idempotency_key=idempotency_key)
-                    return {**resource, field: bad_value}
+                def mismatched(ctx, operation_key):
+                    return {**original(ctx, operation_key).model_dump(), field: bad_value}
 
                 with patch.object(connector, "find_return", side_effect=mismatched):
                     response = self.approve(client, intent)
