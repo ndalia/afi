@@ -5,15 +5,12 @@ semantics before it may be used for autonomous writes.
 """
 from typing import Protocol
 from uuid import uuid4
+from .commerce.contract import AmbiguousOutcome, KnownRejection
 from .db import Store, utcnow
 
-
-class AmbiguousWrite(Exception):
-    """The provider may have committed; callers must reconcile before retrying."""
-
-
-class BusinessConflict(Exception):
-    pass
+# Legacy names for the contract's outcome classes.
+AmbiguousWrite = AmbiguousOutcome
+BusinessConflict = KnownRejection
 
 
 class CommerceConnector(Protocol):
