@@ -71,5 +71,5 @@ The adapter registers as a `ConnectorConfig` with `kind="shopify"` in the per-co
 (`gateway/company.py`). Its `settings` (str/int/bool only, with no secret-looking keys) are
 `shop_domain`, `api_version` (pinned), `write_enabled` (`false`), and `reconcile_by`
 (`"order_diff"` or `"none"`). The Shopify credential is named only by the separate
-`credential_ref` field. The profile refuses non-demo connectors unless that reference resolves
-in the environment, and it never holds a secret value.
+`credential_ref` field. The profile refuses non-demo connectors unless that reference resolves to a non-empty
+value in the environment, and it never holds a secret value.
