@@ -112,7 +112,6 @@ Engineering gaps that span briefs. None of them needs a human decision.
 
 | Gap | Owner | State |
 | --- | --- | --- |
-| Cap provider eligibility reads while the write budget is spent; add budget holds to the "approval expires while held" decision (04's notes on #42) | 07 | in progress |
 | Contract v2 in `contract.py`/`registry.py`, as ratified in [#7](https://github.com/ndalia/afi/pull/7) | 01 | waits on D1, D7, D8 |
 
 ## PR tracker
@@ -145,3 +144,4 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#40](https://github.com/ndalia/afi/pull/40) `grant_id` on operations; a revoked grant ends `denied`/`delegation_revoked` | 02 | #35 | merged |
 | [#39](https://github.com/ndalia/afi/pull/39) per-tenant and global `writes_enabled` kill switch | kill-switch session | #35 | merged |
 | [#42](https://github.com/ndalia/afi/pull/42) request ids on intent events; per-tenant, per-connector provider write budget that holds dispatch | 07 | #39, #40 | merged |
+| [#44](https://github.com/ndalia/afi/pull/44) skip the provider eligibility read while the write budget is spent (the row holds); budget holds added to the "approval expires while held" decision | 07 | #42 | merged |
