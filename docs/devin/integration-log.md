@@ -99,9 +99,33 @@ These block live or sandbox work. Contract and test work continues without them.
 | External agent client and protocol (MCP or A2A) | 09 |
 | Measured need, model provider, data use, spend limit | 10 |
 | Consented cohort, operating staff, live-pilot launch | Release |
+| Guarantee settings for `companies/example-http.json` (idempotent by key, lookup by key, retention), which depend on the real API behind it | Binding `returns.create` on the sample http company; it stays unbound |
+| Intent list pagination and filtering contract | 06 console journeys list beyond the first page |
+| Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
+| Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
 
 ## PR tracker
 
+Integrated during the GitHub Actions billing outage (2026-11-13), on full local verification recorded on each PR: the suite against PostgreSQL 16, OpenAPI drift and Devin Review. CI is to be rerun on main and on each of these once billing is restored.
+
 | PR | Bot | Depends on | State |
 | --- | --- | --- | --- |
-| [#4](https://github.com/ndalia/afi/pull/4) CI | 07 | none | open |
+| [#4](https://github.com/ndalia/afi/pull/4) CI | 07 | none | merged |
+| [#12](https://github.com/ndalia/afi/pull/12) connector contract and per-tenant registry | 01 | none | merged |
+| [#14](https://github.com/ndalia/afi/pull/14) company profiles, bindings, `GET /v1/workspace` | 00 | #12 | merged |
+| [#15](https://github.com/ndalia/afi/pull/15) durable operation lifecycle and outbox worker | 04 | none | merged |
+| [#18](https://github.com/ndalia/afi/pull/18) PostgreSQL ledger | 03 | none | merged |
+| [#19](https://github.com/ndalia/afi/pull/19) `http` connector and fake provider | 01 | #12 | merged |
+| [#21](https://github.com/ndalia/afi/pull/21) unresolved-order guard | 01 | #15 | merged |
+| [#22](https://github.com/ndalia/afi/pull/22) company setup page | 06 | #14 | merged |
+| [#26](https://github.com/ndalia/afi/pull/26) operator permission dependency and session view | 02 | #10 | merged |
+| [#27](https://github.com/ndalia/afi/pull/27) empty credential reported as missing | 00 | #14 | merged |
+| [#28](https://github.com/ndalia/afi/pull/28) / [#29](https://github.com/ndalia/afi/pull/29) PostgreSQL operation and OAuth state stores | 03 | #18 | merged |
+| [#30](https://github.com/ndalia/afi/pull/30) engine through the connector registry | 01 | #14, #19 | merged |
+| [#33](https://github.com/ndalia/afi/pull/33) operator permissions on routes, `GET /v1/session` | 02 | #26, #30 | merged |
+| [#34](https://github.com/ndalia/afi/pull/34) `EngineStore` port | 03 | #30 | merged |
+| [#31](https://github.com/ndalia/afi/pull/31) per-role console | 06 | #33 | merged |
+| [#32](https://github.com/ndalia/afi/pull/32) stored-intent order access via the connector | 01 | #34 | merged |
+| [#36](https://github.com/ndalia/afi/pull/36) metrics from verified operations | 01 | #32 | merged |
+| [#35](https://github.com/ndalia/afi/pull/35) engine on the PostgreSQL ledger, worker-only dispatch | 03 | #34, #32, #36 | open |
+| [#7](https://github.com/ndalia/afi/pull/7) Shopify adapter research and write gate | 05 | provider decision | open |
