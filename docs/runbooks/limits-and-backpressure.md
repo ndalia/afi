@@ -12,7 +12,7 @@ instances.
 
 ## A tenant or agent is being throttled
 
-1. Confirm from access logs: `status` 429 lines grouped by `tenant_id`/`principal_id`.
+1. Confirm from access logs: `status` 429 lines grouped by `tenant_id`/`principal_id` (the response `code` is not logged; reproduce with the same credential to see it).
 2. A single noisy principal does not consume other tenants' budgets, and a principal rejection
    does not count against its tenant. Throttling one agent is the intended isolation.
 3. Ask the agent owner to honour `Retry-After`. Raise a limit only through a configuration

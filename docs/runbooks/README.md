@@ -24,7 +24,7 @@ on-call owner exist. Thresholds are proposals for the pilot, not measured target
 | Unresolved writes | `verification_pending` in `GET /v1/metrics` | any older than 15 min | Unassigned | [unresolved-writes.md](unresolved-writes.md) |
 | Reconciliation backlog | repeated `verification.pending` events per intent | 3+ attempts on one intent, or 5+ pending intents | Unassigned | [unresolved-writes.md](unresolved-writes.md) |
 | Access incident | 401/403 rate in access logs; `resource_not_accessible` denials | sustained spike per principal | Unassigned | [access-incident.md](access-incident.md) |
-| Throttling / writes paused | 429 `rate_limited`/`write_concurrency_exceeded` and 503 `limiter_unavailable` in access logs | any 503; sustained 429s for one tenant | Unassigned | [limits-and-backpressure.md](limits-and-backpressure.md) |
+| Throttling / writes paused | 429 and 503 `status` in access logs; `limiter unavailable` warnings from `gateway.limits` | any 503; sustained 429s for one tenant | Unassigned | [limits-and-backpressure.md](limits-and-backpressure.md) |
 | Policy regression | `policy.denied` mix or `policy_changed` denials after a policy save | denial rate doubles within 15 min of a save | Unassigned | [policy-rollback.md](policy-rollback.md) |
 
 Every alert needs a named owner, a paging route and an acknowledgement target before a
