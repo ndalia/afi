@@ -1,5 +1,5 @@
 """Fakes for driving the worker through crashes, outages, and races without I/O."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from itertools import count
 
@@ -88,14 +88,18 @@ class Authority:
     grant_active: bool = True
     writes_enabled: bool = True
     supported_versions: frozenset = frozenset({VERSIONS})
+    eligibility_violation: str | None = None
+    provider_reads: list = field(default_factory=list)
 
-    def facts(self, operation: Operation, now: datetime) -> DispatchFacts:
+    def facts(self, operation: Operation, now: datetime, read_provider: bool = True) -> DispatchFacts:
+        if read_provider:
+            self.provider_reads.append(operation.id)
         return DispatchFacts(
             now=now, grant_active=self.grant_active, grant_scopes=frozenset({"returns.create"}),
             capability="returns.create", writes_enabled=self.writes_enabled, approval_required=True,
             approval_status="approved", approved_plan_hash="h1", current_plan_hash="h1",
             approval_expires_at=now + timedelta(minutes=5), pinned_policy_version=1, current_policy_version=1,
-            eligibility_violation=None, fee_cents=0, max_fee_cents=0,
+            eligibility_violation=self.eligibility_violation if read_provider else None, fee_cents=0, max_fee_cents=0,
             pinned_versions=(operation.workflow_version, operation.connector_version),
             supported_versions=self.supported_versions)
 

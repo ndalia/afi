@@ -1,5 +1,7 @@
 """The engine reads, writes and verifies only through the tenant's bound connectors."""
 import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest import TestCase, main
 from unittest.mock import patch
 from uuid import uuid4
@@ -87,6 +89,25 @@ class EngineRoutingTests(TestCase):
     def approve(self, client, intent):
         return client.post(f"/v1/intents/{intent['id']}/approval", headers=OPERATOR,
                            json={"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
+
+    def test_dispatch_facts_skip_only_the_provider_read_when_asked(self):
+        app, client = self.client()
+        company = FakeCommerce()
+        engine = app.state.engine
+        engine.registry = registry_of(maison_demo=company)
+        intent = self.submit(client).json()
+        operation = SimpleNamespace(tenant_id="maison_demo", intent_id=intent["id"], workflow_version="v1",
+                                    connector_version="v1", lease_expires_at=None)
+        now = datetime.now(timezone.utc)
+        reads = lambda: sum(call[0] == "order_evidence" for call in company.calls)
+        before = reads()
+        self.assertIsNone(engine.facts(operation, now, read_provider=False).eligibility_violation)
+        self.assertEqual(reads(), before)
+        engine.facts(operation, now)
+        self.assertEqual(reads(), before + 1)
+        engine.enabled_capabilities = lambda tenant_id: frozenset()
+        self.assertEqual(engine.facts(operation, now, read_provider=False).eligibility_violation,
+                         "connector_unavailable")
 
     def operation(self, app, intent_id) -> dict:
         with app.state.store.tx() as conn:
