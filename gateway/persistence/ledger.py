@@ -174,9 +174,12 @@ class Ledger:
     def save_plan(self, ctx: TenantContext, intent_id: str, *, document: dict, workflow_version: str,
                   connector_version: str) -> dict:
         """Store an immutable plan pinned to the current policy and to registered workflow/connector versions."""
-        plan_hash = canonical_hash(document)
         with self._tx(ctx) as conn:
             self._intent(conn, ctx, intent_id)
+            policy_version = conn.execute("SELECT policy_version FROM tenants WHERE id = %s",
+                                          (ctx.tenant_id,)).fetchone()["policy_version"]
+            plan_hash = canonical_hash({"document": document, "policy_version": policy_version,
+                                        "workflow_version": workflow_version, "connector_version": connector_version})
             row = conn.execute(
                 """INSERT INTO plans (tenant_id, id, intent_id, plan_hash, document, policy_version,
                        workflow_version, connector_version)
