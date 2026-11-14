@@ -193,8 +193,14 @@ class Engine:
     @staticmethod
     def _return_request(operation) -> ReturnRequest:
         return ReturnRequest(order_id=operation["order_id"], reason=operation["reason"],
-                             fee_cents=operation["fee_cents"], currency=operation["currency"],
+                             fee_cents=operation["fee_cents"], currency=operation.get("currency", "USD"),
                              operation_key=operation["idempotency_key"])
+
+    def _operation_verifier(self, operation):
+        """The verifier the operation was prepared for; an operation older than pinning has none."""
+        tenant = self._connectors(operation["tenant_id"])
+        pin = operation.get("connector_pin")
+        return tenant.pinned_verifier(pin) if pin else tenant.verifier("returns.create")
 
     @staticmethod
     def _plan_hash(doc):
@@ -476,7 +482,7 @@ class Engine:
         ctx, request = CommerceContext(operation["tenant_id"], operation["customer_id"]), self._return_request(operation)
         result, mismatch = None, False
         try:
-            verifier = self._connectors(operation["tenant_id"]).pinned_verifier(operation["connector_pin"])
+            verifier = self._operation_verifier(operation)
             found = verifier.find_return(ctx, request.operation_key)
             result = verify_return(ctx, request, found).model_dump(exclude_none=True) if found is not None else None
         except InvalidEvidence:
@@ -501,8 +507,7 @@ class Engine:
             doc.update(status="succeeded", error=None, result=result,
                        receipt={"id": "rcpt_" + uuid4().hex, "operation_id": operation["id"], "verification": "verified",
                                 "verified_at": utcnow(), "resource": result,
-                                "provider": self._connectors(operation["tenant_id"]).descriptors[
-                                    operation["connector_pin"]["verify"]].provider})
+                                "provider": getattr(self._operation_verifier(operation), "provider", None)})
             conn.execute("UPDATE operations SET state='verified',provider_ref=?,updated_at=? WHERE id=?",
                          (result["return_id"], utcnow(), operation["id"]))
             conn.execute("DELETE FROM read_cache WHERE tenant_id=?", (actor.tenant_id,))
