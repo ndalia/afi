@@ -140,6 +140,62 @@ class EngineRoutingTests(TestCase):
         self.assertEqual(body["receipt"]["verification"], "authoritative_read")
         self.assertIn("get_order", [call for call, _ in second.calls])
 
+    def test_a_transfer_at_the_company_blocks_a_stored_intent_even_when_the_gateway_table_disagrees(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        headers = {**AGENT, "Idempotency-Key": "stored-order-read"}
+        body = {"capability": "orders.track", "input": {"order_id": "ord_1001"}}
+        intent = client.post("/v1/intents", headers=headers, json=body).json()
+        self.assertEqual(client.get(f"/v1/intents/{intent['id']}", headers=AGENT).status_code, 200)
+        mine.customer_id = "cus_bob"  # the company moved the order; the gateway's own table still says otherwise
+        with app.state.store.tx() as conn:
+            self.assertTrue(conn.execute("SELECT 1 FROM orders WHERE id='ord_1001' AND customer_id=?",
+                                         (CUSTOMER,)).fetchone())
+        saved = client.get(f"/v1/intents/{intent['id']}", headers=AGENT)
+        replay = client.post("/v1/intents", headers=headers, json=body)
+        for response in (saved, replay):
+            self.assertEqual(response.status_code, 404, response.text)
+            self.assertNotIn("ord_1001", response.text)
+
+    def test_an_unreadable_order_connector_does_not_confirm_access_to_a_stored_intent(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        intent = client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": "outage-read"},
+                             json={"capability": "orders.track", "input": {"order_id": "ord_1001"}}).json()
+        with patch.object(mine, "order_evidence", side_effect=VerificationUnavailable("company system down")):
+            response = client.get(f"/v1/intents/{intent['id']}", headers=AGENT)
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "connector_unavailable")
+
+    def test_a_replayed_denial_needs_no_connector_and_a_changed_payload_still_conflicts(self):
+        app, client = self.client()
+        mine = FakeCommerce(customer_id="cus_someone_else")
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        headers = {**AGENT, "Idempotency-Key": "denied-replay"}
+        body = {"capability": "orders.track", "input": {"order_id": "ord_1001"}}
+        denied = client.post("/v1/intents", headers=headers, json=body).json()
+        self.assertEqual((denied["status"], denied["error"]["code"]), ("denied", "resource_not_accessible"))
+        with patch.object(mine, "order_evidence", side_effect=VerificationUnavailable("company system down")):
+            replay = client.post("/v1/intents", headers=headers, json=body)
+            changed = client.post("/v1/intents", headers=headers,
+                                  json={"capability": "orders.track", "input": {"order_id": "ord_1003"}})
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual(replay.json()["status"], "denied")
+        self.assertEqual(changed.status_code, 409, changed.text)
+        self.assertEqual(changed.json()["detail"]["code"], "idempotency_conflict")
+
+    def test_a_removed_company_profile_fails_a_stored_order_read_closed(self):
+        app, client = self.client()
+        app.state.engine.registry = registry_of(maison_demo=FakeCommerce())
+        intent = client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": "profile-removed"},
+                             json={"capability": "orders.track", "input": {"order_id": "ord_1001"}}).json()
+        app.state.engine.registry = registry_of(other_demo=FakeCommerce())
+        response = client.get(f"/v1/intents/{intent['id']}", headers=AGENT)
+        self.assertEqual(response.status_code, 404, response.text)
+        self.assertNotIn("ord_1001", response.text)
+
     def test_the_operation_carries_the_worker_request_shape_and_the_connector_pin(self):
         app, client = self.client()
         intent = self.submit(client).json()
