@@ -62,6 +62,13 @@ def registry_of(**tenants) -> ConnectorRegistry:
         for tenant, instance in tenants.items()})
 
 
+def set_policy(app, **changes):
+    with app.state.store.tx() as conn:
+        policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id='maison_demo'").fetchone()[0])
+        policy.update(changes, version=policy["version"] + 1)
+        conn.execute("UPDATE tenants SET policy=? WHERE id='maison_demo'", (json.dumps(policy),))
+
+
 class EngineRoutingTests(TestCase):
     def client(self):
         app = create_app(settings=Settings(db_path=":memory:"))
@@ -167,6 +174,22 @@ class EngineRoutingTests(TestCase):
         body = client.post(f"/v1/intents/{intent['id']}/reconcile", headers=OPERATOR).json()
         self.assertEqual((body["status"], body["error"]["code"]), ("verification_pending", "verification_unavailable"))
         self.assertEqual([call for call, _ in mine.calls if call == "find_return"], [])
+
+    def test_an_approval_required_mid_plan_still_holds_the_return(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        set_policy(app, require_return_approval=False)
+        order_evidence = mine.order_evidence
+
+        def require_approval_meanwhile(ctx, order_id):
+            set_policy(app, require_return_approval=True)
+            return order_evidence(ctx, order_id)
+
+        with patch.object(mine, "order_evidence", require_approval_meanwhile):
+            body = self.submit(client).json()
+        self.assertEqual(body["status"], "pending_approval")
+        self.assertEqual([call for call, _ in mine.calls if call == "create_return"], [])
 
     def test_a_company_without_a_usable_write_connector_is_denied_before_any_plan(self):
         app, _ = self.client()

@@ -145,7 +145,7 @@ class Engine:
     def _connectors(self, tenant_id: str):
         return self.registry.tenant(tenant_id)
 
-    def _facts(self, doc, *, read: bool) -> dict:
+    def _facts(self, doc, *, read: bool, evidence: bool = True) -> dict:
         """The connector reads this intent needs, taken outside the gateway transaction.
 
         The company's connector, not a gateway table, is the source of ownership and
@@ -159,7 +159,7 @@ class Engine:
                     return {}
                 return {"products": reader.search_products(ctx, ProductQuery(
                     query=doc["input"].get("query", ""), max_price_cents=doc["input"].get("max_price_cents")))}
-            facts = {"evidence": reader.order_evidence(ctx, doc["input"]["order_id"])}
+            facts = {"evidence": reader.order_evidence(ctx, doc["input"]["order_id"])} if evidence else {}
             if read:
                 facts["order"] = reader.get_order(ctx, doc["input"]["order_id"])
             return facts
@@ -270,13 +270,22 @@ class Engine:
             if enabled_capabilities is not None and req.capability not in enabled_capabilities:
                 raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
             policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
-            cached = None if req.capability == "returns.create" else self._cached_read(conn, stub, policy)
         complete = all(field in validated_input for field in REQUIRED_FIELDS[req.capability])
-        facts = self._facts(stub, read=req.capability != "returns.create" and cached is None) if complete else {}
+        reads_an_order = req.capability in {"orders.track", "returns.create"}
+        facts = self._facts(stub, read=False) if complete and reads_an_order else {}
+        cached = None
+        if complete and req.capability != "returns.create" and (not reads_an_order or owned(self._ctx(stub), facts.get("evidence"))):
+            # Ownership is established from the company's evidence before any cached read is served.
+            with self.store.tx() as conn:
+                cached = self._cached_read(conn, stub, policy)
+            if cached is None:
+                facts.update(self._facts(stub, read=True, evidence=False))
         with self.store.tx() as conn:
             replay = self._replay(conn, actor, idempotency_key, request_hash)
             if replay is not None:
                 return replay
+            # The policy may have changed while the company was read; plan against the current one.
+            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
             now = utcnow()
             doc = {"id": "int_" + uuid4().hex, "tenant_id": actor.tenant_id, "principal_id": actor.principal_id,
                    "customer_id": actor.customer_id, "capability": req.capability, "status": "needs_input",
