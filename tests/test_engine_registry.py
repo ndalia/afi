@@ -201,9 +201,10 @@ class EngineRoutingTests(TestCase):
         intent = self.submit(client).json()
         self.assertEqual(self.approve(client, intent).json()["status"], "succeeded")
         request = self.operation(app, intent["id"])["request"]
-        self.assertEqual({k: request[k] for k in ("customer_id", "order_id", "reason", "fee_cents", "currency")},
-                         {"customer_id": CUSTOMER, "order_id": "ord_1001", "reason": "Wrong item",
-                          "fee_cents": 0, "currency": "USD"})
+        self.assertEqual({k: request[k] for k in ("customer_id", "grant_id", "order_id", "reason", "fee_cents",
+                                                  "currency")},
+                         {"customer_id": CUSTOMER, "grant_id": "grant_demo_alice", "order_id": "ord_1001",
+                          "reason": "Wrong item", "fee_cents": 0, "currency": "USD"})
         self.assertEqual(request["connector_pin"], {
             "write": "demo_commerce", "verify": "demo_commerce", "contract_version": "1",
             "write_fingerprint": request["connector_pin"]["write_fingerprint"],

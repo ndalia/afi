@@ -16,18 +16,21 @@ class Principal:
     customer_id: str | None
     scopes: frozenset[str]
     permissions: frozenset[OperatorPermission] = frozenset()
+    grant_id: str | None = None
 
 
 AGENT_SCOPES = frozenset({"products.search", "orders.track", "returns.create"})
 DEMO_PRINCIPALS = {
-    "demo-agent-key": Principal("maison_demo", "agent_alice", "agent", "cus_alice", AGENT_SCOPES),
+    "demo-agent-key": Principal("maison_demo", "agent_alice", "agent", "cus_alice", AGENT_SCOPES,
+                                grant_id="grant_demo_alice"),
     "demo-operator-key": Principal("maison_demo", "operator_demo", "operator", None, frozenset(),
                                    frozenset(OperatorPermission)),
     "demo-viewer-key": Principal("maison_demo", "viewer_demo", "operator", None, frozenset(),
                                  frozenset({OperatorPermission.VIEWER})),
     "demo-reviewer-key": Principal("maison_demo", "reviewer_demo", "operator", None, frozenset(),
                                    frozenset({OperatorPermission.VIEWER, OperatorPermission.REVIEWER})),
-    "demo-other-agent-key": Principal("other_demo", "agent_bob", "agent", "cus_bob", AGENT_SCOPES),
+    "demo-other-agent-key": Principal("other_demo", "agent_bob", "agent", "cus_bob", AGENT_SCOPES,
+                                     grant_id="grant_demo_bob"),
 }
 
 
