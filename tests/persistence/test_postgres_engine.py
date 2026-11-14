@@ -90,6 +90,55 @@ class PostgresEngineTests(PostgresTestCase):
         self.assertEqual(self.get(intent).json(), done)
         self.assertEqual(self.provider_returns("ord_1001"), 1)
 
+    def switch_writes(self, enabled):
+        response = self.client.put("/v1/controls/writes", headers=OPERATOR, json={"writes_enabled": enabled})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def held(self, intent):
+        with self.owner() as conn:
+            return conn.execute("SELECT state, last_error_class FROM operations WHERE intent_id = %s",
+                                (intent["id"],)).fetchone()
+
+    def test_a_paused_tenant_holds_its_prepared_return_and_sends_it_once_after(self):
+        self.worker.policy = replace(self.worker.policy, hold_delay_seconds=0)
+        intent = self.approve(self.submit().json())
+        self.switch_writes(False)
+        self.worker.dispatch_once()
+        self.assertEqual(self.held(intent), ("prepared", "writes_disabled"))
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
+        self.assertEqual(self.get(intent).json()["status"], "verification_pending")
+        refused = self.submit("ord_1002")
+        self.assertEqual((refused.status_code, refused.json()["detail"]["code"]), (503, "writes_disabled"))
+
+        self.switch_writes(True)
+        self.assertIsNotNone(self.worker.dispatch_once())
+        self.worker.verify_once()
+        self.assertEqual(self.get(intent).json()["status"], "succeeded")
+        self.assertEqual(self.provider_returns("ord_1001"), 1)
+
+    def test_a_first_pause_waits_for_a_dispatch_guard_in_flight(self):
+        # No write_controls row exists yet; the pause must still wait for the guard's tenant lock.
+        with self.owner() as guard:
+            with guard.transaction():
+                guard.execute("SELECT 1 FROM tenants WHERE id = 'maison_demo' FOR SHARE")
+                pause = threading.Thread(target=self.switch_writes, args=(False,))
+                pause.start()
+                pause.join(0.5)
+                waited = pause.is_alive()
+        self.assertTrue(waited, "the pause must wait for the in-flight dispatch guard")
+        pause.join(5)
+        self.assertFalse(pause.is_alive())
+        status = self.client.get("/v1/controls/writes", headers=OPERATOR).json()
+        self.assertFalse(status["writes_enabled"])
+
+    def test_the_global_switch_holds_prepared_returns_across_a_restart(self):
+        intent = self.approve(self.submit().json())
+        self.client.__exit__(None, None, None)
+        self.start(writes_enabled=False)
+        self.worker.dispatch_once()
+        self.assertEqual(self.held(intent), ("prepared", "writes_disabled"))
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
+
     def test_an_ambiguous_write_is_verified_never_sent_again(self):
         intent = self.approve(self.submit("ord_1004").json())
         self.worker.dispatch_once()

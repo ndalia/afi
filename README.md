@@ -111,6 +111,8 @@ Approve the returned plan in the console. For a retry, reuse the original key an
 | POST | `/v1/intents/{id}/reconcile` | Operator with `reviewer` | Read back an ambiguous provider outcome |
 | GET | `/v1/policies` | Operator with `viewer` | Read active business policy |
 | PATCH | `/v1/policies` | Operator with `policy_editor` | Update with optimistic version checking |
+| GET | `/v1/controls/writes` | Operator with `viewer` | Read the global and tenant write kill switches |
+| PUT | `/v1/controls/writes` | Operator with `policy_editor` | Switch the tenant's external writes off or on |
 | GET | `/v1/metrics` | Operator with `viewer` | Read persisted intent/cache/write counts |
 | GET | `/v1/workspace` | Operator with `viewer` | Read the company profile without settings or credential references |
 | GET | `/v1/session` | Operator | Read the operator's tenant, id, permissions and session expiry |
@@ -151,6 +153,7 @@ The application reads process environment variables. `.env.example` is a referen
 | `GATEWAY_DATABASE_URL` | unset | PostgreSQL URL for the application role (needs the `postgres` extra). Set, the engine keeps intents, events, policy, cache and operations in the ledger and only the outbox worker dispatches writes; the demo connectors still use the SQLite fixture at `GATEWAY_DB_PATH` |
 | `GATEWAY_MIGRATION_DATABASE_URL` | unset | Owner-role URL; with `GATEWAY_DATABASE_URL`, startup provisions the profiles' tenants and pinned versions. Unset, startup fails if they are missing |
 | `GATEWAY_WORKER_POLL_SECONDS` | `0.5` | Idle poll interval of the in-process outbox worker (PostgreSQL mode); `0` disables it |
+| `GATEWAY_WRITES_ENABLED` | `true` | Global write kill switch: `false` stops every tenant's external writes; any other value fails startup |
 | `GATEWAY_COMPANY_CONFIG` | unset | A company profile JSON file or a directory of them. Unset uses the built-in mock profiles for `maison_demo` and `other_demo` |
 
 ### Company profiles

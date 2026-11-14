@@ -15,7 +15,7 @@ from .db import EngineStore, canonical, utcnow
 from .persistence.errors import PolicyVersionConflict
 from .workflows.lifecycle import TERMINAL
 from .workflows.preflight import HOLD, DispatchFacts
-from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
+from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch, WriteControlsUpdate
 
 
 # Operation states after which nothing more reaches the provider. Replace with
@@ -45,6 +45,8 @@ PREFLIGHT_DENIALS = {
     "return_already_exists": "A return already exists for this order",
 }
 
+WRITE_CAPABILITIES = frozenset({"returns.create"})
+WRITES_DISABLED = "Writes are switched off for this business; reads and reconciliation still work"
 UNRESOLVED = ("order_operation_unresolved",
               "An earlier operation on this order is not resolved yet; reconcile it before planning another")
 
@@ -82,6 +84,26 @@ class Engine:
     def policy(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
             return conn.policy(actor.tenant_id)
+
+    def write_controls(self, actor: Principal) -> dict:
+        with self.store.tx() as conn:
+            return self._write_controls(conn, actor.tenant_id)
+
+    def set_write_controls(self, actor: Principal, update: WriteControlsUpdate) -> dict:
+        with self.store.tx() as conn:
+            conn.set_write_control(actor.tenant_id, update.writes_enabled, actor.principal_id)
+            return self._write_controls(conn, actor.tenant_id)
+
+    def _write_controls(self, conn, tenant_id: str, lock: bool = False) -> dict:
+        control = conn.write_control(tenant_id, lock=lock) or {"writes_enabled": True, "updated_by": None,
+                                                               "updated_at": None}
+        return {**control, "writes_enabled": self.settings.writes_enabled and control["writes_enabled"],
+                "global_writes_enabled": self.settings.writes_enabled,
+                "tenant_writes_enabled": control["writes_enabled"]}
+
+    def _require_writes(self, conn, tenant_id: str) -> None:
+        if not self._write_controls(conn, tenant_id)["writes_enabled"]:
+            raise api_error(503, "writes_disabled", WRITES_DISABLED)
 
     def patch_policy(self, actor: Principal, patch: PolicyPatch) -> dict:
         with self.store.tx() as conn:
@@ -362,6 +384,8 @@ class Engine:
             replayed = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key) is not None
             if not replayed and enabled_capabilities is not None and req.capability not in enabled_capabilities:
                 raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
+            if not replayed and req.capability in WRITE_CAPABILITIES:
+                self._require_writes(conn, actor.tenant_id)
             policy = conn.policy(actor.tenant_id)
         if replayed:
             replay = self._replayed_intent(actor, idempotency_key, request_hash)
@@ -511,6 +535,7 @@ class Engine:
                 approval["status"] = "invalidated"
                 self._deny(conn, doc, *violation)
                 return self._output(conn, doc)
+            self._require_writes(conn, actor.tenant_id)
             approval["status"] = "approved"
             self._event(conn, doc, "approval.granted", {"operator_id": actor.principal_id, "plan_hash": req.plan_hash})
             operation = self._prepare_operation(conn, doc)
@@ -527,6 +552,11 @@ class Engine:
                 doc = self._load(conn, actor, intent_id)
                 self._deny(conn, doc, *UNRESOLVED)
                 return self._output(conn, doc)
+            writes_enabled = self._write_controls(conn, operation["tenant_id"])["writes_enabled"]
+        if not writes_enabled:
+            # Switched off between approval and this call: nothing has been sent yet.
+            return self._operation_failed(actor, intent_id, operation, "writes_disabled", WRITES_DISABLED,
+                                          state="aborted")
         ctx, request = CommerceContext(operation["tenant_id"], operation["customer_id"]), self._return_request(operation)
         try:
             # The pinned connector, never the tenant's current binding: no provider switch mid-mutation.
@@ -627,6 +657,7 @@ class Engine:
             doc = conn.intent(operation.tenant_id, operation.intent_id, lock=True)["document"]
             policy = conn.policy(operation.tenant_id, lock=True)
             registered = conn.versions_registered(operation.workflow_version, operation.connector_version)
+            writes_enabled = self._write_controls(conn, operation.tenant_id, lock=True)["writes_enabled"]
         approval, delegated = doc["approval"], self._delegation_valid(doc)
         eligibility = self._dispatch_eligibility(doc, policy)
         # The evidence read takes time: judge the approval at its end, and never let a write go out
@@ -637,7 +668,7 @@ class Engine:
             eligibility = "connector_unavailable"
         return DispatchFacts(
             now=now, grant_active=delegated, grant_scopes=frozenset({doc["capability"]} if delegated else ()),
-            capability=doc["capability"], writes_enabled=True, approval_required=approval is not None,
+            capability=doc["capability"], writes_enabled=writes_enabled, approval_required=approval is not None,
             approval_status=approval and approval["status"], approved_plan_hash=approval and approval["plan_hash"],
             current_plan_hash=self._plan_hash(doc),
             approval_expires_at=datetime.fromisoformat(approval["expires_at"]) if approval else None,
