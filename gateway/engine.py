@@ -227,7 +227,14 @@ class Engine:
             return ("resource_not_accessible", "Order is unavailable to this customer")
         if evidence.status != "delivered" or not evidence.delivered_at:
             return ("order_not_delivered", "Only delivered orders are eligible for this workflow")
-        age = datetime.now(timezone.utc) - datetime.fromisoformat(evidence.delivered_at)
+        try:
+            delivered_at = datetime.fromisoformat(evidence.delivered_at)
+        except ValueError:
+            delivered_at = None
+        if delivered_at is None or delivered_at.tzinfo is None:
+            # An unusable delivery timestamp is not evidence of eligibility.
+            return ("provider_evidence_invalid", "The company's delivery evidence for this order is unusable")
+        age = datetime.now(timezone.utc) - delivered_at
         if age > timedelta(days=policy["return_window_days"]):
             return ("return_window_closed", "The order is outside the business return window")
         if policy["return_fee_cents"] > doc["constraints"]["max_fee_cents"]:
