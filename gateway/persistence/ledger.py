@@ -183,10 +183,10 @@ class Ledger:
             row = conn.execute(
                 """INSERT INTO plans (tenant_id, id, intent_id, plan_hash, document, policy_version,
                        workflow_version, connector_version)
-                   SELECT %s, %s, %s, %s, %s, policy_version, %s, %s FROM tenants WHERE id = %s
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (tenant_id, intent_id, plan_hash) DO NOTHING RETURNING *""",
-                (ctx.tenant_id, "pln_" + uuid.uuid4().hex, intent_id, plan_hash, Jsonb(document), workflow_version,
-                 connector_version, ctx.tenant_id)).fetchone()
+                (ctx.tenant_id, "pln_" + uuid.uuid4().hex, intent_id, plan_hash, Jsonb(document), policy_version,
+                 workflow_version, connector_version)).fetchone()
             return row or conn.execute("SELECT * FROM plans WHERE tenant_id = %s AND intent_id = %s AND plan_hash = %s",
                                        (ctx.tenant_id, intent_id, plan_hash)).fetchone()
 
