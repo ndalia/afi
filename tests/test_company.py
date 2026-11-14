@@ -186,6 +186,21 @@ class WorkspaceHttpTests(TestCase):
             self.assertEqual(restarted.get(f"/v1/intents/{created['id']}", headers=AGENT).json()["status"],
                              "pending_approval")
 
+    def test_replayed_approval_returns_the_recorded_outcome_after_a_disable(self):
+        with TemporaryDirectory() as temp:
+            client = self.client(db_path=str(Path(temp) / "g.db"))
+            created = client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": "k1"}, json={
+                "capability": "returns.create", "input": {"order_id": "ord_1001", "reason": "Too small"}}).json()
+            body = {"decision": "approve", "plan_hash": created["approval"]["plan_hash"]}
+            first = client.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json=body)
+            self.assertEqual(first.status_code, 200, first.text)
+            client.__exit__(None, None, None)
+            restarted = self.client(db_path=str(Path(temp) / "g.db"), company_config=demo_profile_dir(
+                temp, capabilities=["products.search", "orders.track"]))
+            replay = restarted.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json=body)
+            self.assertEqual(replay.status_code, 200, replay.text)
+            self.assertEqual(replay.json()["status"], first.json()["status"])
+
     def test_capabilities_not_enabled_for_the_company_are_hidden_and_refused(self):
         read_only = DEMO_PROFILES["maison_demo"].model_dump(mode="json")
         read_only["capabilities"] = ["products.search"]

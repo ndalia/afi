@@ -184,7 +184,9 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     @app.post("/v1/intents/{intent_id}/approval", response_model=IntentResponse, tags=["Operator console"])
     def approval(intent_id: str, body: ApprovalRequest, actor: Annotated[Principal, Depends(operator)]):
-        if body.decision == "approve" and engine.get(actor, intent_id)["capability"] not in enabled_capabilities(actor):
+        intent = engine.get(actor, intent_id)
+        if (body.decision == "approve" and intent["status"] == "pending_approval"
+                and intent["capability"] not in enabled_capabilities(actor)):
             raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
         return engine.approve(actor, intent_id, body)
 
