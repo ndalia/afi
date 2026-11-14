@@ -21,8 +21,10 @@ CUSTOMER = DEMO_PRINCIPALS["demo-agent-key"].customer_id
 
 
 class FakeCommerce:
-    """A company's own system: it answers the typed contract and records what it was asked."""
-    provider = "fake-company-system"
+    """A company's own system: it answers the typed contract and records what it was asked.
+
+    It has no `provider` attribute: the contract does not require one, the company profile names it.
+    """
     guarantees = Guarantees(idempotent_by_key=True, lookup_by_key=True, absence_authoritative_after_seconds=0)
 
     def __init__(self, customer_id=CUSTOMER):
@@ -41,7 +43,7 @@ class FakeCommerce:
     def order_evidence(self, ctx, order_id):
         self.calls.append(("order_evidence", ctx))
         return OrderEvidence(order_id=order_id, customer_id=self.customer_id, status="delivered",
-                             delivered_at=utcnow(), return_exists=False, as_of=utcnow(), source=self.provider)
+                             delivered_at=utcnow(), return_exists=False, as_of=utcnow(), source="fake-company-system")
 
     def create_return(self, ctx, request):
         self.calls.append(("create_return", ctx))
@@ -136,6 +138,13 @@ class EngineRoutingTests(TestCase):
             "write": "demo_commerce", "verify": "demo_commerce", "contract_version": "1",
             "write_fingerprint": request["connector_pin"]["write_fingerprint"],
             "verify_fingerprint": request["connector_pin"]["verify_fingerprint"]})
+
+    def test_a_verified_receipt_names_the_connector_provider_from_the_profile(self):
+        app, client = self.client()
+        app.state.engine.registry = registry_of(maison_demo=FakeCommerce())
+        intent = self.submit(client).json()
+        receipt = self.approve(client, intent).json()["receipt"]
+        self.assertEqual(receipt["provider"], demo_profile("maison_demo")["connectors"][0]["provider"])
 
     def test_reconciliation_uses_the_operations_customer_not_the_operators(self):
         app, client = self.client()
