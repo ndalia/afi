@@ -154,11 +154,14 @@ async function api(path, body) {
   const response = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"},
                                              body: JSON.stringify(body)} : {});
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ` + (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data)));
   return data;
 }
 
 function setSpec(text, source) {
+  proposal = null;
+  ["propose-error", "run-error"].forEach((id) => $(id).textContent = "");
+  ["proposal-panel", "confirm-panel", "result-panel"].forEach((id) => $(id).hidden = true);
   $("spec").value = text;
   $("spec-meta").textContent = source ? `${source} · ${Math.round(text.length / 1024)} KB` : "";
 }
@@ -196,7 +199,7 @@ function renderProposal() {
     <td><div class="req">${esc(m.label)}</div><div class="sub">${esc(m.capability)} · ${esc(m.role)}</div><div class="sub mono">${esc(m.expected)}</div></td>
     <td>${m.endpoint ? `<code>${esc(m.endpoint)}</code>${m.operation_id ? `<div class="sub">${esc(m.operation_id)}</div>` : ""}` : `<span class="sub">none found</span>`}</td>
     <td><span class="badge b-${m.status}">${LABELS[m.status]}</span></td>
-    <td>${m.notes.length ? `<ul class="notes">${m.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<span class="sub">Matches the http connector route</span>`}</td></tr>`).join("");
+    <td>${m.notes.length ? `<ul class="notes">${m.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<span class="sub">${m.status === "missing" ? "No endpoint in this spec serves it" : "Matches the http connector route"}</span>`}</td></tr>`).join("");
   $("write").innerHTML = `<strong>Return creation${p.write.endpoint ? ` (${esc(p.write.endpoint)})` : ""}: not enabled.</strong> ${esc(p.write.reason)}`;
   $("missing").innerHTML = p.missing.length ? p.missing.map((m) => `<li>${esc(m)}</li>`).join("") : "<li>Nothing: every route the http connector calls is present.</li>";
   $("guarantees").innerHTML = p.guarantees.map((g) => `<li><code>${esc(g.setting)}</code> = <strong>${esc(JSON.stringify(g.proposed))}</strong>` +
