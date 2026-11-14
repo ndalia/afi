@@ -9,12 +9,18 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from .auth import DEMO_PRINCIPALS, Principal, RateLimiter
+from .auth import DEMO_PRINCIPALS, Principal
 from .config import Settings
 from .db import Store
 from .engine import Engine, api_error
+from .limits import RequestLimiter
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse)
+from .observability import RequestContext, configure_logging
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# Investigation stays available when writes are paused: reconcile only reads the provider.
+INVESTIGATION_ROUTES = {("POST", "/v1/intents/{intent_id}/reconcile")}
 
 
 class BodySizeLimit:
@@ -56,7 +62,8 @@ class BodySizeLimit:
         await self.app(scope, buffered_receive, send)
 
 
-def create_app(db_path: str | None = None, *, settings: Settings | None = None) -> FastAPI:
+def create_app(db_path: str | None = None, *, settings: Settings | None = None,
+               configure_logs: bool = False) -> FastAPI:
     config = settings or Settings.from_env()
     if db_path is not None:
         config = replace(config, db_path=db_path)
@@ -66,9 +73,13 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None) 
         raise ValueError("TTLs cannot be negative")
     store = Store(config.db_path)
     engine = Engine(store, config)
-    limiter = RateLimiter(config.rate_limit_per_minute)
+    limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
+                             tenant_per_minute=config.limit_tenant_per_minute,
+                             max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
     @asynccontextmanager
     async def lifespan(app):
+        if configure_logs:
+            configure_logging(config.log_level)
         try:
             yield
         finally:
@@ -83,6 +94,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None) 
     app.state.settings = config
     app.state.limiter = limiter
     app.add_middleware(BodySizeLimit)
+    app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
 
     @app.exception_handler(RequestValidationError)
@@ -98,8 +110,16 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None) 
         if principal is None:
             raise HTTPException(401, detail={"code": "unauthorized", "message": "A valid demo credential is required"},
                                 headers={"WWW-Authenticate": "Bearer"})
-        limiter.check(principal)
-        return principal
+        request.state.principal = principal
+        route = request.scope.get("route")
+        write = (request.method not in SAFE_METHODS
+                 and (request.method, getattr(route, "path", None)) not in INVESTIGATION_ROUTES)
+        limiter.check(principal, write=write)
+        if not write:
+            yield principal
+            return
+        with limiter.write_slot(principal):
+            yield principal
 
     def agent(actor: Annotated[Principal, Depends(authenticated)]):
         if actor.role != "agent":
@@ -170,4 +190,4 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None) 
     return app
 
 
-app = create_app()
+app = create_app(configure_logs=True)
