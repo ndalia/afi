@@ -25,20 +25,41 @@ def profile(**changes):
 class ProfileValidationTests(TestCase):
     def test_example_profile_splits_read_write_and_verify_across_company_systems(self):
         p = CompanyProfile.model_validate(profile())
-        self.assertEqual((p.connector("read").id, p.connector("write").id, p.connector("verify").id),
+        self.assertEqual(tuple(p.connector_for("returns.create", r).id for r in ("read", "write", "verify")),
                          ("erp_api", "returns_hook", "erp_api"))
 
     def test_write_capability_requires_write_and_verify_bindings(self):
         for role in ("write", "verify"):
             bindings = {"read": "erp_api", "write": "returns_hook", "verify": "erp_api"}
             del bindings[role]
-            with self.assertRaisesRegex(ValidationError, f"need a {role} binding"):
+            with self.assertRaisesRegex(ValidationError, f"needs a {role} binding"):
                 CompanyProfile.model_validate(profile(bindings=bindings))
 
     def test_read_only_company_needs_no_write_path(self):
         p = CompanyProfile.model_validate(profile(capabilities=["products.search", "orders.track"],
                                                   bindings={"read": "erp_api"}))
-        self.assertIsNone(p.connector("write"))
+        self.assertIsNone(p.connector_for("orders.track", "write"))
+
+    def test_capability_bindings_override_defaults_per_capability(self):
+        doc = profile(capability_bindings={"products.search": {"read": "returns_hook"}})
+        doc["connectors"][1]["roles"] = ["read", "write"]
+        p = CompanyProfile.model_validate(doc)
+        self.assertEqual(p.connector_for("products.search", "read").id, "returns_hook")
+        self.assertEqual(p.connector_for("orders.track", "read").id, "erp_api")
+        with self.assertRaisesRegex(ValidationError, "capabilities not enabled"):
+            CompanyProfile.model_validate(profile(capabilities=["orders.track"], bindings={"read": "erp_api"},
+                                                  capability_bindings={"returns.create": {"write": "returns_hook"}}))
+
+    def test_capabilities_need_every_bound_connector_enabled_and_credentialed(self):
+        p = CompanyProfile.model_validate(profile())
+        self.assertEqual(p.available_capabilities(environ={}), frozenset())
+        self.assertEqual(p.available_capabilities(environ={"EXAMPLE_CO_ERP_KEY": "x"}),
+                         {"products.search", "orders.track"})
+        doc = profile()
+        doc["connectors"][1]["enabled"] = False
+        p = CompanyProfile.model_validate(doc)
+        both = {"EXAMPLE_CO_ERP_KEY": "x", "EXAMPLE_CO_HOOK_KEY": "y"}
+        self.assertNotIn("returns.create", p.available_capabilities(environ=both))
 
     def test_binding_must_name_a_connector_with_that_role(self):
         with self.assertRaisesRegex(ValidationError, "does not declare the write role"):
@@ -77,14 +98,21 @@ class ProfileValidationTests(TestCase):
 
     def test_connector_status_checks_reference_presence_only(self):
         p = CompanyProfile.model_validate(profile())
-        erp = p.connector("read")
+        erp = p.connector_for("orders.track", "read")
         self.assertEqual(p.connector_status(erp, environ={}), "missing_credentials")
         self.assertEqual(p.connector_status(erp, environ={"EXAMPLE_CO_ERP_KEY": "x"}), "configured")
 
 
+def demo_profile_dir(temp, **changes):
+    doc = DEMO_PROFILES["maison_demo"].model_dump(mode="json")
+    doc.update(changes)
+    (Path(temp) / "maison.json").write_text(json.dumps(doc))
+    return temp
+
+
 class WorkspaceHttpTests(TestCase):
     def client(self, **settings):
-        client = TestClient(create_app(settings=Settings(db_path=":memory:", **settings)))
+        client = TestClient(create_app(settings=Settings(**{"db_path": ":memory:", **settings})))
         client.__enter__()
         self.addCleanup(client.__exit__, None, None, None)
         return client
@@ -114,6 +142,29 @@ class WorkspaceHttpTests(TestCase):
     def test_startup_refuses_connector_kinds_without_an_implementation(self):
         with self.assertRaisesRegex(RuntimeError, "will not fall back to demo commerce"):
             create_app(settings=Settings(db_path=":memory:", company_config=str(EXAMPLE)))
+
+    def test_disabled_connector_stops_its_capabilities(self):
+        with TemporaryDirectory() as temp:
+            doc = DEMO_PROFILES["maison_demo"].model_dump(mode="json")
+            doc["connectors"][0]["enabled"] = False
+            client = self.client(company_config=demo_profile_dir(temp, connectors=doc["connectors"]))
+            self.assertEqual(client.get("/v1/capabilities", headers=AGENT).json()["capabilities"], [])
+            self.assertEqual(client.get("/v1/workspace", headers=OPERATOR).json()["connectors"][0]["status"], "disabled")
+
+    def test_pending_return_cannot_be_approved_after_the_company_disables_returns(self):
+        with TemporaryDirectory() as temp:
+            client = self.client(db_path=str(Path(temp) / "g.db"))
+            created = client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": "k1"}, json={
+                "capability": "returns.create", "input": {"order_id": "ord_1001", "reason": "Too small"}}).json()
+            self.assertEqual(created["status"], "pending_approval", created)
+            client.__exit__(None, None, None)
+            restarted = self.client(db_path=str(Path(temp) / "g.db"), company_config=demo_profile_dir(
+                temp, capabilities=["products.search", "orders.track"]))
+            response = restarted.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json={
+                "decision": "approve", "plan_hash": created["approval"]["plan_hash"]})
+            self.assertEqual(response.status_code, 403, response.text)
+            self.assertEqual(restarted.get(f"/v1/intents/{created['id']}", headers=AGENT).json()["status"],
+                             "pending_approval")
 
     def test_capabilities_not_enabled_for_the_company_are_hidden_and_refused(self):
         read_only = DEMO_PROFILES["maison_demo"].model_dump(mode="json")
