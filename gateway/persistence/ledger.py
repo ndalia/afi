@@ -89,7 +89,7 @@ class Ledger:
                                (ctx.tenant_id, ctx.principal_id, idempotency_key)).fetchone()
             if row is None:
                 raise NotFound("tenant is not provisioned")
-            if row["request_hash"] != request_hash:
+            if row["request_hash"] != request_hash or row["customer_id"] != ctx.customer_id:
                 raise IdempotencyConflict("idempotency key was used for a different request")
             return row, False
 
