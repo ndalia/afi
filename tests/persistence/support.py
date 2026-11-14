@@ -1,5 +1,5 @@
-"""Fresh PostgreSQL database per test case. Skipped unless AFI_TEST_POSTGRES_URL points at a
-disposable server (see compose.yaml here); the default suite stays database-free."""
+"""Fresh PostgreSQL database per test case. Skipped unless GATEWAY_TEST_POSTGRES_DSN points at a
+disposable superuser-accessible server (see compose.yaml here); the default suite stays database-free."""
 import os
 import unittest
 import uuid
@@ -10,14 +10,17 @@ try:
 except ImportError:  # optional `postgres` extra not installed
     psycopg = None
 
-ADMIN_URL = os.getenv("AFI_TEST_POSTGRES_URL")
+ADMIN_URL = os.getenv("GATEWAY_TEST_POSTGRES_DSN")
 APP_ROLE, APP_PASSWORD = "afi_app_test", "afi_app_test"
 
 
 def requires_postgres(cls):
-    reason = ("install the postgres extra" if psycopg is None else
-              "set AFI_TEST_POSTGRES_URL to a disposable PostgreSQL server" if not ADMIN_URL else None)
-    return unittest.skip(reason)(cls) if reason else cls
+    if not ADMIN_URL:
+        return unittest.skip("set GATEWAY_TEST_POSTGRES_DSN to a disposable PostgreSQL server")(cls)
+    if psycopg is None:
+        raise RuntimeError("GATEWAY_TEST_POSTGRES_DSN is set but the postgres extra is not installed: "
+                           "pip install -e '.[postgres]'")
+    return cls
 
 
 class PostgresTestCase(unittest.TestCase):

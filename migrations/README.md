@@ -49,7 +49,7 @@ The tests run against a real PostgreSQL server. Each test case gets its own data
 
 ```bash
 docker compose -f tests/persistence/compose.yaml up -d --wait
-AFI_TEST_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres python -m unittest discover -s tests -v
+GATEWAY_TEST_POSTGRES_DSN=postgresql://postgres:postgres@127.0.0.1:55432/postgres python -m unittest discover -s tests -v
 ```
 
-Without `AFI_TEST_POSTGRES_URL`, or without the `postgres` extra, these tests are skipped and the default suite needs no database. They do not prove production recovery: failover, PITR, and replica lag are untested.
+Without `GATEWAY_TEST_POSTGRES_DSN`, or without the `postgres` extra, these tests are skipped and the default suite needs no database. They do not prove production recovery: failover, PITR, and replica lag are untested.
