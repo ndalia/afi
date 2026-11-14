@@ -21,8 +21,10 @@ CUSTOMER = DEMO_PRINCIPALS["demo-agent-key"].customer_id
 
 
 class FakeCommerce:
-    """A company's own system: it answers the typed contract and records what it was asked."""
-    provider = "fake-company-system"
+    """A company's own system: it answers the typed contract and records what it was asked.
+
+    It has no `provider` attribute: the contract does not require one, the company profile names it.
+    """
     guarantees = Guarantees(idempotent_by_key=True, lookup_by_key=True, absence_authoritative_after_seconds=0)
 
     def __init__(self, customer_id=CUSTOMER):
@@ -41,7 +43,7 @@ class FakeCommerce:
     def order_evidence(self, ctx, order_id):
         self.calls.append(("order_evidence", ctx))
         return OrderEvidence(order_id=order_id, customer_id=self.customer_id, status="delivered",
-                             delivered_at=utcnow(), return_exists=False, as_of=utcnow(), source=self.provider)
+                             delivered_at=utcnow(), return_exists=False, as_of=utcnow(), source="fake-company-system")
 
     def create_return(self, ctx, request):
         self.calls.append(("create_return", ctx))
@@ -60,6 +62,13 @@ def registry_of(**tenants) -> ConnectorRegistry:
     return ConnectorRegistry({
         tenant: TenantConnectors.from_profile(demo_profile(tenant), {"demo": lambda spec, credential: instance})
         for tenant, instance in tenants.items()})
+
+
+def set_policy(app, **changes):
+    with app.state.store.tx() as conn:
+        policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id='maison_demo'").fetchone()[0])
+        policy.update(changes, version=policy["version"] + 1)
+        conn.execute("UPDATE tenants SET policy=? WHERE id='maison_demo'", (json.dumps(policy),))
 
 
 class EngineRoutingTests(TestCase):
@@ -117,6 +126,20 @@ class EngineRoutingTests(TestCase):
         self.assertEqual([call for call, _ in mine.calls],
                          ["order_evidence", "get_order", "order_evidence"])
 
+    def test_a_cached_read_is_not_served_after_the_capability_is_rebound(self):
+        app, client = self.client()
+        first, second = FakeCommerce(), FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=first)
+        self.assertEqual(self.submit(client, "orders.track", {"order_id": "ord_1001"})
+                         .json()["receipt"]["verification"], "authoritative_read")
+        rebound = demo_profile("maison_demo")
+        rebound["connectors"][0]["settings"] = {"base_url": "https://new-system.example.com"}
+        app.state.engine.registry = ConnectorRegistry({"maison_demo": TenantConnectors.from_profile(
+            rebound, {"demo": lambda spec, credential: second})})
+        body = self.submit(client, "orders.track", {"order_id": "ord_1001"}).json()
+        self.assertEqual(body["receipt"]["verification"], "authoritative_read")
+        self.assertIn("get_order", [call for call, _ in second.calls])
+
     def test_the_operation_carries_the_worker_request_shape_and_the_connector_pin(self):
         app, client = self.client()
         intent = self.submit(client).json()
@@ -129,6 +152,13 @@ class EngineRoutingTests(TestCase):
             "write": "demo_commerce", "verify": "demo_commerce", "contract_version": "1",
             "write_fingerprint": request["connector_pin"]["write_fingerprint"],
             "verify_fingerprint": request["connector_pin"]["verify_fingerprint"]})
+
+    def test_a_verified_receipt_names_the_connector_provider_from_the_profile(self):
+        app, client = self.client()
+        app.state.engine.registry = registry_of(maison_demo=FakeCommerce())
+        intent = self.submit(client).json()
+        receipt = self.approve(client, intent).json()["receipt"]
+        self.assertEqual(receipt["provider"], demo_profile("maison_demo")["connectors"][0]["provider"])
 
     def test_reconciliation_uses_the_operations_customer_not_the_operators(self):
         app, client = self.client()
@@ -167,6 +197,22 @@ class EngineRoutingTests(TestCase):
         body = client.post(f"/v1/intents/{intent['id']}/reconcile", headers=OPERATOR).json()
         self.assertEqual((body["status"], body["error"]["code"]), ("verification_pending", "verification_unavailable"))
         self.assertEqual([call for call, _ in mine.calls if call == "find_return"], [])
+
+    def test_an_approval_required_mid_plan_still_holds_the_return(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        set_policy(app, require_return_approval=False)
+        order_evidence = mine.order_evidence
+
+        def require_approval_meanwhile(ctx, order_id):
+            set_policy(app, require_return_approval=True)
+            return order_evidence(ctx, order_id)
+
+        with patch.object(mine, "order_evidence", require_approval_meanwhile):
+            body = self.submit(client).json()
+        self.assertEqual(body["status"], "pending_approval")
+        self.assertEqual([call for call, _ in mine.calls if call == "create_return"], [])
 
     def test_a_company_without_a_usable_write_connector_is_denied_before_any_plan(self):
         app, _ = self.client()

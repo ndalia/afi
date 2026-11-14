@@ -137,6 +137,9 @@ class TenantConnectors:
     def writer(self, capability: str) -> ReturnWriter:
         return self._instances[self.binding(capability, "write")]
 
+    def verifier(self, capability: str) -> ReturnVerifier:
+        return self._instances[self.binding(capability, "verify")]
+
     def pin(self, capability: str) -> dict[str, str]:
         """The connector identities to store on an operation before it is dispatched."""
         write, verify = self.binding(capability, "write"), self.binding(capability, "verify")
