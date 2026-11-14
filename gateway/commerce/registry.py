@@ -76,7 +76,7 @@ class TenantConnectors:
             try:
                 profile = CompanyProfile.model_validate(profile)
             except ValidationError as exc:
-                raise ConnectorConfigError(f"Invalid company profile: {exc.errors(include_url=False)}") from exc
+                raise ConnectorConfigError(f"Invalid company profile: {exc.errors(include_url=False, include_input=False, include_context=False)}") from exc
         tenant = profile.tenant_id
         instances, descriptors, status = {}, {}, {}
         for connector in profile.connectors:

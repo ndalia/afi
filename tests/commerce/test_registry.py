@@ -166,6 +166,12 @@ class RegistryTests(TestCase):
         with self.assertRaises(ConnectorUnavailable):
             uncredentialed.writer("returns.create")
 
+    def test_profile_errors_do_not_echo_rejected_values(self):
+        connectors = [{**profile()["connectors"][0], "settings": {"api_token": "s3cr3t-value"}}]
+        with self.assertRaises(ConnectorConfigError) as caught:
+            build(profile(connectors=connectors))
+        self.assertNotIn("s3cr3t-value", str(caught.exception))
+
     def test_demo_connector_is_allowed_in_mock_environment(self):
         value = profile(environment="mock", capabilities=["products.search"],
                         connectors=[{"id": "fixture", "kind": "demo", "provider": "demo", "roles": ["read"]}],
