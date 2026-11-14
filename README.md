@@ -6,6 +6,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
+**Expanded product target:** [Company agent behind MCP](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.
+
 This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
 
 ## Run locally
@@ -133,7 +135,11 @@ The application reads process environment variables. `.env.example` is a referen
 | --- | --- | --- |
 | `GATEWAY_DEMO` | `true` | Local demo only; setting another value fails startup |
 | `GATEWAY_DB_PATH` | `./data/gateway.db` | SQLite file for gateway and mock commerce state |
-| `GATEWAY_RATE_LIMIT_PER_MINUTE` | `120` | Requests per tenant/principal, in this process |
+| `GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE` | `120` | Requests per authenticated principal, in this process (`GATEWAY_RATE_LIMIT_PER_MINUTE` is still read as a fallback) |
+| `GATEWAY_LIMIT_TENANT_PER_MINUTE` | `600` | Requests per tenant across all its principals, in this process |
+| `GATEWAY_LIMIT_MAX_INFLIGHT_WRITES` | `8` | Concurrent write requests per tenant before `429 write_concurrency_exceeded` |
+| `GATEWAY_LOG_LEVEL` | `INFO` | Level for the JSON logs the served app writes to stderr |
+| `GATEWAY_LOG_ACCESS` | `true` | One redacted access line per request (request id, route template, status, tenant, principal; never headers, bodies or query strings) |
 | `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
 | `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
 

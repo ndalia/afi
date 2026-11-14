@@ -6,6 +6,16 @@
 **Date:** November 13, 2026  
 **Decision:** Build a business outcome gateway, beginning with a narrow post-purchase commerce workflow. Validate useful agent traffic, safe fulfillment, and willingness to pay before expanding the platform.
 
+## Scope update — company agent, MCP, and website integrations
+
+The expanded build target is a **company agent behind a required MCP interface**, connected to reviewed business integrations and testable through website onboarding and a connection lab. The six required product pillars are intent understanding, business knowledge, trust/execution, observability, caching/routing, and evaluated optimization.
+
+Read [Company-agent platform requirements](company-agent-platform.md) and [Website integrations and action testing](website-integrations.md) with this PRD. Those specifications supersede earlier target-scope statements below that defer MCP, company-agent planning, or the complete feedback loop. The starter descriptions below remain a record of existing implementation; the new specifications do not claim those features are built. A2A and unrestricted browser automation remain separate work.
+
+The next acceptance journey is: enter a website URL, inspect integration evidence, connect an authorized account, test capability readiness, publish a reviewed operation, submit an outcome through an independent MCP client, plan using scoped knowledge, approve/execute through the common service, verify provider state, inspect the journey, and evaluate an improvement. Start with independent fixture systems, then repeat in a real authorized provider sandbox. Preserve all authorization, constraint, approval, idempotency, uncertainty, and verification invariants.
+
+Assignments and delivery dependencies are in [the Devin work plan](devin/README.md).
+
 ## 1 Purpose and product definition
 
 Agent Gateway gives a business one controlled interface through which external agents can discover supported outcomes, submit structured requests, and receive an authoritative result or an explicit next step. The gateway translates an authorized request into the business's existing systems while enforcing customer permissions, company policies, approval requirements, operational limits, and outcome verification.
