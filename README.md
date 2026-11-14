@@ -6,6 +6,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
+**Expanded product target:** [Company agent behind MCP](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.
+
 This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
 
 ## Run locally
