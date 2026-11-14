@@ -60,7 +60,9 @@ class MetricsReconciliationTests(TestCase):
                          events["verification.required"] - events["operation.verified"])
         self.assertEqual((metrics["cache_hits"], metrics["cache_misses"]),
                          (events["cache.hit"], events["cache.miss"]))
-        self.assertEqual(metrics["connector_writes"], returns)
+        # The provider holds the uncertain return, but it is excluded until reconciliation verifies it.
+        self.assertEqual(metrics["connector_writes"], returns - 1)
+        self.assertEqual(metrics["operations_unresolved"], 1)
         self.assertEqual(sum(metrics["by_capability"].values()), metrics["total_intents"])
         self.assertEqual(metrics["total_intents"], 7, "other tenant's intent must not be counted")
 
@@ -69,4 +71,5 @@ class MetricsReconciliationTests(TestCase):
         self.assertEqual(reconciled["status"], "succeeded")
         self.assertEqual(after["verification_pending"], 0)
         self.assertEqual(after["successful_intents"], metrics["successful_intents"] + 1)
-        self.assertEqual(after["connector_writes"], metrics["connector_writes"])
+        self.assertEqual(after["connector_writes"], returns)
+        self.assertEqual(after["operations_unresolved"], 0)

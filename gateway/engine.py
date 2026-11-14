@@ -11,6 +11,7 @@ from .commerce import (AmbiguousOutcome, CommerceContext, ConnectorError, Connec
                        ConnectorUnavailable, InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest,
                        SafePreDispatchFailure, owned, verify_return)
 from .db import EngineStore, canonical, utcnow
+from .workflows.lifecycle import TERMINAL
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
 
 
@@ -540,9 +541,14 @@ class Engine:
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
             m = conn.metrics(actor.tenant_id)
-            counts, caps, events, writes = m["by_status"], m["by_capability"], m["cache_events"], m["connector_writes"]
+            counts, caps, events = m["by_status"], m["by_capability"], m["cache_events"]
+            # From the operations ledger, so any connector counts: writes the company has confirmed to us,
+            # and operations that may have reached it and are not resolved yet.
+            states = m["operation_states"]
             return {"total_intents": sum(counts.values()), "successful_intents": counts.get("succeeded", 0),
                     "pending_approvals": counts.get("pending_approval", 0), "verification_pending": counts.get("verification_pending", 0),
                     "denied_intents": counts.get("denied", 0), "failed_intents": counts.get("failed", 0),
                     "cache_hits": events.get("cache.hit", 0), "cache_misses": events.get("cache.miss", 0),
-                    "connector_writes": writes, "by_status": counts, "by_capability": caps}
+                    "connector_writes": states.get("verified", 0),
+                    "operations_unresolved": sum(n for state, n in states.items() if state not in TERMINAL),
+                    "by_status": counts, "by_capability": caps}

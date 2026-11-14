@@ -46,10 +46,16 @@ class ExecutionBoundaryTests(TestCase):
             json={"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]},
         )
 
-    def writes(self, client):
+    def metrics(self, client):
         response = client.get("/v1/metrics", headers=OPERATOR)
         self.assertEqual(response.status_code, 200, response.text)
-        return response.json()["connector_writes"]
+        return response.json()
+
+    def writes(self, client):
+        return self.metrics(client)["connector_writes"]
+
+    def unresolved_operations(self, client):
+        return self.metrics(client)["operations_unresolved"]
 
     def test_expired_approval_never_executes(self):
         _, client = self.client_for(approval_ttl_seconds=0)
@@ -117,7 +123,7 @@ class ExecutionBoundaryTests(TestCase):
                                          "order_id": "ord_1004", "reason": "Wrong item"}}).json()
                 response = self.approve(client, intent)
                 self.assertEqual(response.json()["status"], "verification_pending", response.text)
-                self.assertEqual(self.writes(client), 1)
+                self.assertEqual((self.writes(client), self.unresolved_operations(client)), (0, 1))
             with TestClient(create_app(db_path=path)) as restarted:
                 response = restarted.post(f"/v1/intents/{intent['id']}/reconcile", headers=OPERATOR)
                 self.assertEqual(response.status_code, 200, response.text)
@@ -146,10 +152,11 @@ class ExecutionBoundaryTests(TestCase):
         self.assertEqual(result["status"], "verification_pending")
         self.assertEqual(result["error"]["code"], "verification_mismatch")
         self.assertIsNone(result["receipt"])
-        self.assertEqual(self.writes(client), 1)
+        # The company may hold the return, but nothing has confirmed it, so it counts as unresolved.
+        self.assertEqual((self.writes(client), self.unresolved_operations(client)), (0, 1))
         recovered = client.post(f"/v1/intents/{intent['id']}/reconcile", headers=OPERATOR)
         self.assertEqual(recovered.json()["status"], "succeeded", recovered.text)
-        self.assertEqual(self.writes(client), 1)
+        self.assertEqual((self.writes(client), self.unresolved_operations(client)), (1, 0))
 
     def test_provider_customer_currency_and_operation_key_must_match(self):
         for field, bad_value in (("customer_id", "cus_someone_else"),
@@ -171,7 +178,7 @@ class ExecutionBoundaryTests(TestCase):
                 self.assertEqual(response.json()["status"], "verification_pending")
                 self.assertEqual(response.json()["error"]["code"], "verification_mismatch")
                 self.assertIsNone(response.json()["receipt"])
-                self.assertEqual(self.writes(client), 1)
+                self.assertEqual((self.writes(client), self.unresolved_operations(client)), (0, 1))
 
     def test_fee_constraint_rejects_boolean_and_numeric_string(self):
         _, client = self.client_for()
