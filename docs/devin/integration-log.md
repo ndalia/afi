@@ -128,4 +128,5 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#32](https://github.com/ndalia/afi/pull/32) stored-intent order access via the connector | 01 | #34 | merged |
 | [#36](https://github.com/ndalia/afi/pull/36) metrics from verified operations | 01 | #32 | merged |
 | [#35](https://github.com/ndalia/afi/pull/35) engine on the PostgreSQL ledger, worker-only dispatch | 03 | #34, #32, #36 | merged |
+| [#37](https://github.com/ndalia/afi/pull/37) deny an ineligible order even when the preflight read outlasts the lease | 03 | #35 | merged |
 | [#7](https://github.com/ndalia/afi/pull/7) Shopify adapter research and write gate | 05 | provider decision | open |
