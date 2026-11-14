@@ -104,6 +104,7 @@ These block live or sandbox work. Contract and test work continues without them.
 | Intent list pagination and filtering contract | 06 console journeys list beyond the first page |
 | Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
 | Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
+| Who may flip the write kill switch (`policy_editor` for now) and alerting when it is flipped (none for now) | Deployment |
 
 ## Cross-brief follow-ups
 
@@ -111,7 +112,6 @@ Engineering gaps that span briefs. None of them needs a human decision.
 
 | Gap | Owner | State |
 | --- | --- | --- |
-| Per-tenant write kill switch feeding `Engine.facts` `writes_enabled` | kill-switch session | in progress |
 | Request ids on operation events, provider call budgets | 07 | in progress |
 | Contract v2 in `contract.py`/`registry.py`, as ratified in [#7](https://github.com/ndalia/afi/pull/7) | 01 | waits on D1, D7, D8 |
 
@@ -143,3 +143,4 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#38](https://github.com/ndalia/afi/pull/38) CP 06 and CP 01 through the running gateway | 08 | #19, #30 | merged |
 | [#7](https://github.com/ndalia/afi/pull/7) Shopify research and contract v2 proposal (ratified by 01) | 05 | #12 | merged |
 | [#40](https://github.com/ndalia/afi/pull/40) `grant_id` on operations; a revoked grant ends `denied`/`delegation_revoked` | 02 | #35 | merged |
+| [#39](https://github.com/ndalia/afi/pull/39) per-tenant and global `writes_enabled` kill switch | kill-switch session | #35 | merged |
