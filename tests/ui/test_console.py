@@ -302,6 +302,7 @@ class CompanySetup(ConsoleTestCase):
             status=status, content_type="application/json", body=json.dumps(WORKSPACE if body is None else body)))
 
     def test_gateway_without_workspace_endpoint_shows_pending(self):
+        self.serve_workspace(404, {"detail": "Not Found"})
         self.open("workspace")
         content = self.page.locator("#workspace-content")
         content.get_by_text("Company setup pending").wait_for()
