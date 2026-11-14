@@ -136,8 +136,10 @@ cancellation, with its own plan and approval.
 
 ## Integration once 01, 02 and 03 land
 
-1. 03: the PostgreSQL store implements `gateway.workers.ports.OperationStore` with the columns in
-   `Operation` and passes `tests/recovery/test_memory_store.StoreContract`.
+1. 03 (done): `gateway/persistence/operation_store.PostgresOperationStore` implements
+   `gateway.workers.ports.OperationStore` on the ledger's `operations` table and passes
+   `tests/recovery/test_memory_store.StoreContract`. The outbox is its cross-tenant due index, the
+   `dispatching` write holds the grant row `FOR SHARE`, and transitions are recorded as intent events.
 2. 01 (done): `gateway/workers/commerce.CommerceConnectors` is the one adapter from 01's
    `ReturnWriter` / `ReturnVerifier` to the worker's `OperationConnector`. It resolves the connectors
    through `pinned_writer` / `pinned_verifier` using the pin in `request["connector_pin"]`, takes

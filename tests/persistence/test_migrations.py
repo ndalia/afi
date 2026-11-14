@@ -51,7 +51,7 @@ class MigrationTest(PostgresTestCase):
         migrate(self.owner_url, target=1)
         with self.assertRaisesRegex(psycopg.errors.RaiseException, "intents exist"):
             migrate(self.owner_url, target=0)
-        self.assertEqual([done for *_, done in status(self.owner_url)], [True, False])
+        self.assertEqual([done for *_, done in status(self.owner_url)], [True] + [False] * (len(discover()) - 1))
 
     def test_edited_applied_migration_is_refused(self):
         migrate(self.owner_url)
