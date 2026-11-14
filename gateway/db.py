@@ -18,6 +18,9 @@ def canonical(value) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+DEFAULT_POLICY = {"version": 1, "return_window_days": 30, "return_fee_cents": 0,
+                  "require_return_approval": True}
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, policy TEXT NOT NULL
@@ -93,8 +96,7 @@ class Store:
 
     def seed(self):
         now = datetime.now(timezone.utc)
-        policy = canonical({"version": 1, "return_window_days": 30, "return_fee_cents": 0,
-                            "require_return_approval": True})
+        policy = canonical(DEFAULT_POLICY)
         with self.tx() as conn:
             for tenant, name in [("maison_demo", "Maison Demo"), ("other_demo", "Other Demo")]:
                 conn.execute("INSERT OR IGNORE INTO tenants VALUES (?,?,?)", (tenant, name, policy))
@@ -124,21 +126,22 @@ class EngineTx(Protocol):
     """One engine transaction: the reads and writes `Engine` makes, all scoped to the tenant passed in."""
 
     def tenant(self, tenant_id: str) -> dict: ...
-    def policy(self, tenant_id: str) -> dict: ...
-    def publish_policy(self, tenant_id: str, policy: dict, expected_version: int) -> None: ...
+    def policy(self, tenant_id: str, lock: bool = False) -> dict: ...
+    def versions_registered(self, workflow_version: str, connector_version: str) -> bool: ...
+    def publish_policy(self, tenant_id: str, policy: dict, expected_version: int, published_by: str) -> None: ...
     def invalidate_cache(self, tenant_id: str) -> None: ...
     def cached_read(self, tenant_id: str, key: str, now_epoch: float) -> dict | None: ...
     def cache_read(self, tenant_id: str, key: str, data: dict, expires_at: float) -> None: ...
     def append_event(self, tenant_id: str, intent_id: str, kind: str, data: dict) -> None: ...
     def events(self, tenant_id: str, intent_id: str) -> list[dict]: ...
-    def intent(self, tenant_id: str, intent_id: str) -> dict | None: ...
+    def intent(self, tenant_id: str, intent_id: str, lock: bool = False) -> dict | None: ...
     def intent_by_key(self, tenant_id: str, principal_id: str, idempotency_key: str) -> dict | None: ...
     def recent_intents(self, tenant_id: str, limit: int) -> list[dict]: ...
     def insert_intent(self, doc: dict, idempotency_key: str, request_hash: str) -> None: ...
     def save_intent(self, doc: dict) -> None: ...
-    def customer_owns_order(self, tenant_id: str, order_id: str | None, customer_id: str | None) -> bool: ...
     def insert_operation(self, operation: dict, intent_id: str, now: str) -> None: ...
     def intent_operation(self, tenant_id: str, intent_id: str) -> dict: ...
+    def operation_state(self, tenant_id: str, intent_id: str) -> tuple[str, str | None] | None: ...
     def set_operation_state(self, tenant_id: str, operation_id: str, state: str,
                             provider_ref: str | None = None) -> None: ...
     def unresolved_operation(self, tenant_id: str, order_id: str, prepared_before: str | None = None) -> bool: ...
@@ -146,11 +149,16 @@ class EngineTx(Protocol):
 
 
 class EngineStore(Protocol):
+    # True when only the durable outbox worker dispatches prepared operations, never the engine inline.
+    queues_dispatch: bool
+
     def tx(self) -> AbstractContextManager[EngineTx]: ...
 
 
 class SqliteEngineStore:
     """The demo `EngineStore`: the engine's transactions on the local SQLite `Store`."""
+
+    queues_dispatch = False
 
     def __init__(self, store: Store):
         self.store = store
@@ -176,10 +184,15 @@ class SqliteEngineTx:
         row = self.conn.execute("SELECT * FROM tenants WHERE id=?", (tenant_id,)).fetchone()
         return {"id": row["id"], "name": row["name"], "policy": json.loads(row["policy"])}
 
-    def policy(self, tenant_id):
+    def policy(self, tenant_id, lock=False):
+        # BEGIN IMMEDIATE already serializes every transaction, so `lock` needs nothing more here.
         return json.loads(self.conn.execute("SELECT policy FROM tenants WHERE id=?", (tenant_id,)).fetchone()[0])
 
-    def publish_policy(self, tenant_id, policy, expected_version):
+    def versions_registered(self, workflow_version, connector_version):
+        # The demo dispatches inline and keeps no version registry.
+        return True
+
+    def publish_policy(self, tenant_id, policy, expected_version, published_by):
         self.conn.execute("UPDATE tenants SET policy=? WHERE id=?", (canonical(policy), tenant_id))
         self.invalidate_cache(tenant_id)
 
@@ -206,7 +219,7 @@ class SqliteEngineTx:
         return [{"id": str(r["id"]), "type": r["type"], "created_at": r["created_at"],
                  "data": json.loads(r["data"])} for r in rows]
 
-    def intent(self, tenant_id, intent_id):
+    def intent(self, tenant_id, intent_id, lock=False):
         return _intent_row(self.conn.execute("SELECT * FROM intents WHERE id=? AND tenant_id=?",
                                              (intent_id, tenant_id)).fetchone())
 
@@ -229,10 +242,6 @@ class SqliteEngineTx:
         self.conn.execute("UPDATE intents SET status=?,document=? WHERE id=? AND tenant_id=?",
                           (doc["status"], canonical(doc), doc["id"], doc["tenant_id"]))
 
-    def customer_owns_order(self, tenant_id, order_id, customer_id):
-        return self.conn.execute("SELECT 1 FROM orders WHERE tenant_id=? AND id=? AND customer_id=?",
-                                 (tenant_id, order_id, customer_id)).fetchone() is not None
-
     def insert_operation(self, operation, intent_id, now):
         self.conn.execute("INSERT INTO operations VALUES (?,?,?,?,?,?,?,?,?)", (
             operation["id"], operation["tenant_id"], intent_id, operation["idempotency_key"], "prepared",
@@ -242,6 +251,11 @@ class SqliteEngineTx:
         row = self.conn.execute("SELECT * FROM operations WHERE tenant_id=? AND intent_id=?",
                                 (tenant_id, intent_id)).fetchone()
         return json.loads(row["request"])
+
+    def operation_state(self, tenant_id, intent_id):
+        row = self.conn.execute("SELECT state FROM operations WHERE tenant_id=? AND intent_id=?",
+                                (tenant_id, intent_id)).fetchone()
+        return (row["state"], None) if row else None
 
     def set_operation_state(self, tenant_id, operation_id, state, provider_ref=None):
         self.conn.execute("UPDATE operations SET state=?,provider_ref=coalesce(?,provider_ref),updated_at=? "

@@ -6,6 +6,7 @@ outside row-level security. Lease and due checks use the caller's `now`, as the 
 """
 from collections.abc import Callable
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import fields as dataclass_fields
 from datetime import datetime, timedelta
 from typing import Any
@@ -24,6 +25,9 @@ WRITABLE = frozenset(COLUMNS) - {"id", "tenant_id", "intent_id", "operation_key"
                                  "write_connector_id", "verify_connector_id", "workflow_version",
                                  "connector_version", "lease_owner", "lease_token", "lease_expires_at"}
 CANDIDATES = 10
+# The open transaction of the current OperationStore call. A transition guard that reads the ledger
+# (the engine's dispatch facts) reuses it, so its reads share the row and grant locks the write holds.
+CURRENT_TX: ContextVar = ContextVar("operation_store_tx", default=None)
 
 
 def to_operation(row: dict) -> Operation:
@@ -44,7 +48,11 @@ class PostgresOperationStore:
         with self.pool.connection() as conn, conn.transaction():
             if tenant_id is not None:
                 self._scope(conn, tenant_id)
-            yield conn
+            token = CURRENT_TX.set(conn)
+            try:
+                yield conn
+            finally:
+                CURRENT_TX.reset(token)
 
     @staticmethod
     def _scope(conn, tenant_id: str) -> None:
