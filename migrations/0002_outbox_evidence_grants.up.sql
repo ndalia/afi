@@ -9,7 +9,7 @@ CREATE TABLE outbox (
   available_at timestamptz NOT NULL DEFAULT now(),
   attempts integer NOT NULL DEFAULT 0,
   lease_owner text,
-  lease_token uuid,
+  lease_token bigint,
   lease_expires_at timestamptz,
   last_error text,
   completed_at timestamptz,

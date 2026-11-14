@@ -31,7 +31,7 @@ def canonical_hash(value) -> str:
 @dataclass(frozen=True)
 class Claim:
     operation: dict
-    lease_token: uuid.UUID
+    lease_token: int
     kind: str
 
 
@@ -222,7 +222,7 @@ class Ledger:
 
     def prepare_operation(self, ctx: TenantContext, intent_id: str, *, operation_key: str, request: dict,
                           plan_id: str, approval_id: str | None, write_connector_id: str,
-                          verify_connector_id: str) -> tuple[dict, bool]:
+                          verify_connector_id: str, pin: dict | None = None) -> tuple[dict, bool]:
         """Persist the operation and its dispatch outbox entry in one transaction before any external
         write. The plan's pinned versions are copied; an approval must be approved, unexpired, for this
         plan, and under the current policy. A repeat with the same key and request returns the original."""
@@ -251,10 +251,11 @@ class Ledger:
                     raise ApprovalMismatch("approval does not authorize this plan now")
             row = conn.execute(
                 """INSERT INTO operations (tenant_id, id, intent_id, approval_id, operation_key, request, grant_id,
-                       write_connector_id, verify_connector_id, workflow_version, connector_version)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+                       write_connector_id, verify_connector_id, pin, workflow_version, connector_version)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
                 (ctx.tenant_id, "op_" + uuid.uuid4().hex, intent_id, approval_id, operation_key, Jsonb(request),
-                 ctx.grant_id, write_connector_id, verify_connector_id, plan["workflow_version"],
+                 ctx.grant_id, write_connector_id, verify_connector_id, None if pin is None else Jsonb(pin),
+                 plan["workflow_version"],
                  plan["connector_version"])).fetchone()
             conn.execute("INSERT INTO outbox (tenant_id, operation_id, kind) VALUES (%s, %s, 'dispatch')",
                          (ctx.tenant_id, row["id"]))
@@ -270,8 +271,8 @@ class Ledger:
             return row
 
     def claim_outbox(self, worker_id: str, kind: str, lease_seconds: int, limit: int = 10) -> list[Claim]:
-        """Lease due outbox entries across tenants. Each claim carries a fresh fencing token that is also
-        stored on the operation; a worker whose lease expired and was re-claimed can no longer transition it."""
+        """Lease due outbox entries across tenants. Each claim increments the operation's monotonic
+        fencing token; a worker whose lease expired and was re-claimed can no longer transition it."""
         claims = []
         with self._tx(None) as conn:
             picked = conn.execute(
@@ -279,25 +280,26 @@ class Ledger:
                        SELECT id FROM outbox WHERE kind = %s AND completed_at IS NULL AND available_at <= now()
                          AND (lease_expires_at IS NULL OR lease_expires_at <= now())
                        ORDER BY available_at, id LIMIT %s FOR UPDATE SKIP LOCKED)
-                   UPDATE outbox o SET lease_owner = %s, lease_token = gen_random_uuid(), attempts = attempts + 1,
+                   UPDATE outbox o SET lease_owner = %s, attempts = attempts + 1,
                        lease_expires_at = now() + make_interval(secs => %s)
                    FROM due WHERE o.id = due.id RETURNING o.*""",
                 (kind, limit, worker_id, lease_seconds)).fetchall()
             for entry in picked:
                 conn.execute("SELECT set_config('app.tenant_id', %s, true)", (entry["tenant_id"],))
                 op = conn.execute(
-                    """UPDATE operations SET lease_owner = %s, lease_token = %s, lease_expires_at = %s, updated_at = now()
+                    """UPDATE operations SET lease_owner = %s, lease_token = lease_token + 1, lease_expires_at = %s,
+                           updated_at = now()
                        WHERE tenant_id = %s AND id = %s AND state NOT IN ('verified', 'failed', 'aborted') RETURNING *""",
-                    (worker_id, entry["lease_token"], entry["lease_expires_at"], entry["tenant_id"],
-                     entry["operation_id"])).fetchone()
+                    (worker_id, entry["lease_expires_at"], entry["tenant_id"], entry["operation_id"])).fetchone()
                 if op is None:
                     conn.execute("UPDATE outbox SET completed_at = now() WHERE id = %s", (entry["id"],))
                 else:
-                    claims.append(Claim(op, entry["lease_token"], kind))
+                    conn.execute("UPDATE outbox SET lease_token = %s WHERE id = %s", (op["lease_token"], entry["id"]))
+                    claims.append(Claim(op, op["lease_token"], kind))
         return claims
 
     def transition_operation(self, ctx: TenantContext, op_id: str, expected_state: str, to_state: str,
-                             lease_token: uuid.UUID | None = None, **fields) -> bool:
+                             lease_token: int | None = None, **fields) -> bool:
         """Compare-and-set the operation state. Returns False, without raising, when the state or
         the unexpired lease no longer match. Moving to awaiting_verification/unknown queues a verify
         entry; terminal and escalated states close the outbox and release the lease."""
@@ -316,7 +318,7 @@ class Ledger:
         if to_state == "escalated":
             assignments.append("escalated_at = coalesce(escalated_at, now())")
         if to_state != "dispatching":
-            assignments += ["lease_owner = NULL", "lease_token = NULL", "lease_expires_at = NULL"]
+            assignments += ["lease_owner = NULL", "lease_expires_at = NULL"]
         fence = " AND lease_token = %s AND lease_expires_at > now()" if lease_token is not None else ""
         with self._tx(ctx) as conn:
             row = conn.execute(f"UPDATE operations SET {', '.join(assignments)} WHERE tenant_id = %s AND id = %s "
@@ -334,24 +336,24 @@ class Ledger:
                                 VALUES (%s, %s, 'verify', coalesce(%s, now()))
                                 ON CONFLICT (tenant_id, operation_id, kind) WHERE completed_at IS NULL
                                 DO UPDATE SET available_at = EXCLUDED.available_at, lease_owner = NULL,
-                                    lease_token = NULL, lease_expires_at = NULL""",
+                                    lease_expires_at = NULL""",
                              (ctx.tenant_id, op_id, row["next_attempt_at"]))
             self._append(conn, ctx, row["intent_id"], "operation." + to_state, {"operation_id": op_id})
             return True
 
     def schedule(self, ctx: TenantContext, op_id: str, next_attempt_at: datetime,
-                 lease_token: uuid.UUID | None = None) -> bool:
+                 lease_token: int | None = None) -> bool:
         """Release the lease and make the operation's open outbox entries due at `next_attempt_at`."""
-        fence = " AND lease_token = %s" if lease_token is not None else ""
+        fence = " AND lease_token = %s AND lease_expires_at > now()" if lease_token is not None else ""
         with self._tx(ctx) as conn:
-            row = conn.execute(f"""UPDATE operations SET next_attempt_at = %s, lease_owner = NULL, lease_token = NULL,
+            row = conn.execute(f"""UPDATE operations SET next_attempt_at = %s, lease_owner = NULL,
                                        lease_expires_at = NULL, updated_at = now()
                                    WHERE tenant_id = %s AND id = %s AND state NOT IN ('verified', 'failed', 'aborted'){fence}
                                    RETURNING id""",
-                               (next_attempt_at, ctx.tenant_id, op_id, *((lease_token,) if lease_token else ()))).fetchone()
+                               (next_attempt_at, ctx.tenant_id, op_id, *((lease_token,) if lease_token is not None else ()))).fetchone()
             if row is None:
                 return False
-            conn.execute("""UPDATE outbox SET available_at = %s, lease_owner = NULL, lease_token = NULL,
+            conn.execute("""UPDATE outbox SET available_at = %s, lease_owner = NULL,
                                 lease_expires_at = NULL WHERE tenant_id = %s AND operation_id = %s AND completed_at IS NULL""",
                          (next_attempt_at, ctx.tenant_id, op_id))
             return True

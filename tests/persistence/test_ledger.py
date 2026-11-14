@@ -138,9 +138,11 @@ class LedgerTest(PostgresTestCase):
         self.assertEqual(approved["status"], "approved")
         op, created = self.ledger.prepare_operation(
             self.a, intent["id"], operation_key="opk", request={"amount": 10}, plan_id=plan["id"],
-            approval_id=approval["id"], write_connector_id="orders", verify_connector_id="orders")
+            approval_id=approval["id"], write_connector_id="orders", verify_connector_id="orders",
+            pin={"connector": "orders", "fingerprint": "sha256:c1"})
         self.assertTrue(created)
-        self.assertEqual((op["workflow_version"], op["connector_version"], op["grant_id"]), ("refund@1", "orders@1", "gr_1"))
+        self.assertEqual((op["workflow_version"], op["connector_version"], op["grant_id"], op["pin"]),
+                         ("refund@1", "orders@1", "gr_1", {"connector": "orders", "fingerprint": "sha256:c1"}))
 
         intent2, plan2 = self.planned("k2")
         short = self.ledger.request_approval(self.a, plan2["id"], constraints={}, ttl_seconds=1)
@@ -180,7 +182,7 @@ class LedgerTest(PostgresTestCase):
         first = self.ledger.claim_outbox("w1", "dispatch", lease_seconds=1, limit=1)[0]
         time.sleep(1.1)
         second = self.ledger.claim_outbox("w2", "dispatch", lease_seconds=30, limit=1)[0]
-        self.assertNotEqual(first.lease_token, second.lease_token)
+        self.assertEqual((first.lease_token, second.lease_token), (1, 2))
         self.assertFalse(self.ledger.transition_operation(self.worker, op["id"], "prepared", "dispatching",
                                                           lease_token=first.lease_token))
         self.assertTrue(self.ledger.transition_operation(self.worker, op["id"], "prepared", "dispatching",
@@ -210,4 +212,6 @@ class LedgerTest(PostgresTestCase):
             with self.assertRaises(psycopg.errors.RestrictViolation):
                 conn.execute("UPDATE operations SET state = 'failed' WHERE id = %s", (op["id"],))
         self.assertEqual([e["outcome"] for e in self.ledger.evidence(self.worker, op["id"])], ["matched"])
-        self.assertIsNone(self.ledger.get_operation(self.worker, op["id"])["lease_token"])
+        final = self.ledger.get_operation(self.worker, op["id"])
+        self.assertEqual((final["lease_owner"], final["lease_expires_at"], final["lease_token"]), (None, None, 2),
+                         "release keeps the monotonic fencing token")

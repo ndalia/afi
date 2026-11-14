@@ -31,7 +31,7 @@ Each migration runs in its own transaction while holding an advisory lock, so co
 ## Outbox and claims (contract with durable execution)
 
 - `prepare_operation` writes the operation and a `dispatch` outbox row in one transaction, before any external write. The operation copies the plan's pinned `workflow_version`/`connector_version`.
-- `claim_outbox(worker_id, kind, lease_seconds, limit)` uses `FOR UPDATE SKIP LOCKED`. Each claim gets a fresh `lease_token` fencing token, which is also stored on the operation.
+- `claim_outbox(worker_id, kind, lease_seconds, limit)` uses `FOR UPDATE SKIP LOCKED`. Each claim increments the operation's monotonic `lease_token` fencing token. Releasing a lease keeps the token, so no token is ever reused.
 - `transition_operation(ctx, op_id, expected_state, to_state, lease_token=None, **fields)` is a compare-and-set. It returns `False` when the state or the unexpired lease token no longer matches.
 - Moving to `awaiting_verification` or `unknown` closes the dispatch row and queues a `verify` row. An uncertain write is therefore verified, never re-dispatched.
 - Terminal and `escalated` states close the outbox and release the lease.
