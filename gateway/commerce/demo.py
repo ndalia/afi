@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from ..db import Store, utcnow
 from .contract import (AmbiguousOutcome, CommerceContext, Guarantees, KnownRejection, Order, OrderEvidence,
-                       Product, ProductQuery, ReturnRecord, ReturnRequest)
+                       Product, ProductQuery, ReturnRecord, ReturnRequest, VerificationUnavailable)
 
 DEMO_LABEL = "DEMO ONLY — no shipping label or refund has been issued"
 
@@ -85,6 +85,8 @@ class DemoConnector:
         return record
 
     def find_return(self, ctx: CommerceContext, operation_key: str) -> ReturnRecord | None:
+        if ctx.customer_id is None:
+            raise VerificationUnavailable("Reconciliation needs the operation's customer in ctx")
         with self.store.tx() as conn:
             row = conn.execute("SELECT * FROM returns WHERE tenant_id=? AND customer_id=? AND connector_key=?",
                                (ctx.tenant_id, ctx.customer_id, operation_key)).fetchone()

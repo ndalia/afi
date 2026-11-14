@@ -1,7 +1,7 @@
 """The local fixture connector honours the typed contract and stays tenant/customer scoped."""
 from unittest import TestCase, main
 
-from gateway.commerce import (AmbiguousOutcome, CommerceContext, ConnectorRegistry, KnownRejection, ProductQuery,
+from gateway.commerce import (VerificationUnavailable, AmbiguousOutcome, CommerceContext, ConnectorRegistry, KnownRejection, ProductQuery,
                               ReturnRequest, demo_factories, demo_profile)
 from gateway.db import Store
 
@@ -57,6 +57,8 @@ class DemoConnectorTests(TestCase):
         self.assertEqual(self.verifier.find_return(ALICE, "op_t").order_id, "ord_1004")
         self.assertIsNone(self.verifier.find_return(CommerceContext("other_demo", "cus_alice"), "op_t"))
         self.assertIsNone(self.verifier.find_return(BOB, "op_t"))
+        with self.assertRaises(VerificationUnavailable):
+            self.verifier.find_return(CommerceContext(ALICE.tenant_id, None), "op_t")
 
     def test_another_customers_order_is_rejected_without_a_write(self):
         with self.assertRaises(KnownRejection):

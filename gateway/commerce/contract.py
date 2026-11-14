@@ -157,7 +157,13 @@ class ReturnWriter(Protocol):
 
 @runtime_checkable
 class ReturnVerifier(Protocol):
-    def find_return(self, ctx: CommerceContext, operation_key: str) -> ReturnRecord | None: ...
+    def find_return(self, ctx: CommerceContext, operation_key: str) -> ReturnRecord | None:
+        """Look up a return by operation key; ``None`` is read as absence per ``Guarantees``.
+
+        Callers, including operator and worker reconciliation, must pass the operation's own
+        customer in ``ctx``. Without one a verifier raises ``VerificationUnavailable`` rather
+        than returning ``None``, which could be mistaken for authoritative non-commit.
+        """
 
 
 ROLE_PROTOCOLS = {"read": CommerceReader, "write": ReturnWriter, "verify": ReturnVerifier}
