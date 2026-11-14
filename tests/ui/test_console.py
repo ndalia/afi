@@ -78,6 +78,35 @@ class SignIn(ConsoleTestCase):
         self.assertIsNone(self.page.evaluate("sessionStorage.getItem('afi.console.session')"))
         self.assertTrue(self.page.locator("#operator-credential").evaluate("node => node === document.activeElement"))
 
+    def test_operator_credential_is_refused_as_the_agent(self):
+        self.sign_in("demo-operator-key", "demo-operator-key")
+        self.page.locator("#sign-in-error:not([hidden])").wait_for()
+        self.assertIn("is an operator credential", self.page.locator("#sign-in-error").inner_text())
+        self.assertTrue(self.page.locator("#page-overview").is_hidden())
+
+    def test_sign_out_leaves_no_agent_response_for_the_next_session(self):
+        self.open("playground")
+        self.page.locator("#submit-intent").click()
+        self.page.locator("#open-latest-journey:not([hidden])").wait_for()
+        intent_id = self.http.get("/v1/intents", headers=OPERATOR).json()["items"][0]["id"]
+        self.page.locator("#sign-out").click()
+        self.page.locator("body.signed-out").wait_for(state="attached")
+        self.page.fill("#operator-credential", "demo-operator-key")
+        self.page.locator("#sign-in-submit").click()
+        self.page.locator("#connection.online").wait_for()
+        self.assertNotIn(intent_id, self.page.locator("#response-json").text_content())
+        self.assertTrue(self.page.locator("#response-content").is_hidden())
+
+    def test_expired_session_while_opening_a_journey_does_not_reopen_it(self):
+        self.open("playground")
+        self.page.locator("#submit-intent").click()
+        self.page.locator("#open-latest-journey:not([hidden])").wait_for()
+        self.page.route("**/v1/intents/*", lambda route: route.fulfill(status=401, content_type="application/json",
+                                                                      body='{"detail": {"code": "unauthorized", "message": "expired"}}'))
+        self.page.locator("#open-latest-journey").click()
+        self.page.locator("#sign-in-error:not([hidden])").wait_for()
+        self.assertFalse(self.page.locator("#journey-dialog").evaluate("node => node.open"))
+
     def test_sign_out_clears_the_session(self):
         self.open()
         self.page.locator("#sign-out").click()

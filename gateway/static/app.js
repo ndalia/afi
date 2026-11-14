@@ -3,6 +3,7 @@
 /* Credentials are entered per tab and kept in sessionStorage; none are embedded here.
    The optional static/demo.js (local demo only) provides public fixture credentials. */
 const SESSION_KEY = "afi.console.session";
+const SIGN_OUT_MESSAGE_KEY = "afi.console.signed-out";
 const IDENTITY_HINT = "The gateway resolves identity from the bearer token. This form cannot select a customer ID.";
 const STATUS_LABELS = {
   succeeded: "Verified",
@@ -533,7 +534,7 @@ function setup() {
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { /* Treat unreadable storage as signed out. */ }
   if (saved?.operator?.token) startSession(saved);
-  else signOut();
+  else showSignIn();
 }
 
 /* The operator can open an agent's journey only if the gateway lets this operator read it. */
@@ -543,6 +544,7 @@ async function openLatestJourney() {
   try {
     showJourney(await api(`/v1/intents/${encodeURIComponent(intent.id)}`), true);
   } catch (error) {
+    if (!state.session) return;
     showJourney(intent, false);
     if (error.status !== 404) { $("detail-error").hidden = false; $("detail-error").textContent = error.message; }
   }
@@ -571,7 +573,10 @@ async function signInWith(credentials) {
   let verified = false;
   try {
     await verify(session.operator.token, "/v1/metrics", "operator");
-    for (const agent of Object.values(session.agents)) await verify(agent.token, "/v1/capabilities", "agent");
+    for (const agent of Object.values(session.agents)) {
+      await verify(agent.token, "/v1/capabilities", "agent");
+      await refuseOperatorAsAgent(agent.token);
+    }
     verified = true;
   } catch (failure) {
     error.textContent = failure.message;
@@ -600,6 +605,17 @@ async function verify(token, path, role) {
   throw new Error(apiError(data, response));
 }
 
+/* The gateway has no identity endpoint; an operator credential is one that may read operator metrics. */
+async function refuseOperatorAsAgent(token) {
+  let response;
+  try {
+    response = await fetch("/v1/metrics", { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, credentials: "omit" });
+  } catch {
+    throw new Error("The gateway could not be reached. Check that the server is running, then try again.");
+  }
+  if (response.ok) throw new Error("The agent credential is an operator credential. The playground submits intents as an agent.");
+}
+
 function startSession(session) {
   state.session = session;
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* The session still works until reload. */ }
@@ -621,19 +637,22 @@ function startSession(session) {
   loadData({ fillPolicy: true });
 }
 
+/* Reload so nothing rendered for the previous session (responses, journeys, policies) survives. */
 function signOut(message) {
   state.session = null;
-  state.profile = null;
-  state.capabilities = {};
-  state.intents = null;
-  state.metrics = null;
-  state.policy = null;
-  state.selected = null;
-  state.lastRequest = null;
-  state.lastResult = null;
-  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* Nothing stored. */ }
-  if ($("journey-dialog").open) $("journey-dialog").close();
-  $("policy-form").dataset.loaded = "";
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+    if (message) sessionStorage.setItem(SIGN_OUT_MESSAGE_KEY, message);
+  } catch { /* Nothing stored. */ }
+  window.location.reload();
+}
+
+function showSignIn() {
+  let message = null;
+  try {
+    message = sessionStorage.getItem(SIGN_OUT_MESSAGE_KEY);
+    sessionStorage.removeItem(SIGN_OUT_MESSAGE_KEY);
+  } catch { /* No message to show. */ }
   document.body.classList.add("signed-out");
   $("sign-in-error").textContent = message || "";
   $("sign-in-error").hidden = !message;
