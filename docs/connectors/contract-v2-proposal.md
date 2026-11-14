@@ -67,7 +67,9 @@ change only at ratification, coordinated by the integration lead.
 
 ## Adapter registration
 
-The adapter registers as connector kind `shopify` in the per-company profile
-(`gateway/company.py`, owned by the integration lead). Its expected settings are `shop_domain`,
-`api_version` (pinned), `credential_ref` (a reference, never a secret value),
-`write_enabled: false`, and `reconcile_by: "order_diff" | "none"`.
+The adapter registers as a `ConnectorConfig` with `kind="shopify"` in the per-company profile
+(`gateway/company.py`). Its `settings` (str/int/bool only, with no secret-looking keys) are
+`shop_domain`, `api_version` (pinned), `write_enabled` (`false`), and `reconcile_by`
+(`"order_diff"` or `"none"`). The Shopify credential is named only by the separate
+`credential_ref` field. The profile refuses non-demo connectors unless that reference resolves
+in the environment, and it never holds a secret value.
