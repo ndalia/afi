@@ -68,8 +68,7 @@ class ConnectorDescriptor:
 
 def fingerprint(spec: ConnectorSpec) -> str:
     """Identifies what a connector id points at, so a repointed id is not mistaken for the original."""
-    identity = spec.model_dump(mode="json", exclude={"id"})
-    identity["roles"] = sorted(identity["roles"])
+    identity = spec.model_dump(mode="json", exclude={"id", "roles"})
     return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:32]
 
 

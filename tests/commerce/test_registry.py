@@ -106,6 +106,11 @@ class RegistryTests(TestCase):
         with self.assertRaises(ConnectorUnavailable):
             repointed.pinned_verifier(pin)
         self.assertEqual(repointed.pinned_writer(pin).spec.id, "acme-zap")
+        verify_only = [c for c in profile()["connectors"] if c["id"] != "acme-oms"] + [
+            {"id": "acme-oms", "kind": "system-of-record", "provider": "Acme OMS", "roles": ["verify"]}]
+        narrowed = build(profile(connectors=verify_only, bindings={"read": "acme-erp", "write": "acme-zap",
+                                                                    "verify": "acme-oms"})).tenant("acme")
+        self.assertEqual(narrowed.pinned_verifier(pin).spec.id, "acme-oms")
 
     def test_tenants_are_isolated(self):
         other = profile(tenant_id="globex", capabilities=["products.search"],
