@@ -26,6 +26,19 @@ INVESTIGATION_ROUTES = {("POST", "/v1/intents/{intent_id}/reconcile")}
 SUPPORTED_CONNECTOR_KINDS = frozenset({"demo"})
 
 
+class ConsoleAssets(StaticFiles):
+    """Console assets. The local demo credentials in demo.js are served only in demo mode."""
+
+    def __init__(self, *, demo: bool, **kwargs):
+        super().__init__(**kwargs)
+        self.demo = demo
+
+    def lookup_path(self, path: str):
+        if not self.demo and path == "demo.js":
+            return "", None
+        return super().lookup_path(path)
+
+
 class BodySizeLimit:
     """Bound request bodies before JSON parsing, including chunked uploads."""
     def __init__(self, app, max_bytes=16_384):
@@ -206,7 +219,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     static = Path(__file__).parent / "static"
     static.mkdir(exist_ok=True)
-    app.mount("/static", StaticFiles(directory=static), name="static")
+    app.mount("/static", ConsoleAssets(directory=static, demo=config.demo), name="static")
 
     @app.get("/", include_in_schema=False)
     def console():
