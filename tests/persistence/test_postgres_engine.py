@@ -252,6 +252,18 @@ class PostgresEngineTests(PostgresTestCase):
         self.assertEqual(held, ("prepared", "connector_unavailable"))
         self.assertEqual(self.provider_returns("ord_1001"), 0)
 
+    def test_an_ineligible_order_read_after_the_lease_is_still_denied(self):
+        intent = self.approve(self.submit().json())
+        with self.app.state.store.tx() as conn:
+            conn.execute("UPDATE orders SET status='in_transit' WHERE tenant_id='maison_demo' AND id='ord_1001'")
+        self.worker.lease_seconds = 0.3
+        with self.slow_evidence(0.5):
+            self.worker.dispatch_once()
+        self.assertEqual(self.operation(intent)[1], "aborted")
+        denied = self.get(intent).json()
+        self.assertEqual((denied["status"], denied["error"]["code"]), ("denied", "order_not_delivered"))
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
+
 
 @requires_postgres
 class UnprovisionedLedgerTest(PostgresTestCase):
