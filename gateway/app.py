@@ -170,9 +170,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             raise api_error(422, "invalid_idempotency_key", "Supply exactly one Idempotency-Key header")
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key):
             raise api_error(422, "invalid_idempotency_key", "Use 1–128 letters, digits, dots, colons, underscores, or hyphens")
-        if body.capability not in enabled_capabilities(actor):
-            raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
-        return engine.create(actor, body, idempotency_key)
+        return engine.create(actor, body, idempotency_key, enabled_capabilities(actor))
 
     @app.get("/v1/intents", response_model=IntentList, tags=["Operator console"])
     def list_intents(actor: Annotated[Principal, Depends(operator)]):

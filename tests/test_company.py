@@ -209,6 +209,13 @@ class WorkspaceHttpTests(TestCase):
             replay = restarted.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json=body)
             self.assertEqual(replay.status_code, 200, replay.text)
             self.assertEqual(replay.json()["status"], first.json()["status"])
+            create_replay = restarted.post("/v1/intents", headers={**AGENT, "Idempotency-Key": "k1"}, json={
+                "capability": "returns.create", "input": {"order_id": "ord_1001", "reason": "Too small"}})
+            self.assertEqual(create_replay.status_code, 200, create_replay.text)
+            self.assertEqual(create_replay.json()["id"], created["id"])
+            fresh = restarted.post("/v1/intents", headers={**AGENT, "Idempotency-Key": "k2"}, json={
+                "capability": "returns.create", "input": {"order_id": "ord_1001", "reason": "Too small"}})
+            self.assertEqual(fresh.status_code, 403, fresh.text)
 
     def test_capabilities_not_enabled_for_the_company_are_hidden_and_refused(self):
         read_only = DEMO_PROFILES["maison_demo"].model_dump(mode="json")
