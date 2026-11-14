@@ -38,7 +38,8 @@ Discovery is a separate read path: the agent fetches available capability schema
 | `gateway/limits/` | Per-principal and per-tenant request windows, bounded in-flight writes per tenant, fail-closed writes when the limit store is unavailable |
 | `gateway/observability/` | Request ids (`X-Request-ID`), redacted JSON access logs |
 | `gateway/engine.py` | Capability discovery, policy, intent lifecycle, cache, approval, operation preparation, reconciliation |
-| `gateway/connectors.py` | Commerce connector interface and deterministic mock return provider |
+| `gateway/commerce/` | Typed connector contract, per-tenant read/write/verify bindings, demo and HTTP connectors |
+| `gateway/connectors.py` | Legacy aliases of the contract's outcome classes |
 | `gateway/db.py` | SQLite schema, transactions, fixture seeding, canonical JSON |
 | `gateway/static/` | Same-origin operator console and agent playground |
 

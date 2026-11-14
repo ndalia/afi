@@ -1,0 +1,188 @@
+"""The engine reads, writes and verifies only through the tenant's bound connectors."""
+import json
+from unittest import TestCase, main
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from gateway.app import create_app
+from gateway.auth import DEMO_PRINCIPALS
+from gateway.commerce import (ConnectorRegistry, Guarantees, Order, OrderEvidence, Product,
+                              ReturnRecord, TenantConnectors, VerificationUnavailable)
+from gateway.commerce.demo import demo_profile
+from gateway.config import Settings
+from gateway.db import utcnow
+from gateway.models import IntentRequest
+
+AGENT = {"Authorization": "Bearer demo-agent-key"}
+OPERATOR = {"Authorization": "Bearer demo-operator-key"}
+CUSTOMER = DEMO_PRINCIPALS["demo-agent-key"].customer_id
+
+
+class FakeCommerce:
+    """A company's own system: it answers the typed contract and records what it was asked."""
+    provider = "fake-company-system"
+    guarantees = Guarantees(idempotent_by_key=True, lookup_by_key=True, absence_authoritative_after_seconds=0)
+
+    def __init__(self, customer_id=CUSTOMER):
+        self.customer_id, self.calls = customer_id, []
+
+    def search_products(self, ctx, query):
+        self.calls.append(("search_products", ctx))
+        return [Product(id="sku_fake", name="Fake chair", description="From the company's own catalog",
+                        price_cents=1000, currency="USD", inventory=1)]
+
+    def get_order(self, ctx, order_id):
+        self.calls.append(("get_order", ctx))
+        return Order(id=order_id, customer_id=self.customer_id, status="delivered", delivered_at=utcnow(),
+                     total_cents=1000, currency="USD", carrier="FakeShip", tracking_number="FAKE1")
+
+    def order_evidence(self, ctx, order_id):
+        self.calls.append(("order_evidence", ctx))
+        return OrderEvidence(order_id=order_id, customer_id=self.customer_id, status="delivered",
+                             delivered_at=utcnow(), return_exists=False, as_of=utcnow(), source=self.provider)
+
+    def create_return(self, ctx, request):
+        self.calls.append(("create_return", ctx))
+        return self._record(request.operation_key)
+
+    def find_return(self, ctx, operation_key):
+        self.calls.append(("find_return", ctx))
+        return self._record(operation_key)
+
+    def _record(self, operation_key):
+        return ReturnRecord(return_id="ret_fake", order_id="ord_1001", customer_id=self.customer_id,
+                            status="created", operation_key=operation_key, fee_cents=0, currency="USD")
+
+
+def registry_of(**tenants) -> ConnectorRegistry:
+    return ConnectorRegistry({
+        tenant: TenantConnectors.from_profile(demo_profile(tenant), {"demo": lambda spec, credential: instance})
+        for tenant, instance in tenants.items()})
+
+
+class EngineRoutingTests(TestCase):
+    def client(self):
+        app = create_app(settings=Settings(db_path=":memory:"))
+        client = TestClient(app)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return app, client
+
+    def submit(self, client, capability="returns.create", inputs=None):
+        return client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": str(uuid4())},
+                           json={"capability": capability, "constraints": {"max_fee_cents": 0},
+                                 "input": inputs or {"order_id": "ord_1001", "reason": "Wrong item"}})
+
+    def approve(self, client, intent):
+        return client.post(f"/v1/intents/{intent['id']}/approval", headers=OPERATOR,
+                           json={"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
+
+    def operation(self, app, intent_id) -> dict:
+        with app.state.store.tx() as conn:
+            row = conn.execute("SELECT * FROM operations WHERE intent_id=?", (intent_id,)).fetchone()
+        return {"state": row["state"], "request": json.loads(row["request"])}
+
+    def test_reads_come_from_the_tenants_own_connector_and_no_other_tenants(self):
+        app, client = self.client()
+        mine, theirs = FakeCommerce(), FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine, other_demo=theirs)
+        response = self.submit(client, "products.search", {"query": "chair"})
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual([p["id"] for p in body["result"]["products"]], ["sku_fake"])
+        # The receipt names the provider the company profile declares for its read binding.
+        self.assertEqual(body["receipt"]["provider"], demo_profile("maison_demo")["connectors"][0]["provider"])
+        self.assertEqual([call for call, _ in mine.calls], ["search_products"])
+        self.assertEqual(theirs.calls, [])
+        ctx = mine.calls[0][1]
+        self.assertEqual((ctx.tenant_id, ctx.customer_id), ("maison_demo", CUSTOMER))
+
+    def test_connector_evidence_decides_ownership_not_a_gateway_table(self):
+        app, client = self.client()
+        app.state.engine.registry = registry_of(maison_demo=FakeCommerce(customer_id="cus_someone_else"))
+        body = self.submit(client).json()
+        self.assertEqual((body["status"], body["error"]["code"]), ("denied", "resource_not_accessible"))
+
+    def test_a_cached_read_does_not_call_the_company_again(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        first = self.submit(client, "orders.track", {"order_id": "ord_1001"})
+        second = self.submit(client, "orders.track", {"order_id": "ord_1001"})
+        self.assertEqual(first.json()["receipt"]["verification"], "authoritative_read")
+        self.assertEqual(second.json()["receipt"]["verification"], "cached_read")
+        # Ownership is still checked against the company on the cached read.
+        self.assertEqual([call for call, _ in mine.calls],
+                         ["order_evidence", "get_order", "order_evidence"])
+
+    def test_the_operation_carries_the_worker_request_shape_and_the_connector_pin(self):
+        app, client = self.client()
+        intent = self.submit(client).json()
+        self.assertEqual(self.approve(client, intent).json()["status"], "succeeded")
+        request = self.operation(app, intent["id"])["request"]
+        self.assertEqual({k: request[k] for k in ("customer_id", "order_id", "reason", "fee_cents", "currency")},
+                         {"customer_id": CUSTOMER, "order_id": "ord_1001", "reason": "Wrong item",
+                          "fee_cents": 0, "currency": "USD"})
+        self.assertEqual(request["connector_pin"], {
+            "write": "demo_commerce", "verify": "demo_commerce", "contract_version": "1",
+            "write_fingerprint": request["connector_pin"]["write_fingerprint"],
+            "verify_fingerprint": request["connector_pin"]["verify_fingerprint"]})
+
+    def test_reconciliation_uses_the_operations_customer_not_the_operators(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        intent = self.submit(client).json()
+        self.assertEqual(self.approve(client, intent).json()["status"], "succeeded")
+        verifications = [ctx for call, ctx in mine.calls if call == "find_return"]
+        self.assertTrue(verifications)
+        for ctx in verifications:
+            self.assertEqual((ctx.tenant_id, ctx.customer_id), ("maison_demo", CUSTOMER))
+
+    def test_an_unavailable_verifier_is_never_read_as_a_missing_return(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        intent = self.submit(client).json()
+        with patch.object(mine, "find_return", side_effect=VerificationUnavailable("verifier down")):
+            response = self.approve(client, intent)
+        body = response.json()
+        self.assertEqual((body["status"], body["error"]["code"]), ("verification_pending", "verification_unavailable"))
+        self.assertIsNone(body["receipt"])
+        self.assertEqual(self.operation(app, intent["id"])["state"], "prepared")
+
+    def test_a_repointed_connector_cannot_resolve_an_operation_pinned_to_the_old_one(self):
+        app, client = self.client()
+        mine = FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=mine)
+        intent = self.submit(client).json()
+        with patch.object(mine, "create_return", side_effect=TimeoutError):
+            self.assertEqual(self.approve(client, intent).json()["status"], "verification_pending")
+        repointed = demo_profile("maison_demo")
+        repointed["connectors"][0]["settings"] = {"base_url": "https://new-system.example.com"}
+        app.state.engine.registry = ConnectorRegistry({"maison_demo": TenantConnectors.from_profile(
+            repointed, {"demo": lambda spec, credential: mine})})
+        body = client.post(f"/v1/intents/{intent['id']}/reconcile", headers=OPERATOR).json()
+        self.assertEqual((body["status"], body["error"]["code"]), ("verification_pending", "verification_unavailable"))
+        self.assertEqual([call for call, _ in mine.calls if call == "find_return"], [])
+
+    def test_a_company_without_a_usable_write_connector_is_denied_before_any_plan(self):
+        app, _ = self.client()
+        profile = demo_profile("maison_demo")
+        reader = {**profile["connectors"][0], "id": "company_reads", "roles": ["read"]}
+        writer = {**profile["connectors"][0], "id": "company_writes", "roles": ["write", "verify"], "enabled": False}
+        profile.update(connectors=[reader, writer],
+                       bindings={"read": "company_reads", "write": "company_writes", "verify": "company_writes"})
+        app.state.engine.registry = ConnectorRegistry({"maison_demo": TenantConnectors.from_profile(
+            profile, {"demo": lambda spec, credential: FakeCommerce()})})
+        body = app.state.engine.create(DEMO_PRINCIPALS["demo-agent-key"], IntentRequest(
+            capability="returns.create", input={"order_id": "ord_1001", "reason": "Wrong item"}), str(uuid4()))
+        self.assertEqual((body["status"], body["error"]["code"]), ("denied", "connector_unavailable"))
+        with app.state.store.tx() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0], 0)
+
+
+if __name__ == "__main__":
+    main()

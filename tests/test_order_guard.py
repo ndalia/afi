@@ -29,6 +29,9 @@ class UnresolvedOrderOperationTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def commerce(self):
+        return self.app.state.engine.registry.tenant("maison_demo").writer("returns.create")
+
     def approve(self, intent):
         response = self.client.post(f"/v1/intents/{intent['id']}/approval", headers=OPERATOR,
                                     json={"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
@@ -42,7 +45,7 @@ class UnresolvedOrderOperationTests(TestCase):
     def test_second_return_is_held_at_planning_and_approval_while_the_first_is_unresolved(self):
         first, second = self.submit(), self.submit()
         self.assertEqual(second["status"], "pending_approval")
-        with patch.object(self.app.state.engine.connector, "create_return", side_effect=TimeoutError) as create:
+        with patch.object(self.commerce(), "create_return", side_effect=TimeoutError) as create:
             self.assertEqual(self.approve(first)["status"], "verification_pending")
             held = self.approve(second)
             planned = self.submit()
@@ -54,7 +57,7 @@ class UnresolvedOrderOperationTests(TestCase):
 
     def test_terminal_operations_do_not_block_a_new_plan(self):
         first = self.submit()
-        with patch.object(self.app.state.engine.connector, "create_return", side_effect=TimeoutError):
+        with patch.object(self.commerce(), "create_return", side_effect=TimeoutError):
             self.approve(first)
         for state in ("verified", "failed", "aborted"):
             with self.subTest(state), self.app.state.store.tx() as conn:
@@ -80,7 +83,7 @@ class UnresolvedOrderOperationTests(TestCase):
             return prepare(engine, conn, doc)
 
         with patch.object(Engine, "_prepare_operation", concurrent_writer_first), \
-                patch.object(self.app.state.engine.connector, "create_return") as create:
+                patch.object(self.commerce(), "create_return") as create:
             held = self.approve(intent)
         create.assert_not_called()
         self.assertEqual((held["status"], held["error"]["code"]), ("denied", "order_operation_unresolved"))

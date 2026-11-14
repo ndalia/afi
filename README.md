@@ -168,7 +168,8 @@ Tests use isolated temporary SQLite databases and FastAPI's test client. They ne
 | `gateway/models.py` | Strict capability, request, and response schemas |
 | `gateway/auth.py` | Local principal mapping and rate limiter |
 | `gateway/engine.py` | Intent state transitions, policies, approval binding, cache and verification |
-| `gateway/connectors.py` | Mutation connector contract and mock commerce implementation |
+| `gateway/commerce/` | Typed connector contract and the per-tenant connectors each capability reads, writes and verifies through |
+| `gateway/connectors.py` | Legacy aliases of the contract's outcome classes |
 | `gateway/db.py` | SQLite schema, transactional persistence, and fictional fixtures |
 | `gateway/static/` | Console HTML, CSS, and JavaScript |
 | `tests/` | Behavioral and safety regression tests |
