@@ -4,7 +4,7 @@ Verified on November 13, 2026. This records the local reference implementation, 
 
 ## Automated checks
 
-The full suite passes **47 tests** using Python 3.14.6, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1, and httpx 0.28.1 in a new local virtual environment.
+The full suite passes **48 tests** using Python 3.14.6, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1, and httpx 0.28.1 in a new local virtual environment.
 
 ```bash
 python -m unittest discover -s tests -v
@@ -15,6 +15,8 @@ Tests use isolated temporary SQLite databases and cover discovery, strict input 
 Recovery tests cover a committed write followed by timeout, reconstruction of the application before reconciliation, and timeout before a known provider result. Reconciliation never blindly repeats the mutation. Concurrent approvals create one operation and one mock return. Altering a persisted plan, input, or constraint invalidates its approval.
 
 HTTP tests also reject duplicate authorization and idempotency headers and whitespace-only return reasons. Validation responses omit submitted values. Equivalent normalized defaults retain idempotency identity.
+
+Playground script tests run `gateway/static/app.js` under Node (skipped when Node is not installed) and check that scenarios and capability changes keep the selected agent identity and fill in that identity's own order.
 
 Python compilation and JavaScript syntax checks pass. The generated OpenAPI document is exported from the current application. The editable package installs successfully into a new virtual environment from the pinned dependencies.
 
