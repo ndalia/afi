@@ -12,7 +12,8 @@ fixed local keys (`gateway/auth.py`); wiring these contracts into `engine.py`/`a
 | `grants.py` | `Grant` (tenant, client, customer, scopes, allowed resources, consent time, expiry, revocation), `check_grant`, `GrantStore` protocol, `InMemoryGrantStore`, `revalidate(store, tenant_id, grant_id, capability, now)` for workers without an HTTP request. |
 | `context.py` | `AgentContext` and `OperatorContext`, both exposing `tenant_id, principal_id, role, customer_id, scopes` (as the demo `Principal` does) plus `grant_id, client_id, permissions`. `OperatorPermission`: `viewer`, `reviewer`, `policy_editor`, `connector_admin`, `knowledge_publisher`, `policy_publisher`, `lab_reader`, `lab_previewer`, `lab_executor`, `trace_exporter`, `capability_admin`, `optimization_reviewer`. |
 | `authenticators.py` | `AgentAuthenticator` (token → current stored grant → context; `recheck` before protected work) and `OperatorAuthenticator` (distinct audience, provider roles → explicit permissions). |
-| `demo.py` | The demo keys expressed as revocable grants. Raises outside demo mode. |
+| `http.py` | `require_permission(permission, operator)` builds a FastAPI dependency on the app's operator dependency. A missing permission returns 403 `{"code": "permission_required", "permission": ...}`. `session_view(context)` gives the `GET /v1/session` body `{tenant_id, operator_id, permissions, expires_at}`. |
+| `demo.py` | The demo keys expressed as revocable grants, plus `demo-viewer-key` (viewer) and `demo-reviewer-key` (viewer, reviewer) next to `demo-operator-key` (all permissions). Raises outside demo mode. |
 
 ## Threat boundary
 
