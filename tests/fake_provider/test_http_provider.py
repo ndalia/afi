@@ -183,6 +183,12 @@ class FakeProviderTests(TestCase):
         self.assertEqual(self.verifier.find_return(ALICE, "op_1").order_id, "ord_1001")
         self.assertEqual(len(self.provider_returns()), 1)
 
+    def test_provider_creates_its_database_directory(self):
+        from gateway.commerce.fake_provider import ProviderDB
+        with TemporaryDirectory() as directory:
+            db = ProviderDB(f"{directory}/fresh/fake-provider.db")
+            db.conn.close()
+
     def test_null_evidence_is_invalid_not_absent(self):
         spec = ConnectorConfig(id="oms", kind="http", provider="OMS", roles=("read", "verify"),
                                settings={"base_url": "https://oms.example", "lookup_by_operation": True},

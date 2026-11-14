@@ -10,6 +10,7 @@ semantics are what this file implements, not evidence of any real provider's.
 """
 import argparse
 from contextlib import contextmanager
+from pathlib import Path
 import sqlite3
 import threading
 import time
@@ -63,6 +64,7 @@ class ReturnBody(BaseModel):
 
 class ProviderDB:
     def __init__(self, path: str):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=10)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
