@@ -15,7 +15,7 @@ from gateway.workflows.retry import (Decision, Outcome, RetryPolicy, autonomous_
                                      decide_verification)
 
 from .ports import (AuthoritySource, ConnectorSource, DispatchResult, Lease, LookupResult, Operation, OperationConnector, OperationStore,
-                    PreconditionFailed, StaleLease)
+                    PreconditionFailed, StaleLease, WriteBudget)
 
 log = logging.getLogger(__name__)
 UNREGISTERED = Guarantees()
@@ -24,9 +24,9 @@ UNREGISTERED = Guarantees()
 class Worker:
     def __init__(self, store: OperationStore, connectors: ConnectorSource,
                  authority: AuthoritySource, clock: Callable[[], datetime], *, owner: str,
-                 policy: RetryPolicy = RetryPolicy(), lease_seconds: float = 30):
+                 policy: RetryPolicy = RetryPolicy(), lease_seconds: float = 30, budget: WriteBudget | None = None):
         self.store, self.connectors, self.authority, self.clock = store, connectors, authority, clock
-        self.owner, self.policy, self.lease_seconds = owner, policy, lease_seconds
+        self.owner, self.policy, self.lease_seconds, self.budget = owner, policy, lease_seconds, budget
 
     def dispatch_once(self) -> Operation | None:
         claim = self.store.claim("dispatch", self.clock(), self.lease_seconds, self.owner)
@@ -35,15 +35,17 @@ class Worker:
         operation, lease = claim
         now = self.clock()
         writer, verifier = self.connectors.writer(operation), self.connectors.verifier(operation)
+        budget_waits: list[float] = []
         try:
             # Preflight is the guard of the marker write, so a revocation cannot land between them.
             operation = self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, now,
-                                              guard=lambda row: self._blockers(row, now, writer, verifier),
+                                              guard=lambda row: self._blockers(row, now, writer, verifier, budget_waits),
                                               attempt_count=operation.attempt_count + 1,
                                               first_dispatched_at=operation.first_dispatched_at or now)
         except PreconditionFailed as blocked:
             if disposition(blocked.reasons) == "hold":
-                return self.store.schedule(lease, now + timedelta(seconds=self.policy.hold_delay_seconds), now,
+                delay = max([self.policy.hold_delay_seconds, *budget_waits])
+                return self.store.schedule(lease, now + timedelta(seconds=delay), now,
                                            last_error_class=blocked.reasons[0])
             reason = next(reason for reason in blocked.reasons if reason not in HOLD)
             return self.store.transition(lease, State.PREPARED, Event.PREFLIGHT_FAILED, now, last_error_class=reason)
@@ -63,12 +65,21 @@ class Worker:
         return self._apply(lease, operation, decision, **fields)
 
     def _blockers(self, operation: Operation, now: datetime, writer: OperationConnector | None,
-                  verifier: OperationConnector | None) -> list[str]:
+                  verifier: OperationConnector | None, budget_waits: list[float]) -> list[str]:
         found = violations(self.authority.facts(operation, now))
         if writer is None or verifier is None:
             return found + ["connector_unavailable"]
         blocker = autonomous_write_blocker(writer.guarantees, verifier.guarantees)
-        return found + [blocker] if blocker else found
+        if blocker:
+            return found + [blocker]
+        if not found and self.budget is not None:
+            # Taken last, so only a row that will be sent spends a write. A write taken in a
+            # transition that then fails (stale lease, rollback) is lost: that over-counts, which is safe.
+            wait = self.budget.take(operation.tenant_id, operation.write_connector_id)
+            if wait is not None:
+                budget_waits.append(wait)
+                return ["provider_budget_exhausted"]
+        return found
 
     def verify_once(self) -> Operation | None:
         claim = self.store.claim("verify", self.clock(), self.lease_seconds, self.owner)

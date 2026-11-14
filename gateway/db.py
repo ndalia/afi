@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS intents (
 );
 CREATE TABLE IF NOT EXISTS events (
  id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, intent_id TEXT NOT NULL,
- type TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL,
+ type TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL, request_id TEXT,
  FOREIGN KEY (intent_id) REFERENCES intents(id)
 );
 CREATE INDEX IF NOT EXISTS events_intent ON events(tenant_id,intent_id,id);
@@ -80,6 +80,8 @@ class Store:
         self._lock = threading.RLock()
         with self._lock:
             self.conn.executescript(SCHEMA)
+            if "request_id" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(events)")}:
+                self.conn.execute("ALTER TABLE events ADD COLUMN request_id TEXT")
             self.seed()
 
     @contextmanager
@@ -137,7 +139,8 @@ class EngineTx(Protocol):
     def set_write_control(self, tenant_id: str, writes_enabled: bool, updated_by: str) -> None: ...
     def cached_read(self, tenant_id: str, key: str, now_epoch: float) -> dict | None: ...
     def cache_read(self, tenant_id: str, key: str, data: dict, expires_at: float) -> None: ...
-    def append_event(self, tenant_id: str, intent_id: str, kind: str, data: dict) -> None: ...
+    def append_event(self, tenant_id: str, intent_id: str, kind: str, data: dict,
+                     request_id: str | None = None) -> None: ...
     def events(self, tenant_id: str, intent_id: str) -> list[dict]: ...
     def intent(self, tenant_id: str, intent_id: str, lock: bool = False) -> dict | None: ...
     def intent_by_key(self, tenant_id: str, principal_id: str, idempotency_key: str) -> dict | None: ...
@@ -227,15 +230,15 @@ class SqliteEngineTx:
         self.conn.execute("INSERT OR REPLACE INTO read_cache VALUES (?,?,?,?)",
                           (key, tenant_id, canonical(data), expires_at))
 
-    def append_event(self, tenant_id, intent_id, kind, data):
-        self.conn.execute("INSERT INTO events(tenant_id,intent_id,type,created_at,data) VALUES (?,?,?,?,?)",
-                          (tenant_id, intent_id, kind, utcnow(), canonical(data)))
+    def append_event(self, tenant_id, intent_id, kind, data, request_id=None):
+        self.conn.execute("INSERT INTO events(tenant_id,intent_id,type,created_at,data,request_id) VALUES (?,?,?,?,?,?)",
+                          (tenant_id, intent_id, kind, utcnow(), canonical(data), request_id))
 
     def events(self, tenant_id, intent_id):
         rows = self.conn.execute("SELECT * FROM events WHERE tenant_id=? AND intent_id=? ORDER BY id",
                                  (tenant_id, intent_id)).fetchall()
         return [{"id": str(r["id"]), "type": r["type"], "created_at": r["created_at"],
-                 "data": json.loads(r["data"])} for r in rows]
+                 "data": json.loads(r["data"]), "request_id": r["request_id"]} for r in rows]
 
     def intent(self, tenant_id, intent_id, lock=False):
         return _intent_row(self.conn.execute("SELECT * FROM intents WHERE id=? AND tenant_id=?",

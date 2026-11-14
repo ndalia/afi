@@ -100,6 +100,8 @@ class Event(StrictModel):
     type: str
     created_at: str
     data: dict[str, Any]
+    # The X-Request-ID of the call that recorded it; null for background worker events.
+    request_id: str | None = None
 
 
 class IntentResponse(StrictModel):

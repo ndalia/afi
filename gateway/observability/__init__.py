@@ -1,4 +1,5 @@
 """Request correlation and redacted structured access logs."""
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from uuid import uuid4
 import json
@@ -14,6 +15,7 @@ _SENSITIVE = re.compile(r"authorization|token|secret|password|credential|cookie|
 _RESERVED = set(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
 
 access_log = logging.getLogger("gateway.access")
+_current_request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 
 def redact(value):
@@ -49,6 +51,11 @@ def request_id(scope) -> str | None:
     return scope.get("state", {}).get("request_id")
 
 
+def current_request_id() -> str | None:
+    """The id of the HTTP request being handled, or None outside one (the outbox worker)."""
+    return _current_request_id.get()
+
+
 class RequestContext:
     """Assign a request id, echo it in `X-Request-ID`, and log one redacted line per request.
 
@@ -65,6 +72,7 @@ class RequestContext:
         rid = inbound[0] if len(inbound) == 1 and _VALID_REQUEST_ID.fullmatch(inbound[0]) else "req_" + uuid4().hex
         state = scope.setdefault("state", {})
         state["request_id"] = rid
+        token = _current_request_id.set(rid)
         status, started, response_started = 500, time.perf_counter(), False
 
         async def send_with_id(message):
@@ -84,6 +92,7 @@ class RequestContext:
                                    500)(scope, receive, send_with_id)
             raise
         finally:
+            _current_request_id.reset(token)
             if self.access_log_enabled:
                 route = scope.get("route")
                 principal = state.get("principal")

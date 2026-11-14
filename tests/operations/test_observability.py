@@ -1,15 +1,21 @@
 """Request correlation and redacted structured access logs."""
 import json
 import logging
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
+import sqlite3
 
 from fastapi.testclient import TestClient
 
 from gateway.app import create_app
 from gateway.config import Settings
+from gateway.db import Store
 from gateway.observability import JsonFormatter, redact
 
 AGENT = {"Authorization": "Bearer demo-agent-key"}
+OPERATOR = {"Authorization": "Bearer demo-operator-key"}
 
 
 class ObservabilityTests(TestCase):
@@ -49,6 +55,32 @@ class ObservabilityTests(TestCase):
         self.assertEqual(response.json()["detail"]["code"], "internal_error")
         self.assertEqual(captured.records[-1].request_id, response.headers["X-Request-ID"])
         self.assertEqual(captured.records[-1].status, 500)
+
+    def test_intent_events_record_the_request_that_caused_them(self):
+        created = self.client.post("/v1/intents",
+                                   headers={**AGENT, "Idempotency-Key": "trace-1", "X-Request-ID": "agent-call-1"},
+                                   json={"capability": "returns.create",
+                                         "input": {"order_id": "ord_1001", "reason": "Wrong size"}}).json()
+        approved = self.client.post(f"/v1/intents/{created['id']}/approval",
+                                    headers={**OPERATOR, "X-Request-ID": "operator-call-1"},
+                                    json={"decision": "approve", "plan_hash": created["approval"]["plan_hash"]})
+        self.assertEqual(approved.json()["status"], "succeeded", approved.text)
+        by_request = {}
+        for event in approved.json()["events"]:
+            by_request.setdefault(event["request_id"], []).append(event["type"])
+        self.assertEqual(set(by_request), {"agent-call-1", "operator-call-1"})
+        self.assertEqual(by_request["agent-call-1"][0], "intent.received")
+        self.assertIn("approval.granted", by_request["operator-call-1"])
+        self.assertIn("operation.verified", by_request["operator-call-1"])
+
+    def test_an_existing_demo_database_gains_the_event_request_id_column(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / "old.db"
+        with closing(sqlite3.connect(path)) as conn:
+            conn.execute("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, "
+                         "intent_id TEXT NOT NULL, type TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL)")
+        Store(str(path)).close()
+        with closing(sqlite3.connect(path)) as conn:
+            self.assertIn("request_id", [row[1] for row in conn.execute("PRAGMA table_info(events)")])
 
     def test_access_log_is_structured_correlated_and_redacted(self):
         with self.assertLogs("gateway.access", "INFO") as captured:

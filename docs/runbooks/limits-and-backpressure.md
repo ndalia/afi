@@ -10,6 +10,14 @@ instances.
 | `429` + `Retry-After` | `write_concurrency_exceeded` | Tenant already has `GATEWAY_LIMIT_MAX_INFLIGHT_WRITES` writes in progress |
 | `503` + `Retry-After` | `limiter_unavailable` | Limit store cannot answer: writes paused; reads and reconcile continue |
 
+The outbox worker also holds each tenant to `GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE` writes per
+pinned write connector (`gateway/limits/provider.ProviderBudget`). Over budget, preflight holds the
+operation in `prepared` with `last_error_class` `provider_budget_exhausted`: nothing is sent, no
+attempt is used, and it is retried after the budget window frees (at least the retry policy's hold
+delay). Verification and reconciliation never spend this budget. Every intent event records the
+`request_id` of the call that caused it (null for worker events), matching `X-Request-ID` and the
+access log.
+
 ## A tenant or agent is being throttled
 
 1. Confirm from access logs: `status` 429 lines grouped by `tenant_id`/`principal_id` (the response `code` is not logged; reproduce with the same credential to see it).
@@ -24,6 +32,14 @@ Only a shared limit store raises this. The default in-memory store cannot fail t
 1. Accepted intents and their records are kept; nothing is rolled back.
 2. Operators can still list, read and `POST /v1/intents/{id}/reconcile`.
 3. Restore the limit store; writes resume on the next request.
+
+## Provider writes held (`provider_budget_exhausted`)
+
+1. The operation is `prepared` with that `last_error_class` and a future `next_attempt_at`; it is
+   not failed and needs no reconciliation.
+2. A budget token taken in a dispatch transaction that then rolls back is not returned, so the
+   budget can over-count briefly. That errs toward sending less.
+3. Raise the budget only within the provider's own quota, through configuration and a restart.
 
 **Blocked.** The shared limit store and its failover target depend on the infrastructure choice in
 [launch-blockers.md](launch-blockers.md).

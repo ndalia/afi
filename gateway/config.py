@@ -28,6 +28,8 @@ class Settings:
     # Owner role used only to provision tenants and pinned versions at startup.
     migration_database_url: str | None = None
     worker_poll_seconds: float = 0.5
+    # Writes the outbox worker may send per tenant through one connector each minute; 0 disables.
+    limit_provider_writes_per_minute: int = 60
     # The global write kill switch, read at startup; each tenant also has its own (/v1/controls/writes).
     writes_enabled: bool = True
 
@@ -48,5 +50,6 @@ class Settings:
             database_url=os.getenv("GATEWAY_DATABASE_URL") or None,
             migration_database_url=os.getenv("GATEWAY_MIGRATION_DATABASE_URL") or None,
             worker_poll_seconds=float(os.getenv("GATEWAY_WORKER_POLL_SECONDS", "0.5")),
+            limit_provider_writes_per_minute=int(os.getenv("GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE", "60")),
             writes_enabled=_writes_enabled(os.getenv("GATEWAY_WRITES_ENABLED")),
         )

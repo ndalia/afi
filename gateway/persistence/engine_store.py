@@ -160,18 +160,18 @@ class PostgresEngineTx:
                               ON CONFLICT (tenant_id, key) DO UPDATE SET data = EXCLUDED.data,
                                   expires_at = EXCLUDED.expires_at""", (tenant_id, key, Jsonb(data), expires_at))
 
-    def append_event(self, tenant_id, intent_id, kind, data):
+    def append_event(self, tenant_id, intent_id, kind, data, request_id=None):
         self._q(tenant_id, """WITH bumped AS (UPDATE intents SET event_seq = event_seq + 1
                                               WHERE tenant_id = %s AND id = %s RETURNING tenant_id, id, event_seq)
-                              INSERT INTO intent_events (tenant_id, intent_id, seq, type, data)
-                              SELECT tenant_id, id, event_seq, %s, %s FROM bumped""",
-                (tenant_id, intent_id, kind, Jsonb(data)))
+                              INSERT INTO intent_events (tenant_id, intent_id, seq, type, data, request_id)
+                              SELECT tenant_id, id, event_seq, %s, %s, %s FROM bumped""",
+                (tenant_id, intent_id, kind, Jsonb(data), request_id))
 
     def events(self, tenant_id, intent_id):
-        rows = self._q(tenant_id, "SELECT seq, type, created_at, data FROM intent_events "
+        rows = self._q(tenant_id, "SELECT seq, type, created_at, data, request_id FROM intent_events "
                                   "WHERE tenant_id = %s AND intent_id = %s ORDER BY seq", (tenant_id, intent_id))
         return [{"id": str(r["seq"]), "type": r["type"], "created_at": r["created_at"].isoformat(),
-                 "data": r["data"]} for r in rows.fetchall()]
+                 "data": r["data"], "request_id": r["request_id"]} for r in rows.fetchall()]
 
     @staticmethod
     def _intent(row) -> dict | None:
