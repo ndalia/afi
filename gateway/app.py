@@ -1,9 +1,11 @@
 """Run locally: python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000."""
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 import re
+from uuid import uuid4
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -19,6 +21,7 @@ from .engine import Engine, api_error
 from .identity import OperatorContext, OperatorPermission
 from .identity.http import permission_error, require_permission, session_view
 from .limits import RequestLimiter
+from .workers.loop import WorkerLoop
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
                      WorkspaceResponse)
@@ -107,7 +110,24 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     except Exception:
         store.close()
         raise
-    engine = Engine(SqliteEngineStore(store), config, registry)
+    engine_store, worker = SqliteEngineStore(store), None
+    if config.database_url:
+        # Imported only here: the default SQLite demo needs no PostgreSQL driver.
+        from .persistence.engine_store import open_engine_store
+        from .persistence.operation_store import PostgresOperationStore
+        from .workers.commerce import CommerceConnectors
+        from .workers.worker import Worker
+        try:
+            engine_store = open_engine_store(config.database_url, config.migration_database_url,
+                                             list(profiles.values()), registry, store)
+        except Exception:
+            store.close()
+            raise
+    engine = Engine(engine_store, config, registry)
+    if config.database_url:
+        # In PostgreSQL mode only the outbox worker dispatches, so no write is ever sent twice.
+        worker = Worker(PostgresOperationStore(engine_store.pool), CommerceConnectors(registry), engine,
+                        lambda: datetime.now(timezone.utc), owner="gateway-" + uuid4().hex[:8])
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
@@ -115,9 +135,15 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     async def lifespan(app):
         if configure_logs:
             configure_logging(config.log_level)
+        loop = (WorkerLoop(worker, config.worker_poll_seconds).start()
+                if worker is not None and config.worker_poll_seconds > 0 else None)
         try:
             yield
         finally:
+            if loop is not None:
+                loop.stop()
+            if worker is not None:
+                engine_store.pool.close()
             store.close()
 
     app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
@@ -126,6 +152,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         "This is a custom REST API, not an MCP or A2A protocol implementation."))
     app.state.store = store
     app.state.engine = engine
+    app.state.worker = worker
     app.state.settings = config
     app.state.limiter = limiter
     app.state.profiles = profiles

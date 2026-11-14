@@ -18,6 +18,9 @@ def canonical(value) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+DEFAULT_POLICY = {"version": 1, "return_window_days": 30, "return_fee_cents": 0,
+                  "require_return_approval": True}
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, policy TEXT NOT NULL
@@ -93,8 +96,7 @@ class Store:
 
     def seed(self):
         now = datetime.now(timezone.utc)
-        policy = canonical({"version": 1, "return_window_days": 30, "return_fee_cents": 0,
-                            "require_return_approval": True})
+        policy = canonical(DEFAULT_POLICY)
         with self.tx() as conn:
             for tenant, name in [("maison_demo", "Maison Demo"), ("other_demo", "Other Demo")]:
                 conn.execute("INSERT OR IGNORE INTO tenants VALUES (?,?,?)", (tenant, name, policy))
@@ -125,7 +127,7 @@ class EngineTx(Protocol):
 
     def tenant(self, tenant_id: str) -> dict: ...
     def policy(self, tenant_id: str) -> dict: ...
-    def publish_policy(self, tenant_id: str, policy: dict, expected_version: int) -> None: ...
+    def publish_policy(self, tenant_id: str, policy: dict, expected_version: int, published_by: str) -> None: ...
     def invalidate_cache(self, tenant_id: str) -> None: ...
     def cached_read(self, tenant_id: str, key: str, now_epoch: float) -> dict | None: ...
     def cache_read(self, tenant_id: str, key: str, data: dict, expires_at: float) -> None: ...
@@ -139,6 +141,7 @@ class EngineTx(Protocol):
     def customer_owns_order(self, tenant_id: str, order_id: str | None, customer_id: str | None) -> bool: ...
     def insert_operation(self, operation: dict, intent_id: str, now: str) -> None: ...
     def intent_operation(self, tenant_id: str, intent_id: str) -> dict: ...
+    def operation_state(self, tenant_id: str, intent_id: str) -> tuple[str, str | None] | None: ...
     def set_operation_state(self, tenant_id: str, operation_id: str, state: str,
                             provider_ref: str | None = None) -> None: ...
     def unresolved_operation(self, tenant_id: str, order_id: str, prepared_before: str | None = None) -> bool: ...
@@ -146,11 +149,16 @@ class EngineTx(Protocol):
 
 
 class EngineStore(Protocol):
+    # True when only the durable outbox worker dispatches prepared operations, never the engine inline.
+    queues_dispatch: bool
+
     def tx(self) -> AbstractContextManager[EngineTx]: ...
 
 
 class SqliteEngineStore:
     """The demo `EngineStore`: the engine's transactions on the local SQLite `Store`."""
+
+    queues_dispatch = False
 
     def __init__(self, store: Store):
         self.store = store
@@ -179,7 +187,7 @@ class SqliteEngineTx:
     def policy(self, tenant_id):
         return json.loads(self.conn.execute("SELECT policy FROM tenants WHERE id=?", (tenant_id,)).fetchone()[0])
 
-    def publish_policy(self, tenant_id, policy, expected_version):
+    def publish_policy(self, tenant_id, policy, expected_version, published_by):
         self.conn.execute("UPDATE tenants SET policy=? WHERE id=?", (canonical(policy), tenant_id))
         self.invalidate_cache(tenant_id)
 
@@ -242,6 +250,11 @@ class SqliteEngineTx:
         row = self.conn.execute("SELECT * FROM operations WHERE tenant_id=? AND intent_id=?",
                                 (tenant_id, intent_id)).fetchone()
         return json.loads(row["request"])
+
+    def operation_state(self, tenant_id, intent_id):
+        row = self.conn.execute("SELECT state FROM operations WHERE tenant_id=? AND intent_id=?",
+                                (tenant_id, intent_id)).fetchone()
+        return (row["state"], None) if row else None
 
     def set_operation_state(self, tenant_id, operation_id, state, provider_ref=None):
         self.conn.execute("UPDATE operations SET state=?,provider_ref=coalesce(?,provider_ref),updated_at=? "
