@@ -8,7 +8,7 @@ import re
 
 import psycopg
 
-MIGRATIONS_DIR = Path(os.environ.get("GATEWAY_MIGRATIONS_DIR") or Path(__file__).resolve().parents[2] / "migrations")
+MIGRATIONS_DIR = Path(os.environ.get("GATEWAY_MIGRATIONS_DIR") or Path(__file__).resolve().parent / "migrations")
 LOCK_KEY = 0x0AF1_1ED6
 _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.up\.sql$")
 

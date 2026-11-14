@@ -1,3 +1,10 @@
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
 from tests.persistence.support import PostgresTestCase, psycopg, requires_postgres
 
 if psycopg is not None:
@@ -58,3 +65,17 @@ class MigrationTest(PostgresTestCase):
         with ThreadPoolExecutor(4) as pool:
             self.assertEqual(set(pool.map(lambda _: migrate(self.owner_url), range(4))), {len(discover())})
         self.assertTrue(MIGRATIONS_DIR.exists())
+
+
+@unittest.skipIf(psycopg is None, "install the postgres extra")
+class PackagedMigrationsTest(unittest.TestCase):
+    def test_wheel_ships_the_migrations(self):
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "-q", "-w", tmp, str(root)], check=True)
+            wheel, = Path(tmp).glob("*.whl")
+            with zipfile.ZipFile(wheel) as archive:
+                archive.extractall(Path(tmp) / "site")
+            packaged = discover(Path(tmp) / "site" / "gateway" / "persistence" / "migrations")
+        self.assertEqual([(m.version, m.checksum, m.down_sql) for m in packaged],
+                         [(m.version, m.checksum, m.down_sql) for m in discover()])

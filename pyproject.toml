@@ -21,4 +21,4 @@ postgres = ["psycopg[binary]==3.2.13", "psycopg-pool==3.2.8"]
 include = ["gateway*"]
 
 [tool.setuptools.package-data]
-gateway = ["static/*"]
+gateway = ["static/*", "persistence/migrations/*.sql"]
