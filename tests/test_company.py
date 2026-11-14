@@ -125,10 +125,12 @@ class ProfileValidationTests(TestCase):
             (Path(temp) / "b.json").unlink()
             self.assertEqual(list(load_profiles(temp)), ["example_co"])
 
-    def test_connector_status_checks_reference_presence_only(self):
+    def test_connector_status_needs_a_non_empty_credential(self):
         p = CompanyProfile.model_validate(profile())
         erp = p.connector_for("orders.track", "read")
         self.assertEqual(p.connector_status(erp, environ={}), "missing_credentials")
+        self.assertEqual(p.connector_status(erp, environ={"EXAMPLE_CO_ERP_KEY": ""}), "missing_credentials")
+        self.assertNotIn("orders.track", p.available_capabilities(environ={"EXAMPLE_CO_ERP_KEY": ""}))
         self.assertEqual(p.connector_status(erp, environ={"EXAMPLE_CO_ERP_KEY": "x"}), "configured")
 
 
