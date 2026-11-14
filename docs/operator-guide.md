@@ -37,7 +37,7 @@ If a decision or submit response is lost in transit, the console says the action
 | Policies | `GET /v1/policies`, `PATCH /v1/policies` (optimistic `version`) | operator |
 | Playground | `POST /v1/intents` with `Idempotency-Key` | agent |
 
-Company setup reads `GET /v1/workspace` from the company profiles ([#14](https://github.com/ndalia/afi/pull/14)). A tenant with no profile shows *No company profile yet*; any other failure shows *Company setup unavailable* and the rest of the console works as before. Pending contracts: scoped operator roles `viewer` / `reviewer` / `policy_editor` / `connector_admin` (identity bot), and server-side pagination, filtering and case ownership. Until those merge, the console shows a single demo workspace and the existing operator role.
+Company setup reads `GET /v1/workspace` from the company profiles ([#14](https://github.com/ndalia/afi/pull/14)). A tenant with no profile shows *No company profile yet*; any other failure shows *Company setup unavailable* and the rest of the console works as before. Pending contracts: enforcement of the operator permissions defined in [#10](https://github.com/ndalia/afi/pull/10) (identity bot 02 will add per-route `permission_required` 403s, narrower demo operator keys and `GET /v1/session`; per-role browser tests are blocked until then), and server-side pagination, filtering and case ownership. Until those merge, the console shows a single demo workspace and the existing operator role.
 
 ## Open decisions (not invented here)
 
