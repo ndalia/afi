@@ -10,7 +10,8 @@ import httpx
 
 from gateway.commerce import (AmbiguousOutcome, CommerceContext, ConnectorConfigError, ConnectorRegistry,
                               InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest, SafePreDispatchFailure,
-                              VerificationUnavailable, http_factory)
+                              VerificationUnavailable, HttpCommerceConnector, http_factory)
+from gateway.company import ConnectorConfig
 from gateway.db import Store
 
 ADMIN = "fake-admin-token"
@@ -181,6 +182,18 @@ class FakeProviderTests(TestCase):
         self.start_provider()
         self.assertEqual(self.verifier.find_return(ALICE, "op_1").order_id, "ord_1001")
         self.assertEqual(len(self.provider_returns()), 1)
+
+    def test_null_evidence_is_invalid_not_absent(self):
+        spec = ConnectorConfig(id="oms", kind="http", provider="OMS", roles=("read", "verify"),
+                               settings={"base_url": "https://oms.example", "lookup_by_operation": True},
+                               credential_ref="TOKEN")
+        connector = HttpCommerceConnector(spec, "t", transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=None)))
+        self.addCleanup(connector.close)
+        for call in (lambda: connector.find_return(ALICE, "op_1"), lambda: connector.get_order(ALICE, "ord_1001"),
+                     lambda: connector.order_evidence(ALICE, "ord_1001")):
+            with self.assertRaises(InvalidEvidence):
+                call()
 
     def test_http_connector_refuses_unsafe_configuration(self):
         for settings, credential in (({"base_url": "http://oms.example"}, "t"), ({}, "t"),

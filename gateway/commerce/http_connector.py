@@ -62,9 +62,12 @@ class HttpCommerceConnector:
         if response.status_code != 200:
             raise VerificationUnavailable(f"{self.provider} read returned HTTP {response.status_code}")
         try:
-            return response.json()
+            body = response.json()
         except ValueError as exc:
             raise InvalidEvidence(f"{self.provider} returned non-JSON evidence") from exc
+        if body is None:
+            raise InvalidEvidence(f"{self.provider} returned null evidence; absence must be a 404")
+        return body
 
     @staticmethod
     def _customer_path(ctx: CommerceContext, order_id: str) -> str:
