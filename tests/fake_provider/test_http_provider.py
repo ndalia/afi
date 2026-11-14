@@ -129,6 +129,8 @@ class FakeProviderTests(TestCase):
         with self.assertRaises(AmbiguousOutcome):
             self.writer.create_return(ALICE, request())
         self.assertIsNone(self.verifier.find_return(ALICE, "op_1"))
+        with self.assertRaises(VerificationUnavailable):
+            self.verifier.find_return(CommerceContext(ALICE.tenant_id, None), "op_1")
         self.assertIsNone(self.writer.guarantees.absence_authoritative_after_seconds)
         self.assertEqual(self.provider_returns(), [])
 

@@ -125,6 +125,8 @@ class HttpCommerceConnector:
         raise AmbiguousOutcome(f"{self.provider} returned HTTP {response.status_code}; outcome unknown")
 
     def find_return(self, ctx: CommerceContext, operation_key: str) -> ReturnRecord | None:
+        if ctx.customer_id is None:
+            raise VerificationUnavailable("Reconciliation needs the operation's customer in ctx")
         value = self._read(f"/v1/returns/{quote(operation_key, safe='')}")
         if value is None:
             return None
