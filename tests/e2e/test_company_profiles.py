@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, expectedFailure
+from unittest import TestCase
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -25,6 +25,7 @@ OTHER_AGENT = {"Authorization": "Bearer demo-other-agent-key"}
 OPERATOR = {"Authorization": "Bearer demo-operator-key"}
 SECRET_VALUE = "sk_test_do_not_leak_8c1f"
 SECRET_URL = "https://user:pw@erp.sandbox.example.com/private/v1"
+INTERNAL_URL = "https://erp.sandbox.example.com/private/v1"
 
 
 def connector(**changes):
@@ -32,19 +33,23 @@ def connector(**changes):
     return {**base, **changes}
 
 
-def profile(tenant_id="maison_demo", environment="mock", capabilities=None, connectors=None, bindings=None):
-    return {
+def profile(tenant_id="maison_demo", environment="mock", capabilities=None, connectors=None, bindings=None,
+            capability_bindings=None):
+    doc = {
         "tenant_id": tenant_id, "display_name": "Maison Demo", "environment": environment, "currency": "USD",
         "capabilities": capabilities or ["products.search", "orders.track", "returns.create"],
         "connectors": connectors or [connector()],
         "bindings": bindings or {"read": "shop", "write": "shop", "verify": "shop"},
     }
+    if capability_bindings is not None:
+        doc["capability_bindings"] = capability_bindings
+    return doc
 
 
 def http_profile():
     return profile(environment="sandbox", connectors=[connector(
         id="erp", kind="http", provider="Existing company API",
-        settings={"base_url": SECRET_URL, "timeout_seconds": 5}, credential_ref="ACME_ERP_KEY")],
+        settings={"base_url": INTERNAL_URL, "timeout_seconds": 5}, credential_ref="ACME_ERP_KEY")],
         bindings={"read": "erp", "write": "erp", "verify": "erp"})
 
 
@@ -77,7 +82,7 @@ class FailClosedStartupTests(TestCase):
     def test_unimplemented_connector_kind_refuses_startup_even_with_credentials_present(self):
         with ProfileDir(http_profile()) as path:
             result = start_server_process(path, ACME_ERP_KEY=SECRET_VALUE)
-        self.assert_refused(result, SECRET_VALUE, SECRET_URL)
+        self.assert_refused(result, SECRET_VALUE, INTERNAL_URL)
         self.assertIn("will not fall back to demo commerce", result.stderr)
 
     def test_one_unimplemented_company_refuses_the_whole_gateway(self):
@@ -105,10 +110,19 @@ class FailClosedStartupTests(TestCase):
         with ProfileDir(profile()) as path:
             self.assert_refused(start_server_process(path, GATEWAY_DEMO="false"))
 
-    @expectedFailure  # Finding F-03: rejecting an inline secret prints the secret value in the startup error.
     def test_rejected_inline_secret_is_not_echoed_in_startup_error(self):
         with ProfileDir(profile(connectors=[connector(settings={"api_key": SECRET_VALUE})])) as path:
             self.assert_refused(start_server_process(path), SECRET_VALUE)
+
+    def test_capability_binding_for_a_capability_that_is_not_enabled_refuses_startup(self):
+        doc = profile(capabilities=["orders.track"], bindings={"read": "shop"},
+                      capability_bindings={"returns.create": {"write": "shop"}})
+        with ProfileDir(doc) as path:
+            self.assert_refused(start_server_process(path))
+
+    def test_capability_binding_to_an_unknown_connector_refuses_startup(self):
+        with ProfileDir(profile(capability_bindings={"returns.create": {"write": "nowhere"}})) as path:
+            self.assert_refused(start_server_process(path))
 
     def test_valid_mock_profile_starts(self):
         with ProfileDir(profile()) as path:
@@ -129,7 +143,6 @@ class InlineSecretTests(TestCase):
             with self.subTest(key=key):
                 self.assert_rejected({key: SECRET_VALUE})
 
-    @expectedFailure  # Finding F-02: secret values under unhinted keys or in URL userinfo pass validation.
     def test_secret_values_under_unhinted_keys_are_rejected(self):
         for settings in ({"signing_key": SECRET_VALUE}, {"private_key": SECRET_VALUE},
                          {"base_url": SECRET_URL}, {"bearer": SECRET_VALUE}):
@@ -218,3 +231,55 @@ class WorkspaceAndCapabilityTests(TestCase):
         response = self.submit(OTHER_AGENT, "orders.track", {"order_id": "ord_2001"})
         self.assertEqual(response.status_code, 403, response.text)
         self.assertEqual(response.json()["detail"]["code"], "capability_not_enabled")
+
+    def returns_desk_profile(self, enabled):
+        return profile(connectors=[connector(), connector(id="returns_desk", provider="Returns desk", enabled=enabled)],
+                       capability_bindings={"returns.create": {"write": "returns_desk"}})
+
+    def test_capability_bound_to_a_disabled_connector_is_hidden_and_refused(self):
+        self.start(self.returns_desk_profile(enabled=False))
+        listed = [c["id"] for c in self.client.get("/v1/capabilities", headers=AGENT).json()["capabilities"]]
+        self.assertEqual(sorted(listed), ["orders.track", "products.search"])
+        before = self.intents()
+        response = self.submit(AGENT, "returns.create", {"order_id": "ord_1001", "reason": "too small"})
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "capability_not_enabled")
+        self.assertEqual((self.intents(), self.provider_returns()), (before, 0))
+        workspace = self.client.get("/v1/workspace", headers=OPERATOR).json()
+        served = {c["id"]: c for c in workspace["connectors"]}
+        self.assertEqual(served["returns_desk"]["status"], "disabled", workspace)
+        self.assertIn("returns.create", served["returns_desk"]["capabilities"], workspace)
+
+    def test_capability_bound_to_an_enabled_override_connector_still_runs(self):
+        self.start(self.returns_desk_profile(enabled=True))
+        listed = [c["id"] for c in self.client.get("/v1/capabilities", headers=AGENT).json()["capabilities"]]
+        self.assertIn("returns.create", listed)
+        created = self.submit(AGENT, "returns.create", {"order_id": "ord_1001", "reason": "too small"}).json()
+        self.assertEqual(created["status"], "pending_approval", created)
+
+    def plan_return_then_disable_it(self):
+        self.start(profile())
+        created = self.submit(AGENT, "returns.create", {"order_id": "ord_1001", "reason": "too small"}).json()
+        self.assertEqual(created["status"], "pending_approval", created)
+        # Simulates the company turning the capability off between planning and approval.
+        self.app.state.profiles["maison_demo"] = CompanyProfile.model_validate(
+            profile(capabilities=["products.search", "orders.track"], bindings={"read": "shop"}))
+        return created
+
+    def test_approval_is_refused_once_the_company_disables_the_capability(self):
+        created = self.plan_return_then_disable_it()
+        response = self.client.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json={
+            "decision": "approve", "plan_hash": created["approval"]["plan_hash"]})
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "capability_not_enabled")
+        self.assertEqual(self.provider_returns(), 0)
+        status = self.client.get(f"/v1/intents/{created['id']}", headers=OPERATOR).json()["status"]
+        self.assertEqual(status, "pending_approval")
+
+    def test_operator_can_still_deny_a_plan_whose_capability_was_disabled(self):
+        created = self.plan_return_then_disable_it()
+        response = self.client.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json={
+            "decision": "deny", "plan_hash": created["approval"]["plan_hash"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "denied")
+        self.assertEqual(self.provider_returns(), 0)
