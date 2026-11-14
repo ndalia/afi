@@ -131,6 +131,7 @@ class PostgresStoreTests(StoreDatabase):
                                             verify_connector_id="orders",
                                             pin={"write": "orders", "verify": "orders"})[0]
         now = datetime.now(timezone.utc) + timedelta(seconds=1)
+        self.assertEqual(self.store.enqueue(self.store.get("t1", prepared["id"]), now).id, prepared["id"])
         claimed, lease = self.store.claim("dispatch", now, 30, "w1")
         self.assertEqual((claimed.id, claimed.request["connector_pin"]),
                          (prepared["id"], {"write": "orders", "verify": "orders"}))

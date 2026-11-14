@@ -65,9 +65,10 @@ class PostgresOperationStore:
                                    (operation.tenant_id, operation.operation_key)).fetchone()
                 if row is None:
                     raise OperationKeyConflict(f"{operation.intent_id} already has an operation under another key")
-                if row["request"] != operation.request:
+                existing = to_operation(row)
+                if existing.request != operation.request:
                     raise IdempotencyConflict(f"{operation.operation_key} is bound to a different request")
-                return to_operation(row)
+                return existing
             self._sync_outbox(conn, row)
             return to_operation(row)
 
