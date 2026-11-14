@@ -1,0 +1,173 @@
+"""Run locally: python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000."""
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from pathlib import Path
+from typing import Annotated
+import re
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
+from .auth import DEMO_PRINCIPALS, Principal, RateLimiter
+from .config import Settings
+from .db import Store
+from .engine import Engine, api_error
+from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
+                     CapabilitiesResponse, PolicyResponse, MetricsResponse)
+
+
+class BodySizeLimit:
+    """Bound request bodies before JSON parsing, including chunked uploads."""
+    def __init__(self, app, max_bytes=16_384):
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        response = JSONResponse({"detail": {"code": "body_too_large", "message": "Maximum body size is 16 KiB"}}, 413)
+        length = dict(scope.get("headers", [])).get(b"content-length")
+        if length:
+            try:
+                too_large = int(length) > self.max_bytes or int(length) < 0
+            except ValueError:
+                too_large = True
+            if too_large:
+                return await response(scope, receive, send)
+        chunks, total = [], 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            total += len(chunk)
+            if total > self.max_bytes:
+                return await response(scope, receive, send)
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+        delivered = False
+        async def buffered_receive():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
+            return await receive()
+        await self.app(scope, buffered_receive, send)
+
+
+def create_app(db_path: str | None = None, *, settings: Settings | None = None) -> FastAPI:
+    config = settings or Settings.from_env()
+    if db_path is not None:
+        config = replace(config, db_path=db_path)
+    if not config.demo:
+        raise RuntimeError("This reference implementation only supports local demo mode. Production identity and connectors must be implemented before disabling GATEWAY_DEMO.")
+    if config.cache_ttl_seconds < 0 or config.approval_ttl_seconds < 0:
+        raise ValueError("TTLs cannot be negative")
+    store = Store(config.db_path)
+    engine = Engine(store, config)
+    limiter = RateLimiter(config.rate_limit_per_minute)
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            store.close()
+
+    app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
+        "Local reference implementation of a governed business outcome API. "
+        "All commerce data, credentials, approvals, and side effects are demo fixtures. "
+        "This is a custom REST API, not an MCP or A2A protocol implementation."))
+    app.state.store = store
+    app.state.engine = engine
+    app.state.settings = config
+    app.state.limiter = limiter
+    app.add_middleware(BodySizeLimit)
+    bearer = HTTPBearer(auto_error=False)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        # Never reflect arbitrary payload values in validation responses/logs.
+        issues = [{k: v for k, v in e.items() if k not in {"input", "ctx", "url"}} for e in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": {"code": "invalid_request", "errors": issues}})
+
+    def authenticated(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
+        principal = (DEMO_PRINCIPALS.get(credentials.credentials)
+                     if len(request.headers.getlist("authorization")) == 1
+                     and credentials and credentials.scheme.lower() == "bearer" else None)
+        if principal is None:
+            raise HTTPException(401, detail={"code": "unauthorized", "message": "A valid demo credential is required"},
+                                headers={"WWW-Authenticate": "Bearer"})
+        limiter.check(principal)
+        return principal
+
+    def agent(actor: Annotated[Principal, Depends(authenticated)]):
+        if actor.role != "agent":
+            raise api_error(403, "agent_required", "This route requires an agent credential")
+        return actor
+
+    def operator(actor: Annotated[Principal, Depends(authenticated)]):
+        if actor.role != "operator":
+            raise api_error(403, "operator_required", "This route requires a business operator credential")
+        return actor
+
+    @app.get("/healthz", tags=["Health"])
+    def health():
+        return {"status": "ok", "mode": "local_demo", "version": "0.1.0"}
+
+    @app.get("/v1/capabilities", response_model=CapabilitiesResponse, tags=["Discovery"])
+    def capabilities(actor: Annotated[Principal, Depends(authenticated)]):
+        return engine.capabilities(actor)
+
+    @app.post("/v1/intents", response_model=IntentResponse, tags=["Agent intents"])
+    def create_intent(request: Request, body: IntentRequest, actor: Annotated[Principal, Depends(agent)],
+                      idempotency_key: Annotated[str, Header(min_length=1, max_length=128)]):
+        if len(request.headers.getlist("idempotency-key")) != 1:
+            raise api_error(422, "invalid_idempotency_key", "Supply exactly one Idempotency-Key header")
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key):
+            raise api_error(422, "invalid_idempotency_key", "Use 1–128 letters, digits, dots, colons, underscores, or hyphens")
+        return engine.create(actor, body, idempotency_key)
+
+    @app.get("/v1/intents", response_model=IntentList, tags=["Operator console"])
+    def list_intents(actor: Annotated[Principal, Depends(operator)]):
+        return engine.list(actor)
+
+    @app.get("/v1/intents/{intent_id}", response_model=IntentResponse, tags=["Agent intents"])
+    def get_intent(intent_id: str, actor: Annotated[Principal, Depends(authenticated)]):
+        return engine.get(actor, intent_id)
+
+    @app.post("/v1/intents/{intent_id}/approval", response_model=IntentResponse, tags=["Operator console"])
+    def approval(intent_id: str, body: ApprovalRequest, actor: Annotated[Principal, Depends(operator)]):
+        return engine.approve(actor, intent_id, body)
+
+    @app.post("/v1/intents/{intent_id}/reconcile", response_model=IntentResponse, tags=["Operator console"])
+    def reconcile(intent_id: str, actor: Annotated[Principal, Depends(operator)]):
+        return engine.reconcile(actor, intent_id)
+
+    @app.get("/v1/metrics", response_model=MetricsResponse, tags=["Operator console"])
+    def metrics(actor: Annotated[Principal, Depends(operator)]):
+        return engine.metrics(actor)
+
+    @app.get("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
+    def policies(actor: Annotated[Principal, Depends(operator)]):
+        return engine.policy(actor)
+
+    @app.patch("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
+    def update_policy(body: PolicyPatch, actor: Annotated[Principal, Depends(operator)]):
+        return engine.patch_policy(actor, body)
+
+    static = Path(__file__).parent / "static"
+    static.mkdir(exist_ok=True)
+    app.mount("/static", StaticFiles(directory=static), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def console():
+        path = static / "index.html"
+        if path.exists():
+            return FileResponse(path)
+        return JSONResponse({"name": "Agent Gateway", "docs": "/docs", "message": "Console assets are not installed"})
+
+    return app
+
+
+app = create_app()

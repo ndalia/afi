@@ -1,0 +1,8 @@
+{
+  "capability": "returns.create",
+  "input": {
+    "order_id": "ord_1004",
+    "reason": "Demonstrate recovery after a provider timeout"
+  },
+  "constraints": {"max_fee_cents": 0}
+}

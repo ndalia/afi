@@ -1,0 +1,170 @@
+# Agent Gateway
+
+A runnable starter for an agent-facing business interface: discover supported outcomes, submit a structured intent, enforce customer and business constraints, approve sensitive actions, and return evidence of the result.
+
+**Start here:** [Product requirements](docs/prd.md), [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), and [Next implementation brief](docs/next-build-prompt.md).
+
+This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
+
+## Run locally
+
+Use Python 3.11 or later. The implementation was verified with Python 3.14.6; see [verification evidence](docs/verification.md).
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Open **http://127.0.0.1:8000** for the operator console and **http://127.0.0.1:8000/docs** for interactive OpenAPI documentation. On Windows, activate the environment with `.venv\Scripts\activate` before running the Python commands.
+
+The console is served by the API. There is no separate frontend build, database service, Redis instance, cloud account, or LLM configuration to set up. SQLite is created at `./data/gateway.db` on first launch. Demo fixtures are seeded once with dates relative to the first launch, so a database kept for weeks will naturally age.
+
+An optional Docker Compose configuration is included:
+
+```bash
+docker compose up --build
+```
+
+The Compose port is bound to localhost. The image and volume configuration are supplied as a convenience; the tested path is the Python command above.
+
+## What you can try
+
+| Scenario | Request | Expected behavior |
+| --- | --- | --- |
+| Product search | `products.search`, `{"query":"serum"}` | Filtered fictional catalog and a timestamped read receipt |
+| Order tracking | `orders.track`, `{"order_id":"ord_1001"}` | Authorized order result; a subsequent equivalent read can use the cache |
+| Eligible return | `returns.create`, `{"order_id":"ord_1001","reason":"Wrong item"}` | Plan awaiting approval, then a verified mock return |
+| Missing information | `returns.create`, `{}` | `needs_input` and named missing fields |
+| Outside return window | `returns.create`, order `ord_1002` | Denied without a provider write |
+| Another customer's order | `orders.track`, order `ord_1003` | Denied without disclosing order data |
+| Provider response lost | `returns.create`, order `ord_1004` | Approval performs one mock write, returns `verification_pending`, then reconciliation verifies it |
+| Repeated request | Same body and `Idempotency-Key` | Same intent and its current state |
+| Conflicting reuse | Different body, same `Idempotency-Key` | HTTP 409 |
+| Policy change before approval | Create a return, edit the policy, then approve | Existing plan is denied as stale; submit a new intent |
+
+The fixture allows one return per order. For a completely fresh walkthrough, stop the server and start with a new demo database filename:
+
+```bash
+GATEWAY_DB_PATH=./data/fresh-demo.db python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000
+```
+
+The `note` field is inert context. It does not grant permission, change policy, invoke arbitrary tools, or alter the typed workflow.
+
+## Run the external agent example
+
+With the server running in one terminal, run this in another:
+
+```bash
+python scripts/demo.py
+```
+
+The script discovers capabilities, searches products, tracks an order, demonstrates idempotency, approves a mock return using the separate operator role, and reconciles a lost provider response. The combined script is a demonstration harness: a real external agent must never receive operator credentials. The script only sends the published demo credentials to localhost.
+
+You can also use cURL:
+
+```bash
+curl http://127.0.0.1:8000/v1/capabilities \
+  -H 'Authorization: Bearer demo-agent-key'
+
+curl http://127.0.0.1:8000/v1/intents \
+  -H 'Authorization: Bearer demo-agent-key' \
+  -H 'Idempotency-Key: return-example-001' \
+  -H 'Content-Type: application/json' \
+  --data @examples/return-request.json
+```
+
+Approve the returned plan in the console. For a retry, reuse the original key and payload. For an intentional new request or a corrected `needs_input` request, use a new key. Do not generate a new key merely because the previous request timed out.
+
+## Included implementation
+
+- Capability catalog with JSON input schemas and approval metadata.
+- Strict request validation and a bounded request body.
+- Server-mapped demo principals with separate agent and operator roles.
+- Tenant, customer, and capability checks before data access or cache lookup.
+- Versioned business policy for return window, fees, and approval requirement.
+- Persistent intent records, event timelines, plans, approvals, operation records, and receipts.
+- Idempotency keys scoped to the tenant and agent principal, with request fingerprints and conflict detection.
+- Expiring approvals bound to the stored plan, customer, constraints, and policy version.
+- Authoritative mock readback before mutation success is reported.
+- An explicit `verification_pending` state for ambiguous outcomes; reconciliation never blindly retries a write.
+- Exact read caching with a freshness timestamp, short TTL, and tenant/customer/policy isolation.
+- Local rate limiting per tenant and principal with `Retry-After` responses.
+- A same-origin console with a request playground, journeys, approval actions, policy editing, event traces, and metrics from the database.
+- Tests for the authorization and execution invariants that matter for this slice.
+
+## HTTP contract
+
+| Method | Path | Role | Purpose |
+| --- | --- | --- | --- |
+| GET | `/healthz` | Public local health | Process health and demo mode |
+| GET | `/v1/capabilities` | Authenticated | Discover business outcomes and input schemas |
+| POST | `/v1/intents` | Agent | Submit a typed request; requires `Idempotency-Key` |
+| GET | `/v1/intents/{id}` | Owning agent or tenant operator | Read current status, result, receipt, and events |
+| GET | `/v1/intents` | Tenant operator | Read the latest 200 intents |
+| POST | `/v1/intents/{id}/approval` | Tenant operator | Approve or deny the referenced plan hash |
+| POST | `/v1/intents/{id}/reconcile` | Tenant operator | Read back an ambiguous provider outcome |
+| GET | `/v1/policies` | Tenant operator | Read active business policy |
+| PATCH | `/v1/policies` | Tenant operator | Update with optimistic version checking |
+| GET | `/v1/metrics` | Tenant operator | Read persisted intent/cache/write counts |
+
+The generated contract is in [docs/openapi.json](docs/openapi.json). Refresh it with `python scripts/export_openapi.py`.
+
+The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. These are custom application semantics. This repository does **not** implement MCP or A2A wire protocols.
+
+## Local identities
+
+| Demo bearer key | Tenant | Identity | Permission |
+| --- | --- | --- | --- |
+| `demo-agent-key` | `maison_demo` | `cus_alice` through `agent_alice` | The three capabilities for Alice's resources |
+| `demo-operator-key` | `maison_demo` | Business operator | Review, approve, reconcile, and change demo policy |
+| `demo-other-agent-key` | `other_demo` | `cus_bob` through `agent_bob` | A separate tenant used to test isolation |
+
+These deliberately public keys are fixtures, not deployable authentication. The console contains both local roles so one person can demonstrate the flow. Run it on localhost with fictional data only. The API derives tenant and customer identity from the server mapping; request JSON cannot assert or replace them.
+
+## Configuration
+
+The application reads process environment variables. `.env.example` is a reference; `.env` is not automatically loaded.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `GATEWAY_DEMO` | `true` | Local demo only; setting another value fails startup |
+| `GATEWAY_DB_PATH` | `./data/gateway.db` | SQLite file for gateway and mock commerce state |
+| `GATEWAY_RATE_LIMIT_PER_MINUTE` | `120` | Requests per tenant/principal, in this process |
+| `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
+| `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Tests use isolated temporary SQLite databases and FastAPI's test client. They never call third-party services. See [verification notes](docs/verification.md) for the checks actually run on this starter.
+
+## Repository map
+
+| Path | Responsibility |
+| --- | --- |
+| `gateway/app.py` | HTTP routes, authentication dependencies, payload limits, static console |
+| `gateway/models.py` | Strict capability, request, and response schemas |
+| `gateway/auth.py` | Local principal mapping and rate limiter |
+| `gateway/engine.py` | Intent state transitions, policies, approval binding, cache and verification |
+| `gateway/connectors.py` | Mutation connector contract and mock commerce implementation |
+| `gateway/db.py` | SQLite schema, transactional persistence, and fictional fixtures |
+| `gateway/static/` | Console HTML, CSS, and JavaScript |
+| `tests/` | Behavioral and safety regression tests |
+| `examples/` | Copyable structured intent requests |
+| `scripts/demo.py` | Local external-agent and operator demonstration |
+| `docs/` | PRD, architecture, implementation roadmap, OpenAPI, and next build brief |
+
+## Production path
+
+The next milestone is a controlled pilot with one merchant, one agent client, and one live connector. Add real customer delegation and operator authentication, separate the authoritative merchant system from gateway state, move persistence to Postgres with migrations and tenant isolation controls, and run external operations through durable workers with explicit reconciliation.
+
+The current mock keeps gateway records and commerce fixtures in the same SQLite database. It demonstrates control flow, not cross-system transactions or production recovery guarantees. Reads and eligibility checks still use the local store; adding a real connector requires adapting those paths as well as the mutation interface. Rate limiting is process-local, events are not tamper-evident, and no background recovery worker is present. An accepted operation interrupted before execution remains pending for review; reconciliation does not automatically resubmit it.
+
+MCP and A2A can be added as adapters to the same governed service. OAuth/delegation, production keys and secret management, signed webhooks, worker orchestration, automated telemetry export, richer data retention controls, a model-assisted planner, and an eval-gated optimization loop are specified future work. Creating a return does not issue a refund or buy a shipping label.
+
+See [docs/next-build-prompt.md](docs/next-build-prompt.md) for the next concrete implementation brief and acceptance gates.

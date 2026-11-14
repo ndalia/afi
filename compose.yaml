@@ -1,0 +1,13 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      GATEWAY_DEMO: "true"
+      GATEWAY_DB_PATH: /app/data/gateway.db
+    volumes:
+      - gateway_data:/app/data
+    restart: unless-stopped
+volumes:
+  gateway_data:
