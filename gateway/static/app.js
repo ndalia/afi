@@ -85,9 +85,13 @@ async function api(path, { role = "operator", profile = state.profile, method = 
   try {
     response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit" });
   } catch {
-    throw new Error(method === "POST" && path === "/v1/intents"
-      ? "The response could not be received; the request may have been accepted. Replay the last request with its original key to check. Do not create a replacement write."
-      : "The gateway could not be reached. Check that the local server is running, then refresh.");
+    const error = new Error(method !== "POST"
+      ? "The gateway could not be reached. Check that the local server is running, then refresh."
+      : path === "/v1/intents"
+        ? "The response could not be received; the request may have been accepted. Replay the last request with its original key to check. Do not create a replacement write."
+        : "The response could not be received; the action may have been applied. Check the journey's current status before acting again.");
+    error.uncertain = method === "POST";
+    throw error;
   }
   let data = null;
   try { data = await response.json(); } catch { /* The status still gives useful context. */ }
@@ -433,6 +437,12 @@ async function performDecision(decision) {
     $("screen-reader-message").textContent = `Intent is now ${STATUS_LABELS[fresh.status] || fresh.status}.`;
     await loadData({ silent: true });
   } catch (error) {
+    if (error.uncertain || error.status === 409) {
+      try {
+        const fresh = await api(`/v1/intents/${encodeURIComponent(target.id)}`);
+        if (state.selected === target) { state.selected = fresh; renderDetail(); }
+      } catch { /* Keep the last known journey; the message below says it may be out of date. */ }
+    }
     $("detail-error").hidden = false;
     $("detail-error").textContent = error.message;
     $("screen-reader-message").textContent = error.message;
