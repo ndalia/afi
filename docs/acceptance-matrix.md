@@ -1,0 +1,154 @@
+# Acceptance matrix
+
+Requirement-to-evidence map for the agent gateway, kept by verification (brief 08). Interfaces, shared-file slots and open decisions are tracked in the [integration log](devin/integration-log.md), which lands with #6.
+
+Recorded on 2026-11-13 against `main` at `e970fa2`, Python 3.12.16. Suites that are still in review are named by PR. A result counts only for the environment it ran in.
+
+## Evidence levels
+
+| Level | Meaning |
+| --- | --- |
+| **review** | Code read only. Nothing executed. |
+| **unit** | Implementation owner's tests in this repo, in process, with the built-in demo provider. |
+| **independent-local** | Verification's black-box tests over HTTP (`TestClient` or a subprocess). They assert at the demo provider's own table, and that table shares the gateway's SQLite file. |
+| **fake-http** | Separate fake provider process reached over HTTP (brief 01). |
+| **postgres** | Actual PostgreSQL ledger (brief 03). |
+| **sandbox** | Authorized provider sandbox account (brief 05). |
+| **real-client** | Actual MCP or HTTP agent client. |
+| **browser** | Console driven in a browser. |
+| **human** | Consent, staffing, commercial or launch evidence that only people can supply. |
+
+Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFailure` with a finding ID), **blocked** (needs something that does not exist yet) and **not run**. Local evidence never satisfies a fake-http, postgres, sandbox, real-client, browser or human gate.
+
+## Suites
+
+| Suite | Location | PR | Tests | Last observed |
+| --- | --- | --- | --- | --- |
+| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/` | on `main` | 59 | pass (59 OK on `e970fa2`) |
+| Tenant and customer isolation | `tests/isolation/` | [#5](https://github.com/ndalia/afi/pull/5) | 16 | pass |
+| Cross-process crash recovery | `tests/e2e/test_crash_recovery.py`, `tests/e2e/_crash_child.py` | [#8](https://github.com/ndalia/afi/pull/8) | 5 | 4 pass, 1 xfail (F-01) |
+| Decision rules, approvals and concurrency | `tests/evaluation/` | [#13](https://github.com/ndalia/afi/pull/13) | 12 | pass |
+| Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | [#17](https://github.com/ndalia/afi/pull/17) (on #14) | 27 | pass on #14 `d62a322` (108 OK in total) |
+
+With `main` plus #5, #8 and #13 merged locally, the suite reports `Ran 92 tests … OK (expected failures=1)`. To reproduce, run `python -m unittest discover -s tests -v` on that tree.
+
+## PRD functional requirements (PRD §7)
+
+Test names are unittest method names. `gw` is `tests/test_gateway.py`, `bd` is `tests/test_boundaries.py`, `http` is `tests/test_http.py`, `ops` is `tests/operations/`, `iso` is `tests/isolation/`, `cr` is `tests/e2e/test_crash_recovery.py`, `ev` is `tests/evaluation/test_decision_rules.py` and `cp` is `tests/e2e/test_company_profiles.py`.
+
+| ID | Scenario | Owner | Evidence | Test or command | Expected effect | Observed effect | Artifact | Result | Remaining gate |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CAP 01 | Agent discovers the three capabilities and their inputs | 00 | unit | gw `test_health_and_capability_discovery` | Typed catalog | Catalog returned | main run | pass | Real-client discovery (09) |
+| CAP 02 | Unsupported operation or unknown field | 00 | unit | gw `test_unknown_capability_cannot_execute` | Rejected, no record | Rejected | main run | pass | — |
+| INT 01 | Equivalent inputs normalize to the same plan and request digest | 00 | unit | http `test_equivalent_default_inputs_replay_the_same_intent` | Same intent | Same intent | main run | pass | Model-assisted planner (10) |
+| INT 02 | Missing order or reason | 00 | unit, independent-local | gw `test_missing_business_input_requests_clarification_without_writing`; ev `test_missing_input_asks_for_it_and_never_plans_a_write` | `needs_input`, zero writes | `needs_input`, provider rows unchanged | main run, #13 | pass | Clarification revisions (14) |
+| AUTH 01 | Client-supplied customer cannot change authority | 02 | unit | gw `test_client_cannot_supply_identity_or_authority`; http `test_duplicate_credentials_are_rejected_without_selecting_an_identity` | Body ignored or rejected | Rejected | main run | pass | Production identity (02, #10) |
+| AUTH 02 | Ownership before reads, replay and cache | 02 | unit, independent-local | gw `test_another_customers_order_is_not_disclosed`; iso `test_cached_read_is_never_served_to_another_customer_or_tenant`, `test_cached_read_rechecks_ownership_after_order_transfer`, all `CrossTenantIsolationTests` | Zero disclosure, same error as a missing ID | Zero disclosure, identical 404 | #5 | pass | Postgres row-level isolation (03, #18) |
+| AUTH 03 | Agent cannot list, approve, reconcile or edit policy | 02 | unit, independent-local | gw `test_agent_cannot_read_operator_queue_or_policy`, `test_agent_cannot_self_approve`; iso `test_agent_from_any_tenant_cannot_approve_or_reconcile`; cp `test_agents_and_unauthenticated_callers_cannot_read_the_workspace` | 403 | 403 | #5, #17 | pass | — |
+| AUTH 04 | Consent, expiry, audience, scopes, revocation | 02 | unit, independent-local | bd `test_revoked_delegated_scope_is_rechecked_at_execution`; iso `test_revoked_return_scope_blocks_approval_even_though_operator_is_valid`, `test_revoked_agent_cannot_read_its_own_saved_write_receipt` | Revoked grant cannot act or read | Blocked at approval and on saved results | #5 | pass (demo grants only) | Real delegated grant and consent (02, human) |
+| POL 01 | Window and fee limits | 00 | unit, independent-local | gw `test_return_outside_policy_window_is_denied`, `test_cost_constraint_is_enforced`; ev `test_fee_constraint_boundary`, `test_receipt_reports_the_bound_fee_and_currency` | Stable reason, zero writes | Denied at the boundary, receipt shows the bound fee and currency | #13 | pass | Real fee and currency model (human decision, PRD §22) |
+| POL 02 | Expected revision on policy edit | 00 | unit | gw `test_policy_uses_optimistic_concurrency` | Stale edit rejected | Rejected | main run | pass | — |
+| APR 01 | Approval bound to plan and expiry | 00 | unit, independent-local | gw `test_wrong_approval_hash_cannot_execute`; bd `test_expired_approval_never_executes`; ev `test_altered_plan_hash_is_rejected_without_write`, `test_stale_policy_invalidates_pending_approval`, `test_expired_approval_never_writes` | No write | No provider row | #13 | pass | — |
+| APR 02 | Live eligibility rechecked at execution | 00 | unit, independent-local | iso `test_order_transferred_after_planning_blocks_execution`, `test_rebound_customer_blocks_approval_of_plan_made_for_previous_customer`; ev `test_fee_raised_after_approval_request_is_not_charged`; cp `test_approval_is_refused_once_the_company_disables_the_capability` | Change detected before mutation | Refused, zero writes | #5, #13, #17 | pass | — |
+| APR 03 | Approver identity audited | 00 | unit | bd `test_operator_denial_records_actor_and_bound_plan` | Actor and time in trace | Recorded | main run | pass | Real operator identity (02) |
+| EXE 01 | Dedup by tenant, principal and key | 04 | unit, independent-local | gw `test_idempotency_replays_the_same_intent`, `test_idempotency_key_payload_conflict`; iso `test_same_idempotency_key_in_another_tenant_is_a_separate_request`; ev `test_concurrent_duplicate_submissions_share_one_intent`; cp `test_idempotent_replay_after_a_disable_returns_the_stored_intent_but_a_new_key_is_refused` | One intent, 409 on a changed payload | As expected | #5, #13, #17 | pass | Postgres (03) |
+| EXE 02 | Stable downstream operation identity | 04 | unit, independent-local | bd `test_concurrent_approvals_create_one_operation_and_one_effect`; ev `test_overlapping_approvals_for_one_order_write_once`, `test_concurrent_approve_and_deny_settle_on_one_decision` | One provider row | One row | #13 | pass | Provider-side dedup at a real provider (05) |
+| EXE 03 | Ambiguous outcome is distinguished | 04 | unit, independent-local | gw `test_timeout_after_write_reconciles_without_repeating_side_effect`; cr `test_crash_after_provider_commit_is_unresolved_then_verified_without_second_write`, `test_crash_before_provider_write_stays_unresolved_and_is_never_retried` | `verification_pending`, no blind retry | As expected across a killed process | #8 | pass | fake-http timeouts (01, #19) |
+| EXE 03a | New write for an order whose earlier write is unresolved | 01 | independent-local | cr `test_new_request_for_order_with_unresolved_write_is_not_executed` | Refused with `order_operation_unresolved` | Planned and written under a new key; only the demo provider's one-return rule stopped a duplicate | #8 | **xfail (F-01)** | Fix in 01's engine PR, then flip the test |
+| VER 01 | Success needs authoritative evidence | 01 | unit | bd `test_malformed_provider_evidence_cannot_be_reported_as_success`, `test_provider_customer_currency_and_operation_key_must_match` | Mismatch is not success | Rejected | main run | pass | Independent provider readback (01, 05) |
+| VER 02 | Pending operations reconcile to the original effect | 04 | unit, independent-local | bd `test_committed_write_can_be_reconciled_after_process_restart`; cr `test_evidence_temporarily_unavailable_after_restart_then_recovers` | One total write | One write | #8 | pass | Durable worker (04, #15) |
+| CACHE 01 | Read cache is isolated and fresh | 15 | unit, independent-local | gw `test_same_read_new_intent_uses_cache`; iso `test_product_cache_is_keyed_by_tenant`, `test_policy_change_evicts_cached_reads` | Hits within scope only | As expected | #5 | pass | Shared cache (15) |
+| LIMIT 01 | Caller limit and `Retry-After` | 07 | unit | bd `test_rate_limit_has_retry_after_and_isolated_principals` | 429, then recovery | As expected | main run | pass | — |
+| LIMIT 02 | Distributed tenant budgets and quotas | 07 | unit | ops `test_noisy_tenant_exhausts_only_its_own_budget`, `test_in_flight_writes_are_bounded_per_tenant` | No cross-tenant starvation | Holds in one process | main run | pass (single process) | Multi-worker and shared store (07) |
+| OBS 01 | Events, decisions and outcome persisted | 07 | unit, independent-local | bd `test_operator_denial_records_actor_and_bound_plan`; iso `test_other_tenant_cannot_see_receipts_plans_or_events` | Inspectable timeline, tenant-scoped | As expected | #5 | pass | Correlated cross-surface trace (07, 14) |
+| OBS 02 | Counters reconcile with stored work | 07 | — | — | Dashboard equals the ledger | — | — | not run | Independent counter check |
+| OPS 01 | Recover across restart and deployment | 04 | independent-local | cr `test_restart_between_plan_and_approval_executes_once` and the other `cr` cases | No unsafe duplicate | One effect | #8 | pass (local, one process killed) | Worker and deploy recovery (04, 07), Postgres (03) |
+| OPS 02 | Disable a connector or capability | 00 | independent-local | cp `test_disabled_capability_is_hidden_and_refused_before_any_record_or_write`, `test_capability_bound_to_a_disabled_connector_is_hidden_and_refused`, `test_operator_can_still_deny_a_plan_whose_capability_was_disabled`, `test_replayed_approval_after_a_disable_returns_the_recorded_outcome_without_another_write` | New writes stop, investigation continues | 403 `capability_not_enabled`, deny and replay still work | #17 | pass | Live toggle without restart; reconcile after disable is untested |
+| PRO 01 | Protocol adapter conformance | 09 | — | — | Protocol tests | — | — | blocked | No MCP or A2A adapter on `main` |
+| OPT 01 | Proposed change evaluated before publication | 16 | — | — | Gated publication | — | — | blocked | No optimizer on `main` |
+
+## Company profiles (brief 00 extension, [#14](https://github.com/ndalia/afi/pull/14))
+
+| ID | Scenario | Evidence | Test (`cp`) | Result | Remaining gate |
+| --- | --- | --- | --- | --- | --- |
+| CP 01 | Unimplemented connector kind refuses startup, even when its credential is set | independent-local (subprocess) | `test_unimplemented_connector_kind_refuses_startup_even_with_credentials_present`, `test_one_unimplemented_company_refuses_the_whole_gateway`, `test_disabled_unimplemented_connector_still_refuses` | pass | Re-test once 01's `http` kind lands |
+| CP 02 | No fallback to demo for a non-mock profile or a missing profile source | independent-local (subprocess) | `test_non_mock_profile_cannot_bind_the_demo_connector`, `test_missing_or_empty_profile_source_refuses_instead_of_using_demo_profiles`, `test_production_mode_still_refuses_with_a_valid_mock_profile` | pass | — |
+| CP 03 | `/v1/workspace` and every other route leak no settings, URLs, refs or secrets | independent-local | `test_workspace_carries_no_settings_urls_or_credential_refs`, `test_no_other_route_echoes_profile_settings` | pass | — |
+| CP 04 | Inline secrets are rejected, including compound names and URL userinfo, and are never echoed (F-02, F-03 fixed in #14) | independent-local | `InlineSecretTests`, `test_rejected_inline_secret_is_not_echoed_in_startup_error` | pass | — |
+| CP 05 | Invalid, stray or shadowed bindings refuse startup | independent-local (subprocess) | `test_every_explicit_binding_must_name_a_connector_with_that_role`, `test_capability_binding_to_an_unknown_connector_refuses_startup`, `test_capability_binding_for_a_capability_that_is_not_enabled_refuses_startup` | pass | — |
+| CP 06 | Capability whose connector is missing its credential is hidden and refused | — | — | blocked | Needs 01's `http` kind (accepted by 00) |
+
+## Website and integration scenarios (brief 08, `docs/website-integrations.md` §9)
+
+None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, and the fixture set in brief 08 needs 01's fake provider (#19) and 11's and 12's fixtures.
+
+| Area | Owner | Evidence needed | Result | Remaining gate |
+| --- | --- | --- | --- | --- |
+| Public website inspection (supported, unknown, inaccessible, supplied metadata) | 11 | fake-http website fixtures | blocked | Discovery service (11) |
+| Destination validation (private, loopback, link-local, embedded credentials, redirects, DNS change) | 11, 07 | fake-http | blocked | Egress checks (11, 07). Embedded URL credentials in profiles are covered by CP 04 |
+| Bounded inspection (slow, huge, redirect loop, scheme, malformed) | 11 | fake-http | blocked | 11 |
+| Account authorization (consent, deny, expired state, wrong store, revoked) | 02, 05 | sandbox, human | blocked | OAuth flow (02, 05) and consent (human) |
+| Capability readiness (missing scope, read-only, no verifier, unsupported op) | 12, 00 | fake-http | blocked | Connection Lab (12). Disabled-connector readiness is covered by OPS 02 |
+| Authorized read (customer A, forbidden B, cross-tenant, cache and replay) | 02, 15 | independent-local now, sandbox later | pass (local) / blocked (sandbox) | Provider-backed read (05) |
+| Dry run (eligible, missing fields, expired, zero fee, currency conflict) | 00 | independent-local | pass (local) | Repeat against fake-http (01) |
+| Write and verify with independent readback | 01, 05 | fake-http, sandbox | blocked | Provider outside gateway SQLite (01, #19); sandbox (05) |
+| Duplicate handling (same key, changed payload, concurrent) | 04 | independent-local | pass (local) | Provider-side dedup (05) |
+| Ambiguous write (timeout, commit then timeout, verifier outage) | 04 | independent-local | pass, except F-01 xfail | fake-http injection (01) |
+| Restart and deployment | 04, 07 | independent-local | pass (one process) | Worker and API split (04), Postgres (03) |
+| Revocation and change (grant revoked, connection disabled, policy changed, approval expired) | 02, 00 | independent-local | pass (local) | Connection disable API (12) |
+| User interface (connect flow, progress, missing input, health, network loss, roles) | 06 | browser | not run | Console browser tests (06, #9 and #20) |
+| Reports and telemetry (redacted stages, versions, IDs) | 12, 07 | fake-http | blocked | Lab reports (12) |
+
+## Reliability targets (PRD §18)
+
+| Target | Result | Note |
+| --- | --- | --- |
+| Duplicate prevention | pass (local), except F-01 xfail | Concurrent, restarted and timeout paths in #8 and #13 |
+| Isolation | pass (local) | Cache, lists, errors, events, approvals and receipts in #5 |
+| Availability, gateway overhead, intent acceptance, fulfilment, triage | not run | No published workload or target environment. No performance claim is made |
+
+## Six-pillar company agent through MCP (brief 08)
+
+| Pillar | Owner | Result | Remaining gate |
+| --- | --- | --- | --- |
+| Intent engine | 14, 10 | blocked | No MCP surface or runtime on `main` (09, 14) |
+| Business knowledge | 13 | blocked | No knowledge service (13) |
+| Trust and execution | 02, 03, 04, 01 | partial: local pass for the starter boundary | Real client, Postgres, provider readback |
+| Observability | 07, 06 | partial: request-ID logs on `main` | Cross-surface journey and cost accounting (07) |
+| Caching and routing | 15 | partial: local read-cache isolation | Route selection and write pinning (15) |
+| Optimization | 16 | blocked | No optimizer (16) |
+
+The eight-step full-platform scenario and demonstrations A to D in brief 08 are **not run**. Each needs the website fixtures, a fake or sandbox provider, a real client and the console.
+
+## Release checks
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (92 with #5, #8 and #13; 108 on #17) |
+| OpenAPI drift | `python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` | pass, no diff |
+| Package install | `python -m pip install -e .` in a fresh venv | pass; `gateway/static` ships `app.js`, `index.html`, `styles.css` |
+| UI tests | — | not run (06) |
+| Postgres integration | — | blocked (03, #18) |
+| Secrets and private data in reports and logs | Covered for profiles (CP 03, CP 04) and access logs (`ops` observability) | partial; no Lab reports exist |
+| Environment separation | `bd test_non_demo_mode_refuses_startup`, CP 02 | pass |
+| Load and concurrency targets | — | not run: no documented workload |
+| Runbooks | — | not run: they are in review in #16, not on `main` |
+
+## Human evidence gates
+
+These stay open until people supply them. Verification does not decide them.
+
+- Merchant and provider account, and authorized sandbox access (PRD §22).
+- Delegated authorization provider and customer consent.
+- First write operation, fee and currency model, verifier source of truth, retry horizon.
+- Operator staffing, escalation and on-call owner.
+- Commercial validation: a paying pilot merchant and a consenting agent partner (PRD §20).
+- Live launch approval.
+
+## Findings
+
+| ID | Finding | Owner | Status |
+| --- | --- | --- | --- |
+| F-01 | After a crash leaves a write unresolved, a new request for the same order is planned and written under a new key | 01 (engine), reviewed by 04 | Open: xfail in #8 |
+| F-02 | Secrets under unflagged or compound key names, and URLs with `user:pw@`, passed profile validation | 00 | Fixed in #14, now a passing test in #17 |
+| F-03 | A rejected inline secret was echoed in the startup error | 00 | Fixed in #14, now a passing test in #17 |
