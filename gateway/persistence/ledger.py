@@ -256,14 +256,17 @@ class Ledger:
                         or approval["plan_id"] != plan_id or approval["plan_hash"] != plan["plan_hash"]
                         or approval["policy_version"] != plan["current_policy"]):
                     raise ApprovalMismatch("approval does not authorize this plan now")
-            row = conn.execute(
-                """INSERT INTO operations (tenant_id, id, intent_id, approval_id, operation_key, request, grant_id,
-                       write_connector_id, verify_connector_id, pin, workflow_version, connector_version)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
-                (ctx.tenant_id, "op_" + uuid.uuid4().hex, intent_id, approval_id, operation_key, Jsonb(request),
-                 ctx.grant_id, write_connector_id, verify_connector_id, None if pin is None else Jsonb(pin),
-                 plan["workflow_version"],
-                 plan["connector_version"])).fetchone()
+            try:
+                row = conn.execute(
+                    """INSERT INTO operations (tenant_id, id, intent_id, approval_id, operation_key, request, grant_id,
+                           write_connector_id, verify_connector_id, pin, workflow_version, connector_version)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+                    (ctx.tenant_id, "op_" + uuid.uuid4().hex, intent_id, approval_id, operation_key, Jsonb(request),
+                     ctx.grant_id, write_connector_id, verify_connector_id, None if pin is None else Jsonb(pin),
+                     plan["workflow_version"],
+                     plan["connector_version"])).fetchone()
+            except psycopg.errors.UniqueViolation as exc:
+                raise OperationKeyConflict("operation key was taken concurrently by another intent") from exc
             conn.execute("INSERT INTO outbox (tenant_id, operation_id, kind) VALUES (%s, %s, 'dispatch')",
                          (ctx.tenant_id, row["id"]))
             self._append(conn, ctx, intent["id"], "operation.prepared", {"operation_id": row["id"]})

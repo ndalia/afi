@@ -210,6 +210,29 @@ class LedgerTest(PostgresTestCase):
                 dispatch.result(timeout=10)
         self.assertEqual(self.ledger.get_operation(self.worker, op["id"])["state"], "prepared")
 
+    def test_agents_cannot_drive_operations_or_read_other_customers_evidence(self):
+        op = self.prepared()
+        self.ledger.record_evidence(self.worker, op["id"], outcome="absent", connector_id="orders", document={})
+        with self.assertRaises(PermissionDenied):
+            self.ledger.transition_operation(self.a, op["id"], "prepared", "aborted")
+        with self.assertRaises(PermissionDenied):
+            self.ledger.record_evidence(self.a, op["id"], outcome="matched", connector_id="orders", document={})
+        other = TenantContext(tenant_id="t_a", **{**AGENT, "customer_id": "cus_2"})
+        with self.assertRaises(NotFound):
+            self.ledger.evidence(other, op["id"])
+        with self.assertRaises(IdempotencyConflict):
+            self.ledger.accept_intent(other, idempotency_key="k1", capability="refund.create",
+                                      request={"order": "o1", "amount": 10})
+        self.assertEqual(len(self.ledger.evidence(self.a, op["id"])), 1)
+
+    def test_replanning_under_a_new_policy_makes_a_new_plan(self):
+        intent, plan = self.planned()
+        self.ledger.publish_policy(self.op_a, expected_version=1, document={"refund_limit": 50})
+        again = self.ledger.save_plan(self.a, intent["id"], document={"refund": 10}, workflow_version="refund@1",
+                                      connector_version="orders@1")
+        self.assertNotEqual(again["id"], plan["id"])
+        self.assertEqual(again["policy_version"], 2)
+
     def test_a_failing_guard_writes_nothing(self):
         op = self.prepared()
         claim = self.ledger.claim_outbox("w1", "dispatch", lease_seconds=30, limit=1)[0]
