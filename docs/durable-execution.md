@@ -119,6 +119,15 @@ The kill switch only blocks `prepared -> dispatching`. Verify claims, operator r
 (`Worker.reconcile`) and escalated reads keep working, so an incident can stop new effects and
 still resolve the ones in flight.
 
+Writes are on only while both switches are: `GATEWAY_WRITES_ENABLED` (global, read at startup;
+any value but `true` or `false` refuses to start) and the tenant's row in `write_controls`
+(`PUT /v1/controls/writes`, `policy_editor`, records who and when). While either is off, new
+`returns.create` intents and approvals answer `503 writes_disabled` and record nothing; a
+prepared row is held through `Engine.facts`, which holds the tenant row `FOR SHARE`; a flip
+locks that row first, so a flip and a dispatch marker serialize, including a tenant's first pause. In SQLite mode the inline write rechecks the switch after
+approval and aborts the operation unsent. The switch route skips the write-concurrency slot, so
+it works while writes are saturated.
+
 ## Versions and deployment
 
 Each operation pins its workflow version and connector version at enqueue. A worker dispatches only
@@ -165,4 +174,7 @@ These are open, and the code uses placeholders that do not stand in for a decisi
 - Whether an approval that expires while its row is held (kill switch or version) should abort, as
   it does now, or be extended.
 - Lease length compared with each provider's request timeout.
+- Who may flip the write kill switch. `policy_editor` is the interim permission; a dedicated
+  role, a second person, or a runtime global switch (today it needs a restart) are open.
+- Whether flipping the kill switch, or a tenant staying paused, alerts anyone, and whom.
 - Whether customers or agents get a cancellation API, and what it promises.

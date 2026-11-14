@@ -2,6 +2,15 @@ from dataclasses import dataclass
 import os
 
 
+def _writes_enabled(value: str | None) -> bool:
+    # Unset keeps the local demo writing; anything but true/false is a typo, never a valid setting.
+    if value is None or value.lower() == "true":
+        return True
+    if value.lower() == "false":
+        return False
+    raise ValueError("GATEWAY_WRITES_ENABLED must be 'true' or 'false'")
+
+
 @dataclass(frozen=True)
 class Settings:
     db_path: str = "./data/gateway.db"
@@ -19,6 +28,8 @@ class Settings:
     # Owner role used only to provision tenants and pinned versions at startup.
     migration_database_url: str | None = None
     worker_poll_seconds: float = 0.5
+    # The global write kill switch, read at startup; each tenant also has its own (/v1/controls/writes).
+    writes_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -37,4 +48,5 @@ class Settings:
             database_url=os.getenv("GATEWAY_DATABASE_URL") or None,
             migration_database_url=os.getenv("GATEWAY_MIGRATION_DATABASE_URL") or None,
             worker_poll_seconds=float(os.getenv("GATEWAY_WORKER_POLL_SECONDS", "0.5")),
+            writes_enabled=_writes_enabled(os.getenv("GATEWAY_WRITES_ENABLED")),
         )

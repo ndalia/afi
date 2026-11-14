@@ -24,12 +24,13 @@ from .limits import RequestLimiter
 from .workers.loop import WorkerLoop
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
-                     WorkspaceResponse)
+                     WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
 from .observability import RequestContext, configure_logging
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Investigation stays available when writes are paused: reconcile only reads the provider.
-INVESTIGATION_ROUTES = {("POST", "/v1/intents/{intent_id}/reconcile")}
+# The kill switch must work while write slots are exhausted, so it never queues behind them.
+INVESTIGATION_ROUTES = {("POST", "/v1/intents/{intent_id}/reconcile"), ("PUT", "/v1/controls/writes")}
 
 
 
@@ -271,6 +272,15 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     @app.patch("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
     def update_policy(body: PolicyPatch, actor: Annotated[Principal, Depends(policy_editor)]):
         return engine.patch_policy(actor, body)
+
+    @app.get("/v1/controls/writes", response_model=WriteControlsResponse, tags=["Operator console"])
+    def write_controls(actor: Annotated[Principal, Depends(viewer)]):
+        return engine.write_controls(actor)
+
+    @app.put("/v1/controls/writes", response_model=WriteControlsResponse, tags=["Operator console"])
+    def set_write_controls(body: WriteControlsUpdate, actor: Annotated[Principal, Depends(policy_editor)]):
+        """Switch external writes off or on for the caller's business. Reads and reconciliation keep working."""
+        return engine.set_write_controls(actor, body)
 
     static = Path(__file__).parent / "static"
     static.mkdir(exist_ok=True)
