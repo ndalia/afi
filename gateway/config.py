@@ -9,13 +9,24 @@ class Settings:
     rate_limit_per_minute: int = 120
     cache_ttl_seconds: int = 30
     approval_ttl_seconds: int = 900
+    limit_tenant_per_minute: int = 600
+    limit_max_inflight_writes: int = 8
+    log_level: str = "INFO"
+    log_access: bool = True
+    company_config: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
             db_path=os.getenv("GATEWAY_DB_PATH", "./data/gateway.db"),
             demo=os.getenv("GATEWAY_DEMO", "true").lower() == "true",
-            rate_limit_per_minute=int(os.getenv("GATEWAY_RATE_LIMIT_PER_MINUTE", "120")),
+            rate_limit_per_minute=int(os.getenv("GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE",
+                                                os.getenv("GATEWAY_RATE_LIMIT_PER_MINUTE", "120"))),
             cache_ttl_seconds=int(os.getenv("GATEWAY_CACHE_TTL_SECONDS", "30")),
             approval_ttl_seconds=int(os.getenv("GATEWAY_APPROVAL_TTL_SECONDS", "900")),
+            limit_tenant_per_minute=int(os.getenv("GATEWAY_LIMIT_TENANT_PER_MINUTE", "600")),
+            limit_max_inflight_writes=int(os.getenv("GATEWAY_LIMIT_MAX_INFLIGHT_WRITES", "8")),
+            log_level=os.getenv("GATEWAY_LOG_LEVEL", "INFO"),
+            log_access=os.getenv("GATEWAY_LOG_ACCESS", "true").lower() == "true",
+            company_config=os.getenv("GATEWAY_COMPANY_CONFIG") or None,
         )
