@@ -393,6 +393,7 @@ class OperatorRoles(ConsoleTestCase):
         self.assertTrue(self.page.locator("#deny-intent").is_hidden())
         self.assertIn("requires the reviewer permission", self.page.locator("#detail-action-copy").inner_text())
         self.assertIn(intent["approval"]["plan_hash"], self.page.locator("#detail-plan").text_content())
+        self.screenshot("review")
         self.page.keyboard.press("Escape")
         self.open_page("policies")
         self.page.wait_for_function("document.getElementById('policy-form').dataset.loaded === 'true'")
