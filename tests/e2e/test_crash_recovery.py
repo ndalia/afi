@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from unittest import TestCase, expectedFailure, main
+from unittest import TestCase, main
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -109,16 +109,15 @@ class CrashRecoveryTests(TestCase):
         self.assertEqual(self.reconcile(intent)["status"], "succeeded")
         self.assertEqual(self.provider_returns(), 1)
 
-    @expectedFailure  # Finding F-01: a second write is executed while the first is unresolved.
     def test_new_request_for_order_with_unresolved_write_is_not_executed(self):
-        # The first write's outcome is unknown, so a second write to the same order could duplicate it.
+        # Finding F-01: the first write's outcome is unknown, so a second write to the same order could duplicate it.
         self.crash("before_write")
         self.restart()
         second = self.client.post("/v1/intents", headers={**ALICE, "Idempotency-Key": str(uuid4())},
                                   json={"capability": "returns.create", "input": {"order_id": "ord_1001", "reason": "Wrong item"},
                                         "constraints": {"max_fee_cents": 0}}).json()
-        if second["status"] == "pending_approval":
-            self.approve(second)
+        self.assertEqual((second["status"], second["error"]["code"]), ("denied", "order_operation_unresolved"))
+        self.assertIsNone(second["approval"])
         self.assertEqual(self.provider_returns(), 0)
 
 
