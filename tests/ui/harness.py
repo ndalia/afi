@@ -81,6 +81,8 @@ class ConsoleTestCase(unittest.TestCase):
 
     def open(self, page: str = "overview"):
         self.page.goto(f"{self.base}/#{page}")
+        if self.page.locator("body.signed-out").count():
+            self.page.locator("#use-demo-credentials").click()
         self.page.locator("#connection.online").wait_for()
 
     def submit(self, capability: str, input: dict, key: str, max_fee: int = 0, headers=AGENT) -> dict:
