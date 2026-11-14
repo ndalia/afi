@@ -10,7 +10,7 @@ from gateway.workers.ports import StaleLease
 from gateway.workflows.lifecycle import State
 from gateway.workflows.retry import ConnectorGuarantees, RetryPolicy
 
-from .harness import Gateway, SimulatedCrash, resolution
+from tests.recovery.harness import Gateway, SimulatedCrash, resolution
 
 
 class CrashRecoveryTests(TestCase):

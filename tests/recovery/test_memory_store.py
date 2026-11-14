@@ -6,7 +6,7 @@ from gateway.workers.memory import InMemoryOperationStore
 from gateway.workers.ports import Operation, StaleLease
 from gateway.workflows.lifecycle import Event, IllegalTransition, State
 
-from .harness import START
+from tests.recovery.harness import START
 
 
 def operation(n=1, tenant="t1", key=None):
