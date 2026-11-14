@@ -1,11 +1,10 @@
 "use strict";
 
-/* Local sandbox credentials. These are public fixtures, never production keys. */
-const PROFILES = {
-  alice: { token: "demo-agent-key", label: "Alice · Maison Demo", operatorCanManage: true },
-  other: { token: "demo-other-agent-key", label: "Bob · Other tenant", operatorCanManage: false },
-};
-const OPERATOR_TOKEN = "demo-operator-key";
+/* Credentials are entered per tab and kept in sessionStorage; none are embedded here.
+   The optional static/demo.js (local demo only) provides public fixture credentials. */
+const SESSION_KEY = "afi.console.session";
+const SIGN_OUT_MESSAGE_KEY = "afi.console.signed-out";
+const IDENTITY_HINT = "The gateway resolves identity from the bearer token. This form cannot select a customer ID.";
 const STATUS_LABELS = {
   succeeded: "Verified",
   pending_approval: "Awaiting approval",
@@ -30,7 +29,7 @@ const PRESETS = {
   timeout: { capability: "returns.create", input: { order_id: "ord_1004", reason: "Wrong item" }, title: "A write with a lost response", note: "On its first write, the mock connector commits a return and simulates a timeout. After approval, verify the source result to complete the journey without another write." },
 };
 
-const state = { intents: null, intentsError: null, metrics: null, policy: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: "alice" };
+const state = { intents: null, intentsError: null, metrics: null, policy: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: null, session: null };
 const $ = (id) => document.getElementById(id);
 
 function element(tag, className, text) {
@@ -77,7 +76,8 @@ function apiError(body, response) {
 }
 
 async function api(path, { role = "operator", profile = state.profile, method = "GET", body, key } = {}) {
-  const token = role === "operator" ? OPERATOR_TOKEN : PROFILES[profile].token;
+  const token = role === "operator" ? state.session?.operator.token : state.session?.agents[profile]?.token;
+  if (!token) throw new Error(role === "operator" ? "Sign in to continue." : "Sign in with an agent credential to use the playground.");
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (key) headers["Idempotency-Key"] = key;
@@ -85,9 +85,13 @@ async function api(path, { role = "operator", profile = state.profile, method = 
   try {
     response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit" });
   } catch {
-    throw new Error(method === "POST" && path === "/v1/intents"
-      ? "The response could not be received; the request may have been accepted. Replay the last request with its original key to check. Do not create a replacement write."
-      : "The gateway could not be reached. Check that the local server is running, then refresh.");
+    const error = new Error(method !== "POST"
+      ? "The gateway could not be reached. Check that the local server is running, then refresh."
+      : path === "/v1/intents"
+        ? "The response could not be received; the request may have been accepted. Replay the last request with its original key to check. Do not create a replacement write."
+        : "The response could not be received; the action may have been applied. Check the journey's current status before acting again.");
+    error.uncertain = method === "POST";
+    throw error;
   }
   let data = null;
   try { data = await response.json(); } catch { /* The status still gives useful context. */ }
@@ -97,6 +101,9 @@ async function api(path, { role = "operator", profile = state.profile, method = 
     const error = new Error(message);
     error.status = response.status;
     error.data = data;
+    if (response.status === 401 && role === "operator" && state.session?.operator.token === token) {
+      signOut("Your session has expired or the credential was revoked. Sign in again.");
+    }
     throw error;
   }
   if (!data || typeof data !== "object") throw new Error("The gateway returned an empty or invalid response. Refresh to retry.");
@@ -110,7 +117,7 @@ function connection(online) {
 }
 
 async function loadData({ silent = false, fillPolicy = false } = {}) {
-  if (state.loading) return;
+  if (state.loading || !state.session) return;
   state.loading = true;
   $("refresh-button").disabled = true;
   try {
@@ -125,6 +132,7 @@ async function loadData({ silent = false, fillPolicy = false } = {}) {
       if (fillPolicy || !$("policy-form").dataset.loaded) fillPolicyForm();
     }
     const failures = results.filter((result) => result.status === "rejected");
+    if (!state.session) return;
     connection(failures.length === 0 && !state.intentsError);
     renderWorkspace();
     if (failures.length && !silent) feedback(failures[0].reason.message, true);
@@ -279,8 +287,9 @@ function renderPage() {
 function setPreset(name) {
   const preset = PRESETS[name];
   if (!preset) return;
-  $("agent-profile").value = "alice";
-  state.profile = "alice";
+  const first = Object.keys(state.session?.agents || {})[0] || null;
+  if (first) $("agent-profile").value = first;
+  state.profile = first;
   $("capability").value = preset.capability;
   $("request-input").value = json(preset.input);
   $("max-fee").value = "0";
@@ -292,14 +301,15 @@ function setPreset(name) {
 }
 
 function profileHint() {
-  $("agent-profile-hint").textContent = state.profile === "alice"
-    ? "The gateway resolves identity from the bearer token. This form cannot select a customer ID."
-    : "This agent belongs to another tenant. The Maison operator cannot inspect or approve its requests. Use the order examples to test isolation.";
-  loadCapabilities();
+  const agent = state.session?.agents[state.profile];
+  $("agent-profile-hint").textContent = agent ? agent.hint || IDENTITY_HINT : "Sign in with an agent credential to submit intents from the playground.";
+  $("submit-intent").disabled = !agent || state.busy;
+  if (agent) loadCapabilities();
 }
 
 async function loadCapabilities() {
   const profile = state.profile;
+  if (!profile) return;
   try {
     if (!state.capabilities[profile]) state.capabilities[profile] = await api("/v1/capabilities", { role: "agent", profile });
     if (state.profile !== profile) return;
@@ -352,7 +362,7 @@ async function submitIntent(replay = false) {
   } finally {
     state.busy = false;
     $("new-key").disabled = false;
-    $("submit-intent").disabled = false;
+    $("submit-intent").disabled = !state.session?.agents[state.profile];
     $("submit-intent").textContent = "Submit intent →";
     $("replay-intent").disabled = !state.lastRequest;
   }
@@ -433,6 +443,12 @@ async function performDecision(decision) {
     $("screen-reader-message").textContent = `Intent is now ${STATUS_LABELS[fresh.status] || fresh.status}.`;
     await loadData({ silent: true });
   } catch (error) {
+    if (error.uncertain || error.status === 409) {
+      try {
+        const fresh = await api(`/v1/intents/${encodeURIComponent(target.id)}`);
+        if (state.selected === target) { state.selected = fresh; renderDetail(); }
+      } catch { /* Keep the last known journey; the message below says it may be out of date. */ }
+    }
     $("detail-error").hidden = false;
     $("detail-error").textContent = error.message;
     $("screen-reader-message").textContent = error.message;
@@ -500,7 +516,7 @@ function setup() {
   $("agent-profile").addEventListener("change", () => { state.profile = $("agent-profile").value; newKey(); profileHint(); });
   $("journey-search").addEventListener("input", renderJourneySearch);
   $("status-filter").addEventListener("change", renderJourneySearch);
-  $("open-latest-journey").addEventListener("click", () => { if (state.lastResult) showJourney(state.lastResult, PROFILES[state.lastRequest?.profile || "alice"].operatorCanManage); });
+  $("open-latest-journey").addEventListener("click", openLatestJourney);
   $("close-dialog").addEventListener("click", () => $("journey-dialog").close());
   $("journey-dialog").addEventListener("click", (event) => { if (event.target === $("journey-dialog")) { const rect = $("journey-dialog").getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) $("journey-dialog").close(); } });
   $("approve-intent").addEventListener("click", () => performDecision("approve"));
@@ -511,8 +527,136 @@ function setup() {
     try { await navigator.clipboard.writeText($("detail-result").textContent); $("copy-result").textContent = "Copied"; setTimeout(() => { $("copy-result").textContent = "Copy JSON"; }, 1600); }
     catch { $("copy-result").textContent = "Select JSON to copy"; }
   });
+  $("sign-in-form").addEventListener("submit", (event) => { event.preventDefault(); signInWith(manualCredentials()); });
+  $("use-demo-credentials").addEventListener("click", () => signInWith(globalThis.AFI_LOCAL_DEMO));
+  $("sign-out").addEventListener("click", () => signOut());
+  $("demo-sign-in").hidden = !globalThis.AFI_LOCAL_DEMO;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { /* Treat unreadable storage as signed out. */ }
+  if (saved?.operator?.token) startSession(saved);
+  else showSignIn();
+}
+
+/* The operator can open an agent's journey only if the gateway lets this operator read it. */
+async function openLatestJourney() {
+  const intent = state.lastResult;
+  if (!intent) return;
+  try {
+    showJourney(await api(`/v1/intents/${encodeURIComponent(intent.id)}`), true);
+  } catch (error) {
+    if (!state.session) return;
+    showJourney(intent, false);
+    if (error.status !== 404) { $("detail-error").hidden = false; $("detail-error").textContent = error.message; }
+  }
+}
+
+function manualCredentials() {
+  const operator = $("operator-credential").value.trim();
+  const agent = $("agent-credential").value.trim();
+  return { operator: { token: operator, label: "Operator" }, agents: agent ? { agent: { token: agent, label: "Signed-in agent" } } : {} };
+}
+
+async function signInWith(credentials) {
+  if (state.busy) return;
+  const error = $("sign-in-error");
+  if (!credentials?.operator?.token) {
+    error.textContent = "Enter an operator credential.";
+    error.hidden = false;
+    $("operator-credential").focus();
+    return;
+  }
+  const session = { operator: { ...credentials.operator }, agents: structuredClone(credentials.agents || {}), demo: credentials === globalThis.AFI_LOCAL_DEMO };
+  state.busy = true;
+  $("sign-in-submit").disabled = true;
+  $("use-demo-credentials").disabled = true;
+  error.hidden = true;
+  let verified = false;
+  try {
+    await verify(session.operator.token, "/v1/metrics", "operator");
+    for (const agent of Object.values(session.agents)) {
+      await verify(agent.token, "/v1/capabilities", "agent");
+      await refuseOperatorAsAgent(agent.token);
+    }
+    verified = true;
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  } finally {
+    state.busy = false;
+    $("sign-in-submit").disabled = false;
+    $("use-demo-credentials").disabled = false;
+  }
+  if (verified) startSession(session);
+}
+
+async function verify(token, path, role) {
+  let response;
+  try {
+    response = await fetch(path, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, credentials: "omit" });
+  } catch {
+    throw new Error("The gateway could not be reached. Check that the server is running, then try again.");
+  }
+  if (response.ok) return;
+  let data = null;
+  try { data = await response.json(); } catch { /* The status still gives useful context. */ }
+  const label = role === "operator" ? "Operator" : "Agent";
+  if (response.status === 401) throw new Error(`${label} credential was not recognized.`);
+  if (response.status === 403) throw new Error(`${label} credential was refused: ${apiError(data, response)}.`);
+  throw new Error(apiError(data, response));
+}
+
+/* The gateway has no identity endpoint; an operator credential is one that may read operator metrics. */
+async function refuseOperatorAsAgent(token) {
+  let response;
+  try {
+    response = await fetch("/v1/metrics", { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, credentials: "omit" });
+  } catch {
+    throw new Error("The gateway could not be reached. Check that the server is running, then try again.");
+  }
+  if (response.ok) throw new Error("The agent credential is an operator credential. The playground submits intents as an agent.");
+}
+
+function startSession(session) {
+  state.session = session;
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* The session still works until reload. */ }
+  $("sign-in-form").reset();
+  $("sign-in-error").hidden = true;
+  document.body.classList.remove("signed-out");
+  $("operator-name").textContent = session.operator.label;
+  $("operator-avatar").textContent = session.operator.label.split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase();
+  $("operator-mode").textContent = session.demo ? "Local demo credentials" : "Signed in";
+  $("agent-profile").replaceChildren(...Object.entries(session.agents).map(([id, agent]) => {
+    const option = element("option", "", agent.label);
+    option.value = id;
+    return option;
+  }));
+  $("agent-profile").disabled = !Object.keys(session.agents).length;
+  setPreset("search");
+  profileHint();
+  renderPage();
   loadData({ fillPolicy: true });
-  loadCapabilities();
+}
+
+/* Reload so nothing rendered for the previous session (responses, journeys, policies) survives. */
+function signOut(message) {
+  state.session = null;
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+    if (message) sessionStorage.setItem(SIGN_OUT_MESSAGE_KEY, message);
+  } catch { /* Nothing stored. */ }
+  window.location.reload();
+}
+
+function showSignIn() {
+  let message = null;
+  try {
+    message = sessionStorage.getItem(SIGN_OUT_MESSAGE_KEY);
+    sessionStorage.removeItem(SIGN_OUT_MESSAGE_KEY);
+  } catch { /* No message to show. */ }
+  document.body.classList.add("signed-out");
+  $("sign-in-error").textContent = message || "";
+  $("sign-in-error").hidden = !message;
+  $("operator-credential").focus();
 }
 
 setup();

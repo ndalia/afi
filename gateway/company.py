@@ -125,7 +125,7 @@ class CompanyProfile(_Strict):
     def connector_status(self, connector: ConnectorConfig, environ=os.environ) -> str:
         if not connector.enabled:
             return "disabled"
-        if connector.kind != "demo" and not (connector.credential_ref and connector.credential_ref in environ):
+        if connector.kind != "demo" and not (connector.credential_ref and environ.get(connector.credential_ref)):
             return "missing_credentials"
         return "configured"
 
