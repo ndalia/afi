@@ -24,7 +24,10 @@ class WorkerLoop:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                busy = self.worker.dispatch_once() is not None or self.worker.verify_once() is not None
+                # Both steps every pass, so a dispatch backlog never starves verification.
+                dispatched = self.worker.dispatch_once() is not None
+                verified = self.worker.verify_once() is not None
+                busy = dispatched or verified
             except Exception:
                 log.exception("worker step failed; retrying after the poll interval")
                 busy = False

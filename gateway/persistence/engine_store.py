@@ -13,13 +13,14 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from gateway.commerce import ConnectorUnavailable
 from gateway.db import DEFAULT_POLICY, Store, canonical
 from gateway.engine import WORKFLOW_VERSION
 from gateway.workflows.lifecycle import TERMINAL
 
 from .admin import register_version
 from .errors import PolicyVersionConflict
-from .operation_store import PostgresOperationStore
+from .operation_store import CURRENT_TX, PostgresOperationStore
 
 FINAL = tuple(sorted(TERMINAL))
 
@@ -37,6 +38,11 @@ class PostgresEngineStore:
 
     @contextmanager
     def tx(self):
+        current = CURRENT_TX.get()
+        if current is not None:
+            # Inside an operation transition (the worker's preflight guard): read in that transaction.
+            yield PostgresEngineTx(current, self.fixture)
+            return
         with self.pool.connection() as conn, conn.transaction():
             yield PostgresEngineTx(conn, self.fixture)
 
@@ -78,8 +84,8 @@ class PostgresEngineTx:
     def __init__(self, conn: psycopg.Connection, fixture: Store):
         self.conn, self.fixture, self._tenant = conn, fixture, None
 
-    def _q(self, tenant_id: str, query: str, params=()):
-        if tenant_id != self._tenant:
+    def _q(self, tenant_id: str | None, query: str, params=()):
+        if tenant_id is not None and tenant_id != self._tenant:
             self.conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
             self._tenant = tenant_id
         return self.conn.execute(query, params)
@@ -88,10 +94,16 @@ class PostgresEngineTx:
         row = self._q(tenant_id, "SELECT id, name FROM tenants WHERE id = %s", (tenant_id,)).fetchone()
         return {"id": row["id"], "name": row["name"], "policy": self.policy(tenant_id)}
 
-    def policy(self, tenant_id):
+    def policy(self, tenant_id, lock=False):
         return self._q(tenant_id, """SELECT p.document FROM tenants t JOIN policy_versions p
                                          ON p.tenant_id = t.id AND p.version = t.policy_version
-                                     WHERE t.id = %s""", (tenant_id,)).fetchone()["document"]
+                                     WHERE t.id = %s""" + (" FOR SHARE OF t" if lock else ""),
+                       (tenant_id,)).fetchone()["document"]
+
+    def versions_registered(self, workflow_version, connector_version):
+        return self._q(None, "SELECT EXISTS (SELECT 1 FROM workflow_versions WHERE ref = %s) "
+                             "AND EXISTS (SELECT 1 FROM connector_versions WHERE ref = %s) AS registered",
+                       (workflow_version, connector_version)).fetchone()["registered"]
 
     def publish_policy(self, tenant_id, policy, expected_version, published_by):
         # The row lock serializes publishers: a concurrent save that committed first leaves no match.
@@ -135,11 +147,14 @@ class PostgresEngineTx:
             return None
         return {key: row[key] for key in ("id", "principal_id", "customer_id", "request_hash", "document")}
 
-    def intent(self, tenant_id, intent_id):
-        return self._intent(self._q(tenant_id, "SELECT * FROM intents WHERE tenant_id = %s AND id = %s",
-                                    (tenant_id, intent_id)).fetchone())
+    def intent(self, tenant_id, intent_id, lock=False):
+        return self._intent(self._q(tenant_id, "SELECT * FROM intents WHERE tenant_id = %s AND id = %s"
+                                    + (" FOR SHARE" if lock else ""), (tenant_id, intent_id)).fetchone())
 
     def intent_by_key(self, tenant_id, principal_id, idempotency_key):
+        # Held until commit: a concurrent retry under the same key waits, then replays the intent this one inserts.
+        self._q(tenant_id, "SELECT pg_advisory_xact_lock(hashtextextended(%s, 1))",
+                (f"{tenant_id}:{principal_id}:{idempotency_key}",))
         return self._intent(self._q(
             tenant_id, "SELECT * FROM intents WHERE tenant_id = %s AND principal_id = %s AND idempotency_key = %s",
             (tenant_id, principal_id, idempotency_key)).fetchone())
@@ -228,11 +243,19 @@ class PostgresEngineTx:
         }
 
 
+def _bound(registry, tenant_id: str, capability: str) -> bool:
+    try:
+        return registry.tenant(tenant_id).available(capability)
+    except ConnectorUnavailable:
+        return False
+
+
 def open_engine_store(database_url: str, migration_database_url: str | None, profiles, registry,
                       fixture: Store) -> PostgresEngineStore:
     """Provision (when the owner URL is given), then connect as the application role and check
     that every tenant and pinned version the company profiles need is there."""
-    pins = [registry.tenant(p.tenant_id).pin("returns.create") for p in profiles if "returns.create" in p.capabilities]
+    pins = [registry.tenant(p.tenant_id).pin("returns.create") for p in profiles
+            if "returns.create" in p.capabilities and _bound(registry, p.tenant_id, "returns.create")]
     if migration_database_url:
         provision(migration_database_url, {p.tenant_id: p.display_name for p in profiles}, pins)
     from .ledger import create_pool

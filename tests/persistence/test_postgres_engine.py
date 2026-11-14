@@ -2,6 +2,7 @@
 demo, but every write is dispatched by the durable outbox worker, never inline by the request."""
 from dataclasses import replace
 import tempfile
+import threading
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -9,12 +10,16 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from gateway.app import create_app
+from gateway.company import load_profiles
 from gateway.config import Settings
 
 from .support import PostgresTestCase, requires_postgres
 
 try:
+    from gateway.persistence.engine_store import PostgresEngineStore
+    from gateway.persistence.ledger import create_pool
     from gateway.persistence.migrate import migrate
+    from gateway.persistence.operation_store import PostgresOperationStore
 except ImportError:  # optional `postgres` extra not installed; requires_postgres skips the tests
     migrate = None
 
@@ -154,6 +159,67 @@ class PostgresEngineTests(PostgresTestCase):
         metrics = self.client.get("/v1/metrics", headers=OPERATOR).json()
         self.assertEqual((metrics["cache_misses"], metrics["cache_hits"]), (1, 1))
 
+
+    def test_an_order_that_became_ineligible_after_approval_is_not_sent(self):
+        intent = self.approve(self.submit().json())
+        with self.app.state.store.tx() as conn:
+            conn.execute("UPDATE orders SET status='in_transit' WHERE tenant_id='maison_demo' AND id='ord_1001'")
+        self.worker.dispatch_once()
+        self.assertEqual(self.operation(intent)[1], "aborted")
+        denied = self.get(intent).json()
+        self.assertEqual((denied["status"], denied["error"]["code"]), ("denied", "order_not_delivered"))
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
+
+    def test_a_capability_disabled_after_approval_holds_the_operation(self):
+        intent = self.approve(self.submit().json())
+        engine = self.app.state.engine
+        enabled, engine.enabled_capabilities = engine.enabled_capabilities, lambda tenant_id: frozenset()
+        self.worker.dispatch_once()
+        with self.owner() as conn:
+            held = conn.execute("SELECT state, last_error_class FROM operations WHERE intent_id = %s",
+                                (intent["id"],)).fetchone()
+        self.assertEqual(held, ("prepared", "connector_unavailable"))
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
+        engine.enabled_capabilities = enabled
+
+    def test_dispatch_facts_are_read_in_the_transition_transaction(self):
+        # One pooled connection: preflight must not need a second one.
+        pool = create_pool(self.app_url, min_size=1, max_size=1)
+        self.addCleanup(pool.close)
+        engine, worker = self.app.state.engine, self.worker
+        engine.store = PostgresEngineStore(pool, self.app.state.store)
+        worker.store = PostgresOperationStore(pool)
+        intent = self.approve(self.submit().json())
+        self.assertIsNotNone(worker.dispatch_once())
+        self.assertIn(self.operation(intent)[1], {"awaiting_verification", "verified"})
+
+    def test_concurrent_retries_under_one_key_replay_one_intent(self):
+        key, barrier, results = str(uuid4()), threading.Barrier(8), []
+
+        def submit():
+            barrier.wait()
+            response = self.client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": key},
+                                        json={"capability": "products.search", "input": {"query": "serum"}})
+            results.append((response.status_code, response.json().get("id")))
+
+        threads = [threading.Thread(target=submit) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        self.assertEqual(len(results), 8)
+        self.assertEqual({status for status, _ in results}, {200})
+        self.assertEqual(len({intent_id for _, intent_id in results}), 1)
+
+    def test_startup_skips_pinning_a_return_connector_that_is_disabled(self):
+        self.client.__exit__(None, None, None)
+        profile = load_profiles(None)["maison_demo"]
+        disabled = profile.model_copy(update={"connectors": tuple(
+            c.model_copy(update={"enabled": False}) for c in profile.connectors)})
+        path = Path(self.fixture_path).with_name("maison.json")
+        path.write_text(disabled.model_dump_json())
+        self.start(company_config=str(path))
+        self.assertNotIn("returns.create", self.app.state.profiles["maison_demo"].available_capabilities())
 
 
 @requires_postgres

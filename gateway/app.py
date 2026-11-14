@@ -123,7 +123,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         except Exception:
             store.close()
             raise
-    engine = Engine(engine_store, config, registry)
+    engine = Engine(engine_store, config, registry, enabled_capabilities=lambda tenant_id: (
+        profiles[tenant_id].available_capabilities() if tenant_id in profiles else frozenset()))
     if config.database_url:
         # In PostgreSQL mode only the outbox worker dispatches, so no write is ever sent twice.
         worker = Worker(PostgresOperationStore(engine_store.pool), CommerceConnectors(registry), engine,

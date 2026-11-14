@@ -1,4 +1,5 @@
 """Deterministic business workflows with authorization outside model control."""
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import hashlib
 import time
@@ -36,6 +37,11 @@ PREFLIGHT_DENIALS = {
     "approval_expired": "Request a fresh plan with a new idempotency key",
     "policy_changed": "Policy changed; submit a new request to review the current plan",
     "fee_constraint_exceeded": "The return fee exceeds the customer's authorized maximum",
+    "resource_not_accessible": "Order is unavailable to this customer",
+    "order_not_delivered": "Only delivered orders are eligible for this workflow",
+    "provider_evidence_invalid": "The company's delivery evidence for this order is unusable",
+    "return_window_closed": "The order is outside the business return window",
+    "return_already_exists": "A return already exists for this order",
 }
 
 UNRESOLVED = ("order_operation_unresolved",
@@ -43,8 +49,11 @@ UNRESOLVED = ("order_operation_unresolved",
 
 
 class Engine:
-    def __init__(self, store: EngineStore, settings: Settings, registry: ConnectorRegistry):
+    def __init__(self, store: EngineStore, settings: Settings, registry: ConnectorRegistry,
+                 enabled_capabilities: Callable[[str], frozenset[str]] | None = None):
         self.store, self.settings = store, settings
+        # The company's capabilities whose connectors are enabled and credentialed now, by tenant.
+        self.enabled_capabilities = enabled_capabilities
         # Every read, write and verification goes through the tenant's own connectors.
         self.registry = registry
 
@@ -259,6 +268,16 @@ class Engine:
                    and doc["capability"] in p.scopes for p in DEMO_PRINCIPALS.values())
 
     def _check_return(self, conn, doc, policy, evidence) -> tuple[str, str] | None:
+        violation = self._eligibility(doc, policy, evidence)
+        if violation:
+            return violation
+        if conn.unresolved_operation(doc["tenant_id"], doc["input"]["order_id"]):
+            return UNRESOLVED
+        if evidence.return_exists:
+            return ("return_already_exists", "A return already exists for this order")
+        return None
+
+    def _eligibility(self, doc, policy, evidence) -> tuple[str, str] | None:
         if not self._delegation_valid(doc):
             return ("delegation_revoked", "The original customer delegation is no longer authorized")
         try:
@@ -282,10 +301,6 @@ class Engine:
             return ("return_window_closed", "The order is outside the business return window")
         if policy["return_fee_cents"] > doc["constraints"]["max_fee_cents"]:
             return ("fee_constraint_exceeded", "The return fee exceeds the customer's authorized maximum")
-        if conn.unresolved_operation(doc["tenant_id"], doc["input"]["order_id"]):
-            return UNRESOLVED
-        if evidence.return_exists:
-            return ("return_already_exists", "A return already exists for this order")
         return None
 
     def create(self, actor: Principal, req: IntentRequest, idempotency_key: str,
@@ -559,10 +574,14 @@ class Engine:
 
     def facts(self, operation, now: datetime) -> DispatchFacts:
         """The durable worker's AuthoritySource: the intent's delegation, approval and policy as they are now."""
+        # Called as the transition guard: these reads join the transition's transaction and hold the
+        # intent and policy FOR SHARE beside the grant, so an approval or policy change waits for the write.
         with self.store.tx() as conn:
-            doc = conn.intent(operation.tenant_id, operation.intent_id)["document"]
-            policy = conn.policy(operation.tenant_id)
+            doc = conn.intent(operation.tenant_id, operation.intent_id, lock=True)["document"]
+            policy = conn.policy(operation.tenant_id, lock=True)
+            registered = conn.versions_registered(operation.workflow_version, operation.connector_version)
         approval, delegated = doc["approval"], self._delegation_valid(doc)
+        eligibility = self._dispatch_eligibility(doc, policy)
         return DispatchFacts(
             now=now, grant_active=delegated, grant_scopes=frozenset({doc["capability"]} if delegated else ()),
             capability=doc["capability"], writes_enabled=True, approval_required=approval is not None,
@@ -570,11 +589,25 @@ class Engine:
             current_plan_hash=self._plan_hash(doc),
             approval_expires_at=datetime.fromisoformat(approval["expires_at"]) if approval else None,
             pinned_policy_version=doc["policy_version"], current_policy_version=policy["version"],
-            # Eligibility was checked against the connector at approval, under the order lock.
-            eligibility_violation=None, fee_cents=doc["plan"]["fee_cents"],
+            eligibility_violation=eligibility, fee_cents=doc["plan"]["fee_cents"],
             max_fee_cents=doc["constraints"]["max_fee_cents"],
             pinned_versions=(operation.workflow_version, operation.connector_version),
-            supported_versions=frozenset({(WORKFLOW_VERSION, operation.connector_version)}))
+            supported_versions=frozenset({(WORKFLOW_VERSION, operation.connector_version)} if registered else ()))
+
+    def _dispatch_eligibility(self, doc, policy) -> str | None:
+        """Re-read the company's evidence for the order: it may have changed since approval."""
+        enabled = self.enabled_capabilities(doc["tenant_id"]) if self.enabled_capabilities else None
+        if enabled is not None and doc["capability"] not in enabled:
+            # Disabled or uncredentialed connectors hold the operation; nothing is sent until they are back.
+            return "connector_unavailable"
+        try:
+            evidence = self._facts(doc, read=False)["evidence"]
+        except HTTPException:
+            return "connector_unavailable"
+        violation = self._eligibility(doc, policy, evidence)
+        if violation:
+            return violation[0]
+        return "return_already_exists" if evidence.return_exists else None
 
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
