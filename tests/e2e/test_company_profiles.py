@@ -124,6 +124,22 @@ class FailClosedStartupTests(TestCase):
         with ProfileDir(profile(capability_bindings={"returns.create": {"write": "nowhere"}})) as path:
             self.assert_refused(start_server_process(path))
 
+    def test_every_explicit_binding_must_name_a_connector_with_that_role(self):
+        readonly = connector(id="readonly", provider="Read-only replica", roles=["read"])
+        cases = {
+            "default shadowed by every override": profile(
+                bindings={"read": "shop", "write": "ghost", "verify": "shop"},
+                capability_bindings={"returns.create": {"write": "shop"}}),
+            "default role no enabled capability uses": profile(
+                capabilities=["orders.track"], connectors=[connector(), readonly],
+                bindings={"read": "shop", "write": "readonly"}),
+            "override to a connector without the role": profile(
+                connectors=[connector(), readonly], capability_bindings={"returns.create": {"write": "readonly"}}),
+        }
+        for name, doc in cases.items():
+            with self.subTest(name), ProfileDir(doc) as path:
+                self.assert_refused(start_server_process(path))
+
     def test_valid_mock_profile_starts(self):
         with ProfileDir(profile()) as path:
             result = start_server_process(path)
@@ -149,6 +165,17 @@ class InlineSecretTests(TestCase):
             with self.subTest(settings=settings):
                 self.assert_rejected(settings)
 
+
+    def test_compound_secret_names_are_rejected(self):
+        for key in ("clientsecret", "authtoken", "APISecret", "refreshToken", "privatekey", "signingKey"):
+            with self.subTest(key=key):
+                self.assert_rejected({key: SECRET_VALUE})
+
+    def test_ordinary_settings_are_still_accepted(self):
+        settings = {"region": "eu-1", "timeout_seconds": 5, "shop_domain": "maison.example", "page_size": 50,
+                    "base_url": INTERNAL_URL}
+        doc = profile(environment="sandbox", connectors=[connector(kind="http", settings=settings)])
+        self.assertEqual(CompanyProfile.model_validate(doc).connectors[0].settings, settings)
 
 class WorkspaceAndCapabilityTests(TestCase):
     def start(self, *docs):
@@ -283,3 +310,16 @@ class WorkspaceAndCapabilityTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["status"], "denied")
         self.assertEqual(self.provider_returns(), 0)
+
+    def test_replayed_approval_after_a_disable_returns_the_recorded_outcome_without_another_write(self):
+        self.start(profile())
+        created = self.submit(AGENT, "returns.create", {"order_id": "ord_1001", "reason": "too small"}).json()
+        decision = {"decision": "approve", "plan_hash": created["approval"]["plan_hash"]}
+        first = self.client.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json=decision)
+        self.assertEqual(first.json()["status"], "succeeded", first.text)
+        self.app.state.profiles["maison_demo"] = CompanyProfile.model_validate(
+            profile(capabilities=["products.search", "orders.track"], bindings={"read": "shop"}))
+        replay = self.client.post(f"/v1/intents/{created['id']}/approval", headers=OPERATOR, json=decision)
+        self.assertEqual(replay.status_code, 200, replay.text)
+        self.assertEqual((replay.json()["status"], replay.json()["receipt"]), ("succeeded", first.json()["receipt"]))
+        self.assertEqual(self.provider_returns(), 1)
