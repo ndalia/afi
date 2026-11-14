@@ -43,13 +43,20 @@ class Lease:
     expires_at: datetime
 
 
+class IdempotencyConflict(ValueError):
+    """The operation key is already bound to a different request."""
+
+
 class StaleLease(RuntimeError):
     """The lease expired or another worker re-claimed the operation; the write was refused."""
 
 
 class OperationStore(Protocol):
     def enqueue(self, operation: Operation, now: datetime) -> Operation:
-        """Insert once per (tenant_id, operation_key); a duplicate returns the existing row."""
+        """Insert once per (tenant_id, operation_key); a duplicate returns the existing row.
+
+        Raises IdempotencyConflict when the key is reused with a different request.
+        """
 
     def get(self, tenant_id: str, operation_id: str) -> Operation | None: ...
 

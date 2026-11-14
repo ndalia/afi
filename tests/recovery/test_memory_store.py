@@ -3,7 +3,9 @@ from datetime import timedelta
 from unittest import TestCase, main
 
 from gateway.workers.memory import InMemoryOperationStore
-from gateway.workers.ports import Operation, StaleLease
+from dataclasses import replace
+
+from gateway.workers.ports import IdempotencyConflict, Operation, StaleLease
 from gateway.workflows.lifecycle import Event, IllegalTransition, State
 
 from tests.recovery.harness import START
@@ -26,6 +28,11 @@ class StoreContract:
         first = self.store.enqueue(operation(1), START)
         self.assertEqual(self.store.enqueue(operation(2, key="k1"), START).id, first.id)
         self.assertEqual(self.store.enqueue(operation(3, tenant="t2", key="k1"), START).id, "op_3")
+
+    def test_reusing_a_key_for_a_different_request_conflicts(self):
+        self.store.enqueue(operation(1), START)
+        with self.assertRaises(IdempotencyConflict):
+            self.store.enqueue(replace(operation(2, key="k1"), request={"order_id": "ord_2"}), START)
 
     def test_a_live_lease_excludes_other_claims_and_expiry_releases_it(self):
         self.store.enqueue(operation(), START)

@@ -10,7 +10,7 @@ from typing import Any
 
 from gateway.workflows.lifecycle import RECONCILABLE, TERMINAL, Event, State, advance
 
-from .ports import ClaimKind, Lease, Operation, StaleLease
+from .ports import ClaimKind, IdempotencyConflict, Lease, Operation, StaleLease
 
 
 class InMemoryOperationStore:
@@ -24,7 +24,10 @@ class InMemoryOperationStore:
         with self._lock:
             existing = self._keys.get((operation.tenant_id, operation.operation_key))
             if existing:
-                return self._rows[existing]
+                row = self._rows[existing]
+                if row.request != operation.request:
+                    raise IdempotencyConflict(f"{operation.operation_key} is bound to a different request")
+                return row
             row = replace(operation, state=State.PREPARED, next_attempt_at=operation.next_attempt_at or now)
             self._rows[row.id] = row
             self._keys[(row.tenant_id, row.operation_key)] = row.id
