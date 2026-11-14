@@ -91,3 +91,30 @@ The operation key is the gateway operation id (`op_<uuid>`), scoped to one
 tenant and sent as the provider idempotency key. A provider must keep it at
 least as long as the gateway may reconcile the operation; the required
 retention window for real providers is an open decision.
+
+## HTTP connector protocol (`kind: "http"`)
+
+`HttpCommerceConnector` (`gateway/commerce/http_connector.py`) talks to any company system that serves these routes, for example an existing API or a Zapier/Pipedream flow that adapts its tools to them. Every call sends `Authorization: Bearer <credential_ref value>`. `base_url` must be `https`, except plain `http` on loopback for local tests. Redirects are not followed.
+
+| Call | Route | Mapping |
+| --- | --- | --- |
+| `search_products` | `GET /v1/products?query=&max_price_cents=` | 200 JSON list |
+| `get_order` | `GET /v1/customers/{customer_id}/orders/{order_id}` | 200 order, 404 means not visible |
+| `order_evidence` | `GET .../orders/{order_id}/evidence` | 200 evidence, 404 means not visible |
+| `create_return` | `POST /v1/returns`, `Idempotency-Key: <operation_key>` | 200/201 means the record is checked against the request; 4xx (except 408) is `KnownRejection` with the body's `code`; 408, 5xx and timeouts after connecting are `AmbiguousOutcome`; failing to connect is `SafePreDispatchFailure` |
+| `find_return` | `GET /v1/returns/{operation_key}` | 200 record, 404 not found; anything else is `VerificationUnavailable` |
+
+Records whose customer, order, or operation key differ from the request are `InvalidEvidence`. Guarantees come from `settings.guarantees` and default to none, which makes the registry refuse write and verify bindings. They are claims the company makes about its endpoint, so the gateway cannot verify them. Say who confirmed them in the profile review.
+
+## Fake provider
+
+`gateway/commerce/fake_provider.py` is a test double that runs in its own process with its own SQLite file:
+
+```bash
+python -m gateway.commerce.fake_provider --port 8100 --db data/fake-provider.db \
+  --tenant-token maison_demo=fake-maison-token --admin-token fake-admin-token
+```
+
+Inject one-shot faults with `POST /_admin/faults` (`{"operation": "create_return", "mode": "commit_then_timeout"}`, admin bearer token) and inspect everything it committed with `GET /_admin/returns`. Modes: `commit_then_timeout`, `timeout` (no commit), `conflict`, `malformed`, `foreign_record`, `unavailable`, `stale`. Duplicate requests under one key replay the original record; a changed payload under the same key returns 409 `idempotency_key_reused`.
+
+`tests/fake_provider/` runs it as a subprocess and shows that a gateway rollback leaves the provider's commit in place, that reconciliation by operation key finds the original without a second create, and that a restart keeps committed effects. Its semantics are what that file implements. It is not evidence for any real provider: each pilot adapter has to prove its own idempotency and lookup behavior in a sandbox.
