@@ -1,7 +1,6 @@
 """Deterministic business workflows with authorization outside model control."""
 from datetime import datetime, timedelta, timezone
 import hashlib
-import json
 import time
 from uuid import uuid4
 from fastapi import HTTPException
@@ -11,10 +10,7 @@ from .config import Settings
 from .commerce import (AmbiguousOutcome, CommerceContext, ConnectorError, ConnectorRegistry,
                        ConnectorUnavailable, InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest,
                        SafePreDispatchFailure, owned, verify_return)
-from .commerce.demo import demo_factories
-from .company import load_profiles
-from .db import Store, canonical, utcnow
-from .workflows.lifecycle import TERMINAL
+from .db import EngineStore, canonical, utcnow
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
 
 
@@ -34,15 +30,15 @@ UNRESOLVED = ("order_operation_unresolved",
 
 
 class Engine:
-    def __init__(self, store: Store, settings: Settings, registry: ConnectorRegistry | None = None):
+    def __init__(self, store: EngineStore, settings: Settings, registry: ConnectorRegistry):
         self.store, self.settings = store, settings
         # Every read, write and verification goes through the tenant's own connectors.
-        self.registry = registry or ConnectorRegistry.from_profiles(load_profiles(None).values(), demo_factories(store))
+        self.registry = registry
 
     def capabilities(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            tenant = conn.execute("SELECT * FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()
-            policy = json.loads(tenant["policy"])
+            tenant = conn.tenant(actor.tenant_id)
+            policy = tenant["policy"]
         texts = {
             "products.search": ("Search products", "Find products by name or description, optionally within a price limit."),
             "orders.track": ("Track an order", "Read delivery information for an order owned by the delegated customer."),
@@ -62,49 +58,43 @@ class Engine:
 
     def policy(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            return json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            return conn.policy(actor.tenant_id)
 
     def patch_policy(self, actor: Principal, patch: PolicyPatch) -> dict:
         with self.store.tx() as conn:
-            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            policy = conn.policy(actor.tenant_id)
             if patch.version != policy["version"]:
                 raise api_error(409, "policy_version_conflict", "Reload the current policy before saving")
             updates = patch.model_dump(exclude_none=True, exclude={"version"})
             if updates:
                 policy.update(updates)
                 policy["version"] += 1
-                conn.execute("UPDATE tenants SET policy=? WHERE id=?", (canonical(policy), actor.tenant_id))
-                conn.execute("DELETE FROM read_cache WHERE tenant_id=?", (actor.tenant_id,))
+                conn.publish_policy(actor.tenant_id, policy, expected_version=patch.version)
             return policy
 
     @staticmethod
     def _event(conn, doc: dict, kind: str, data: dict | None = None):
-        conn.execute("INSERT INTO events(tenant_id,intent_id,type,created_at,data) VALUES (?,?,?,?,?)",
-                     (doc["tenant_id"], doc["id"], kind, utcnow(), canonical(data or {})))
+        conn.append_event(doc["tenant_id"], doc["id"], kind, data or {})
 
     @staticmethod
     def _save(conn, doc: dict):
         doc["updated_at"] = utcnow()
-        conn.execute("UPDATE intents SET status=?,document=? WHERE id=? AND tenant_id=?",
-                     (doc["status"], canonical(doc), doc["id"], doc["tenant_id"]))
+        conn.save_intent(doc)
 
     @staticmethod
     def _output(conn, doc: dict) -> dict:
         # The agent never receives credentials, other customers, or connector internals.
         public = {k: v for k, v in doc.items() if k not in {"tenant_id", "principal_id", "customer_id", "note"}}
-        rows = conn.execute("SELECT * FROM events WHERE tenant_id=? AND intent_id=? ORDER BY id",
-                            (doc["tenant_id"], doc["id"])).fetchall()
-        public["events"] = [{"id": str(r["id"]), "type": r["type"], "created_at": r["created_at"],
-                             "data": json.loads(r["data"])} for r in rows]
+        public["events"] = conn.events(doc["tenant_id"], doc["id"])
         return public
 
     @staticmethod
     def _load(conn, actor: Principal, intent_id: str) -> dict:
-        row = conn.execute("SELECT * FROM intents WHERE id=? AND tenant_id=?", (intent_id, actor.tenant_id)).fetchone()
+        row = conn.intent(actor.tenant_id, intent_id)
         if not row or (actor.role == "agent" and
                        (row["principal_id"] != actor.principal_id or row["customer_id"] != actor.customer_id)):
             raise api_error(404, "not_found", "Intent not found")
-        doc = json.loads(row["document"])
+        doc = row["document"]
         if actor.role == "agent":
             if doc["capability"] not in actor.scopes:
                 raise api_error(403, "scope_required", "Credential does not authorize this capability")
@@ -114,11 +104,7 @@ class Engine:
                      or (doc["result"] is not None and doc["status"] != "needs_input"))
             )
             if protected_order_data:
-                owned = conn.execute(
-                    "SELECT 1 FROM orders WHERE tenant_id=? AND id=? AND customer_id=?",
-                    (actor.tenant_id, doc["input"].get("order_id"), actor.customer_id),
-                ).fetchone()
-                if not owned:
+                if not conn.customer_owns_order(actor.tenant_id, doc["input"].get("order_id"), actor.customer_id):
                     raise api_error(404, "not_found", "Intent not found")
         return doc
 
@@ -128,9 +114,7 @@ class Engine:
 
     def list(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            rows = conn.execute("SELECT document FROM intents WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200",
-                                (actor.tenant_id,)).fetchall()
-            return {"items": [self._output(conn, json.loads(r[0])) for r in rows]}
+            return {"items": [self._output(conn, doc) for doc in conn.recent_intents(actor.tenant_id, 200)]}
 
     def _deny(self, conn, doc, code, message):
         doc.update(status="denied", error={"code": code, "message": message}, result=None)
@@ -168,8 +152,7 @@ class Engine:
                             "The company's commerce connector is unavailable; nothing was planned") from exc
 
     def _replay(self, conn, actor: Principal, idempotency_key: str, request_hash: str) -> dict | None:
-        existing = conn.execute("SELECT * FROM intents WHERE tenant_id=? AND principal_id=? AND idempotency_key=?",
-                                (actor.tenant_id, actor.principal_id, idempotency_key)).fetchone()
+        existing = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key)
         if not existing:
             return None
         # A replay is a protected read, not an authorization shortcut.
@@ -187,11 +170,7 @@ class Engine:
                        "read_connector": reader.id, "read_fingerprint": reader.fingerprint})
 
     def _cached_read(self, conn, doc, policy) -> dict | None:
-        now_epoch = time.time()
-        conn.execute("DELETE FROM read_cache WHERE expires_at<=?", (now_epoch,))
-        hit = conn.execute("SELECT data FROM read_cache WHERE key=? AND tenant_id=? AND expires_at>?",
-                           (self._cache_key(doc, policy), doc["tenant_id"], now_epoch)).fetchone()
-        return json.loads(hit[0]) if hit else None
+        return conn.cached_read(doc["tenant_id"], self._cache_key(doc, policy), time.time())
 
     @staticmethod
     def _return_request(operation) -> ReturnRequest:
@@ -216,17 +195,6 @@ class Engine:
     def _plan_hash(doc):
         return digest({key: doc[key] for key in (
             "plan", "tenant_id", "customer_id", "principal_id", "input", "constraints")})
-
-    @staticmethod
-    def _unresolved_operation(conn, tenant_id: str, order_id: str, prepared_before: str | None = None) -> bool:
-        """Whether an earlier operation on this order may still reach or have reached the provider."""
-        query = ("SELECT 1 FROM operations WHERE tenant_id=? AND json_extract(request, '$.order_id')=?"
-                 f" AND state NOT IN ({','.join('?' * len(TERMINAL))})")
-        params = [tenant_id, order_id, *sorted(TERMINAL)]
-        if prepared_before:
-            query += " AND rowid < (SELECT rowid FROM operations WHERE id=?)"
-            params.append(prepared_before)
-        return conn.execute(query, params).fetchone() is not None
 
     def _check_return(self, conn, doc, policy, evidence) -> tuple[str, str] | None:
         delegation_valid = any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
@@ -255,7 +223,7 @@ class Engine:
             return ("return_window_closed", "The order is outside the business return window")
         if policy["return_fee_cents"] > doc["constraints"]["max_fee_cents"]:
             return ("fee_constraint_exceeded", "The return fee exceeds the customer's authorized maximum")
-        if self._unresolved_operation(conn, doc["tenant_id"], doc["input"]["order_id"]):
+        if conn.unresolved_operation(doc["tenant_id"], doc["input"]["order_id"]):
             return UNRESOLVED
         if evidence.return_exists:
             return ("return_already_exists", "A return already exists for this order")
@@ -279,7 +247,7 @@ class Engine:
                 return replay
             if enabled_capabilities is not None and req.capability not in enabled_capabilities:
                 raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
-            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            policy = conn.policy(actor.tenant_id)
         complete = all(field in validated_input for field in REQUIRED_FIELDS[req.capability])
         reads_an_order = req.capability in {"orders.track", "returns.create"}
         facts = self._facts(stub, read=False) if complete and reads_an_order else {}
@@ -295,16 +263,14 @@ class Engine:
             if replay is not None:
                 return replay
             # The policy may have changed while the company was read; plan against the current one.
-            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            policy = conn.policy(actor.tenant_id)
             now = utcnow()
             doc = {"id": "int_" + uuid4().hex, "tenant_id": actor.tenant_id, "principal_id": actor.principal_id,
                    "customer_id": actor.customer_id, "capability": req.capability, "status": "needs_input",
                    "input": validated_input, "constraints": req.constraints.model_dump(), "note": req.note,
                    "created_at": now, "updated_at": now, "plan": None, "policy_version": policy["version"],
                    "approval": None, "result": None, "receipt": None, "error": None}
-            conn.execute("INSERT INTO intents VALUES (?,?,?,?,?,?,?,?,?,?)", (
-                doc["id"], actor.tenant_id, actor.principal_id, actor.customer_id, idempotency_key,
-                request_hash, req.capability, doc["status"], canonical(doc), now))
+            conn.insert_intent(doc, idempotency_key, request_hash)
             self._event(conn, doc, "intent.received", {"capability": req.capability})
             missing = [field for field in REQUIRED_FIELDS[req.capability] if field not in validated_input]
             if missing:
@@ -356,9 +322,8 @@ class Engine:
                 result = {"order": {k: v for k, v in facts["order"].model_dump().items() if k != "customer_id"}}
             result["as_of"] = utcnow()
             result["freshness_ttl_seconds"] = self.settings.cache_ttl_seconds
-            conn.execute("INSERT OR REPLACE INTO read_cache VALUES (?,?,?,?)",
-                         (self._cache_key(doc, policy), doc["tenant_id"], canonical(result),
-                          time.time() + self.settings.cache_ttl_seconds))
+            conn.cache_read(doc["tenant_id"], self._cache_key(doc, policy), result,
+                            time.time() + self.settings.cache_ttl_seconds)
             self._event(conn, doc, "cache.miss", {})
         tenant = self._connectors(doc["tenant_id"])
         doc.update(status="succeeded", result=result, receipt={"id": "rcpt_" + uuid4().hex,
@@ -376,9 +341,7 @@ class Engine:
                      "connector_pin": self._connectors(doc["tenant_id"]).pin(doc["capability"])}
         operation["idempotency_key"] = operation["id"]
         now = utcnow()
-        conn.execute("INSERT INTO operations VALUES (?,?,?,?,?,?,?,?,?)", (
-            operation["id"], doc["tenant_id"], doc["id"], operation["idempotency_key"], "prepared",
-            canonical(operation), None, now, now))
+        conn.insert_operation(operation, doc["id"], now)
         # Persist an ambiguous status BEFORE the external side-effect boundary.
         doc["status"] = "verification_pending"
         doc["error"] = {"code": "operation_in_progress", "message": "The operation is prepared; a provider result must be verified"}
@@ -417,7 +380,7 @@ class Engine:
                 approval["status"] = "expired"
                 self._deny(conn, doc, "approval_expired", "Request a fresh plan with a new idempotency key")
                 return self._output(conn, doc)
-            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            policy = conn.policy(actor.tenant_id)
             if policy["version"] != doc["policy_version"]:
                 approval["status"] = "stale"
                 self._deny(conn, doc, "policy_changed", "Policy changed; submit a new request to review the current plan")
@@ -435,10 +398,9 @@ class Engine:
     def _execute(self, actor, intent_id, operation):
         with self.store.tx() as conn:
             # Another writer may have prepared an operation on this order since the plan was checked.
-            if self._unresolved_operation(conn, operation["tenant_id"], operation["order_id"],
-                                          prepared_before=operation["id"]):
-                conn.execute("UPDATE operations SET state='aborted',updated_at=? WHERE id=?",
-                             (utcnow(), operation["id"]))
+            if conn.unresolved_operation(operation["tenant_id"], operation["order_id"],
+                                         prepared_before=operation["id"]):
+                conn.set_operation_state(operation["tenant_id"], operation["id"], "aborted")
                 doc = self._load(conn, actor, intent_id)
                 self._deny(conn, doc, *UNRESOLVED)
                 return self._output(conn, doc)
@@ -473,7 +435,7 @@ class Engine:
         with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             doc["error"] = {"code": "provider_outcome_unknown", "message": message}
-            conn.execute("UPDATE operations SET state='unknown',updated_at=? WHERE id=?", (utcnow(), operation["id"]))
+            conn.set_operation_state(operation["tenant_id"], operation["id"], "unknown")
             self._event(conn, doc, "verification.required", {"operation_id": operation["id"], "reason": reason})
             self._save(conn, doc)
             return self._output(conn, doc)
@@ -482,7 +444,7 @@ class Engine:
         with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             doc.update(status="failed", error={"code": code, "message": message})
-            conn.execute("UPDATE operations SET state=?,updated_at=? WHERE id=?", (state, utcnow(), operation["id"]))
+            conn.set_operation_state(operation["tenant_id"], operation["id"], state)
             self._event(conn, doc, "operation.failed", {"code": code})
             self._save(conn, doc)
             return self._output(conn, doc)
@@ -494,9 +456,7 @@ class Engine:
                 return self._output(conn, doc)
             if doc["status"] != "verification_pending":
                 raise api_error(409, "not_reconcilable", "Only ambiguous operations can be reconciled")
-            row = conn.execute("SELECT * FROM operations WHERE tenant_id=? AND intent_id=?",
-                               (actor.tenant_id, intent_id)).fetchone()
-            operation = json.loads(row["request"])
+            operation = conn.intent_operation(actor.tenant_id, intent_id)
         # Reconciliation uses the operation's own customer, not the operator's empty one.
         ctx, request = CommerceContext(operation["tenant_id"], operation["customer_id"]), self._return_request(operation)
         result, mismatch = None, False
@@ -527,9 +487,8 @@ class Engine:
                        receipt={"id": "rcpt_" + uuid4().hex, "operation_id": operation["id"], "verification": "verified",
                                 "verified_at": utcnow(), "resource": result,
                                 "provider": self._operation_provider(operation)})
-            conn.execute("UPDATE operations SET state='verified',provider_ref=?,updated_at=? WHERE id=?",
-                         (result["return_id"], utcnow(), operation["id"]))
-            conn.execute("DELETE FROM read_cache WHERE tenant_id=?", (actor.tenant_id,))
+            conn.set_operation_state(operation["tenant_id"], operation["id"], "verified", provider_ref=result["return_id"])
+            conn.invalidate_cache(actor.tenant_id)
             self._event(conn, doc, "operation.verified", {"operation_id": operation["id"], "return_id": result["return_id"], "automatic": automatic})
             self._event(conn, doc, "intent.succeeded", {"verification": "verified"})
             self._save(conn, doc)
@@ -537,10 +496,8 @@ class Engine:
 
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            counts = dict(conn.execute("SELECT status,COUNT(*) FROM intents WHERE tenant_id=? GROUP BY status", (actor.tenant_id,)).fetchall())
-            caps = dict(conn.execute("SELECT capability,COUNT(*) FROM intents WHERE tenant_id=? GROUP BY capability", (actor.tenant_id,)).fetchall())
-            events = dict(conn.execute("SELECT type,COUNT(*) FROM events WHERE tenant_id=? AND type IN ('cache.hit','cache.miss') GROUP BY type", (actor.tenant_id,)).fetchall())
-            writes = conn.execute("SELECT COUNT(*) FROM returns WHERE tenant_id=?", (actor.tenant_id,)).fetchone()[0]
+            m = conn.metrics(actor.tenant_id)
+            counts, caps, events, writes = m["by_status"], m["by_capability"], m["cache_events"], m["connector_writes"]
             return {"total_intents": sum(counts.values()), "successful_intents": counts.get("succeeded", 0),
                     "pending_approvals": counts.get("pending_approval", 0), "verification_pending": counts.get("verification_pending", 0),
                     "denied_intents": counts.get("denied", 0), "failed_intents": counts.get("failed", 0),
