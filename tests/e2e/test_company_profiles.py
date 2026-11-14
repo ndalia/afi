@@ -1,7 +1,7 @@
 """Independent checks of per-company profiles and GET /v1/workspace.
 
-Startup is exercised the way uvicorn does it: a fresh interpreter importing
-`gateway.app` with only environment configuration.
+Startup is exercised the way uvicorn does it: a fresh interpreter loading
+`gateway.app:app` with only environment configuration.
 """
 import json
 import os
@@ -69,7 +69,7 @@ class ProfileDir:
 
 def start_server_process(config_path, **extra_env):
     env = {**os.environ, "GATEWAY_DB_PATH": ":memory:", "GATEWAY_COMPANY_CONFIG": config_path, **extra_env}
-    return subprocess.run([sys.executable, "-c", "import gateway.app"], cwd=ROOT, env=env,
+    return subprocess.run([sys.executable, "-c", "from gateway.app import app"], cwd=ROOT, env=env,
                           capture_output=True, text=True, timeout=60)
 
 
