@@ -112,7 +112,7 @@ Engineering gaps that span briefs. None of them needs a human decision.
 
 | Gap | Owner | State |
 | --- | --- | --- |
-| Request ids on operation events, provider call budgets | 07 | in progress |
+| Cap provider eligibility reads while the write budget is spent; add budget holds to the "approval expires while held" decision (04's notes on #42) | 07 | in progress |
 | Contract v2 in `contract.py`/`registry.py`, as ratified in [#7](https://github.com/ndalia/afi/pull/7) | 01 | waits on D1, D7, D8 |
 
 ## PR tracker
@@ -144,3 +144,4 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#7](https://github.com/ndalia/afi/pull/7) Shopify research and contract v2 proposal (ratified by 01) | 05 | #12 | merged |
 | [#40](https://github.com/ndalia/afi/pull/40) `grant_id` on operations; a revoked grant ends `denied`/`delegation_revoked` | 02 | #35 | merged |
 | [#39](https://github.com/ndalia/afi/pull/39) per-tenant and global `writes_enabled` kill switch | kill-switch session | #35 | merged |
+| [#42](https://github.com/ndalia/afi/pull/42) request ids on intent events; per-tenant, per-connector provider write budget that holds dispatch | 07 | #39, #40 | merged |
