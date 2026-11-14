@@ -1,6 +1,6 @@
 """Turn a bearer token into an agent or operator context, with no fallback between them."""
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .context import AgentContext, OperatorContext, OperatorPermission
 from .errors import IdentityError, invalid_token
@@ -39,9 +39,12 @@ class AgentAuthenticator:
     def recheck(self, context: AgentContext, *, capability: str | None = None,
                 resource: str | None = None) -> Grant:
         """Re-read the stored grant before protected results, replay, cache access, and execution."""
+        now = self.clock()
+        if context.expires_at is None or now >= context.expires_at + timedelta(seconds=self.policy.leeway_seconds):
+            raise invalid_token("expired")
         grant = check_grant(self.grants.find(context.tenant_id, context.client_id, context.customer_id),
                             tenant_id=context.tenant_id, client_id=context.client_id,
-                            customer_id=context.customer_id, now=self.clock(),
+                            customer_id=context.customer_id, now=now,
                             capability=capability, resource=resource)
         if grant.id != context.grant_id:
             raise IdentityError(403, "delegation_revoked", "The customer delegation was replaced")
