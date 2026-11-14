@@ -127,7 +127,12 @@ These deliberately public keys are fixtures, not deployable authentication. The 
 
 ## Configuration
 
-The application reads process environment variables. `.env.example` is a reference; `.env` is not automatically loaded.
+The application reads process environment variables; `.env` is not loaded automatically. [`.env.example`](.env.example) lists every variable with its default. To override settings, copy it, edit `.env`, and export it into the shell that starts the server:
+
+```bash
+cp .env.example .env
+set -a; . ./.env; set +a
+```
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
