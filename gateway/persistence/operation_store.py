@@ -13,6 +13,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from gateway.workers.commerce import PIN
 from gateway.workers.ports import ClaimKind, IdempotencyConflict, Lease, Operation, PreconditionFailed, StaleLease
 from gateway.workflows.lifecycle import RECONCILABLE, TERMINAL, Event, State, advance
 
@@ -26,7 +27,12 @@ CANDIDATES = 10
 
 
 def to_operation(row: dict) -> Operation:
-    return Operation(**{name: row[name] for name in COLUMNS} | {"state": State(row["state"])})
+    """Rows prepared by `Ledger.prepare_operation` keep the connector pin in its own column; the worker reads it
+    from the request (gateway.workers.commerce.PIN)."""
+    request = row["request"]
+    if row["pin"] is not None and PIN not in request:
+        request = {**request, PIN: row["pin"]}
+    return Operation(**{name: row[name] for name in COLUMNS} | {"state": State(row["state"]), "request": request})
 
 
 class PostgresOperationStore:

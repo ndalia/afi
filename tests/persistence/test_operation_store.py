@@ -128,10 +128,12 @@ class PostgresStoreTests(StoreDatabase):
                                 connector_version="orders@1")
         prepared = ledger.prepare_operation(agent, intent["id"], operation_key="opk_1", request={"amount": 10},
                                             plan_id=plan["id"], approval_id=None, write_connector_id="orders",
-                                            verify_connector_id="orders")[0]
+                                            verify_connector_id="orders",
+                                            pin={"write": "orders", "verify": "orders"})[0]
         now = datetime.now(timezone.utc) + timedelta(seconds=1)
         claimed, lease = self.store.claim("dispatch", now, 30, "w1")
-        self.assertEqual(claimed.id, prepared["id"])
+        self.assertEqual((claimed.id, claimed.request["connector_pin"]),
+                         (prepared["id"], {"write": "orders", "verify": "orders"}))
         row = self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, now)
         self.assertIs(row.state, State.DISPATCHING)
 
