@@ -136,7 +136,13 @@ class WriteBudget(Protocol):
     def take(self, tenant_id: str, connector_id: str) -> float | None:
         """Spend one provider write, or return the seconds to wait when none is left. Must not block."""
 
+    def wait(self, tenant_id: str, connector_id: str) -> float | None:
+        """The seconds to wait when no write is left, spending nothing. Must not block."""
+
 
 class AuthoritySource(Protocol):
-    def facts(self, operation: Operation, now: datetime) -> DispatchFacts:
-        """Current grant, approval, policy, eligibility, constraint, and version facts for preflight."""
+    def facts(self, operation: Operation, now: datetime, read_provider: bool = True) -> DispatchFacts:
+        """Current grant, approval, policy, eligibility, constraint, and version facts for preflight.
+
+        With `read_provider=False` the provider's eligibility evidence is not read, so the row must not be sent.
+        """

@@ -650,7 +650,7 @@ class Engine:
             self._save(conn, doc)
             return self._output(conn, doc)
 
-    def facts(self, operation, now: datetime) -> DispatchFacts:
+    def facts(self, operation, now: datetime, read_provider: bool = True) -> DispatchFacts:
         """The durable worker's AuthoritySource: the intent's delegation, approval and policy as they are now."""
         # Called as the transition guard: these reads join the transition's transaction and hold the
         # intent and policy FOR SHARE beside the grant, so an approval or policy change waits for the write.
@@ -660,7 +660,7 @@ class Engine:
             registered = conn.versions_registered(operation.workflow_version, operation.connector_version)
             writes_enabled = self._write_controls(conn, operation.tenant_id, lock=True)["writes_enabled"]
         approval, delegated = doc["approval"], self._delegation_valid(doc)
-        eligibility = self._dispatch_eligibility(doc, policy)
+        eligibility = self._dispatch_eligibility(doc, policy, read_provider)
         # The evidence read takes time: judge the approval at its end, and never let a write go out
         # under a lease that expired meanwhile, since another worker may already be verifying the row.
         now = max(now, datetime.now(timezone.utc))
@@ -679,12 +679,14 @@ class Engine:
             pinned_versions=(operation.workflow_version, operation.connector_version),
             supported_versions=frozenset({(WORKFLOW_VERSION, operation.connector_version)} if registered else ()))
 
-    def _dispatch_eligibility(self, doc, policy) -> str | None:
+    def _dispatch_eligibility(self, doc, policy, read_provider: bool = True) -> str | None:
         """Re-read the company's evidence for the order: it may have changed since approval."""
         enabled = self.enabled_capabilities(doc["tenant_id"]) if self.enabled_capabilities else None
         if enabled is not None and doc["capability"] not in enabled:
             # Disabled or uncredentialed connectors hold the operation; nothing is sent until they are back.
             return "connector_unavailable"
+        if not read_provider:
+            return None
         try:
             evidence = self._facts(doc, read=False)["evidence"]
         except HTTPException:

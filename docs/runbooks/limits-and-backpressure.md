@@ -14,7 +14,9 @@ The outbox worker also holds each tenant to `GATEWAY_LIMIT_PROVIDER_WRITES_PER_M
 pinned write connector (`gateway/limits/provider.ProviderBudget`). Over budget, preflight holds the
 operation in `prepared` with `last_error_class` `provider_budget_exhausted`: nothing is sent, no
 attempt is used, and it is retried after the budget window frees (at least the retry policy's hold
-delay). Verification and reconciliation never spend this budget. Every intent event records the
+delay). While the budget is spent, preflight also skips the provider's eligibility read, so a held
+backlog does not turn into provider reads; the local checks (grant, approval, policy, kill switch,
+versions) still run and still abort. Verification and reconciliation never spend this budget. Every intent event records the
 `request_id` of the call that caused it (null for worker events), matching `X-Request-ID` and the
 access log.
 

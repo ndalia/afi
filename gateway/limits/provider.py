@@ -20,8 +20,14 @@ class ProviderBudget:
         self.backend = backend or InMemoryWindow()
 
     def take(self, tenant_id: str, connector_id: str) -> float | None:
+        return self._ask(self.backend.hit, tenant_id, connector_id)
+
+    def wait(self, tenant_id: str, connector_id: str) -> float | None:
+        return self._ask(self.backend.wait, tenant_id, connector_id)
+
+    def _ask(self, call, tenant_id: str, connector_id: str) -> float | None:
         try:
-            return self.backend.hit(f"provider:{tenant_id}:{connector_id}", self.writes_per_minute, WINDOW_SECONDS)
+            return call(f"provider:{tenant_id}:{connector_id}", self.writes_per_minute, WINDOW_SECONDS)
         except LimiterUnavailable:
             log.warning("provider budget unavailable; holding writes",
                         extra={"tenant_id": tenant_id, "connector_id": connector_id})

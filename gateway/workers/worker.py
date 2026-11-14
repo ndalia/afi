@@ -66,12 +66,20 @@ class Worker:
 
     def _blockers(self, operation: Operation, now: datetime, writer: OperationConnector | None,
                   verifier: OperationConnector | None, budget_waits: list[float]) -> list[str]:
-        found = violations(self.authority.facts(operation, now))
+        # With the budget already spent, skip the provider's eligibility read: the local checks still
+        # abort a row that must not go out, and anything else holds without reading or spending.
+        spent = self.budget.wait(operation.tenant_id, operation.write_connector_id) if self.budget else None
+        facts = (self.authority.facts(operation, now) if spent is None
+                 else self.authority.facts(operation, now, read_provider=False))
+        found = violations(facts)
         if writer is None or verifier is None:
             return found + ["connector_unavailable"]
         blocker = autonomous_write_blocker(writer.guarantees, verifier.guarantees)
         if blocker:
             return found + [blocker]
+        if not found and spent is not None:
+            budget_waits.append(spent)
+            return ["provider_budget_exhausted"]
         if not found and self.budget is not None:
             # Taken last, so only a row that will be sent spends a write. A write taken in a
             # transition that then fails (stale lease, rollback) is lost: that over-counts, which is safe.

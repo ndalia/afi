@@ -27,6 +27,9 @@ class WindowBackend(Protocol):
     def hit(self, key: str, limit: int, window: float) -> float | None:
         """Record one request; return seconds to wait if the limit is already reached."""
 
+    def wait(self, key: str, limit: int, window: float) -> float | None:
+        """Seconds to wait if the limit is already reached, recording nothing."""
+
 
 class InMemoryWindow:
     """Sliding window per key; local single-process only."""
@@ -39,12 +42,21 @@ class InMemoryWindow:
         now = self._clock()
         with self._lock:
             hits = self._windows[key]
-            while hits and hits[0] <= now - window:
-                hits.popleft()
-            if len(hits) >= limit:
-                return window - (now - hits[0])
-            hits.append(now)
-            return None
+            wait = self._wait(hits, limit, window, now)
+            if wait is None:
+                hits.append(now)
+            return wait
+
+    def wait(self, key: str, limit: int, window: float) -> float | None:
+        with self._lock:
+            hits = self._windows.get(key)
+            return self._wait(hits, limit, window, self._clock()) if hits else None
+
+    @staticmethod
+    def _wait(hits: deque[float], limit: int, window: float, now: float) -> float | None:
+        while hits and hits[0] <= now - window:
+            hits.popleft()
+        return window - (now - hits[0]) if len(hits) >= limit else None
 
 
 def _rejected(status: int, code: str, message: str, retry_after: float) -> HTTPException:

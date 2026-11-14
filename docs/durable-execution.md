@@ -102,7 +102,8 @@ delegation grant and scope (02's request-free `revalidate(tenant_id, grant_id, c
 the writes kill switch, the pinned workflow and connector versions, an exact approval bound to the
 current plan hash and not expired, an unchanged policy version, current eligibility, and the
 customer's fee constraint. The kill switch, unsupported versions, an unregistered pinned connector and a spent provider write budget
-(`provider_budget_exhausted`, taken last and only when nothing else blocks) **hold** the row in
+(`provider_budget_exhausted`, taken last and only when nothing else blocks; while it is spent,
+preflight skips the provider eligibility read and the row cannot be sent) **hold** the row in
 `prepared`. Every other violation **aborts** it with that code. A hold never hides an abort, and an
 aborted row records the abort's reason, never a hold reason. Preflight runs as the `guard` of the
 `prepared -> dispatching` transition, inside the store's write lock (in-memory and SQLite) or the same
@@ -172,8 +173,8 @@ These are open, and the code uses placeholders that do not stand in for a decisi
 - Who owns escalated operations, how they are notified, and the response-time target.
 - Which operator role may record `operator_confirmed_effect` or `operator_confirmed_absent`, and
   whether that needs a second person.
-- Whether an approval that expires while its row is held (kill switch or version) should abort, as
-  it does now, or be extended.
+- Whether an approval that expires while its row is held (kill switch, version or a spent provider
+  write budget) should abort, as it does now, or be extended.
 - Lease length compared with each provider's request timeout.
 - Who may flip the write kill switch. `policy_editor` is the interim permission; a dedicated
   role, a second person, or a runtime global switch (today it needs a restart) are open.
