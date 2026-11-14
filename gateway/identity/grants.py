@@ -64,7 +64,10 @@ class GrantStore(Protocol):
 
     def get(self, tenant_id: str, grant_id: str) -> Grant | None: ...
 
-    def revoke(self, tenant_id: str, grant_id: str, at: datetime) -> Grant | None: ...
+    def revoke(self, tenant_id: str, grant_id: str, at: datetime) -> Grant | None:
+        """Must lock the grant row exclusively (``FOR UPDATE``) so it serializes with dispatch,
+        which holds the row ``FOR SHARE`` while marking an operation ``dispatching``."""
+        ...
 
 
 class InMemoryGrantStore:

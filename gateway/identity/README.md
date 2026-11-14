@@ -41,7 +41,7 @@ One `grants` table, tenant-scoped:
 | `revoked_at` | timestamptz, nullable | Set once; a later revoke must not move it later |
 | `created_at`, `updated_at` | timestamptz | Audit |
 
-Constraints and access: primary key `(tenant_id, id)`; at most one *active* grant per `(tenant_id, client_id, customer_id)` (partial unique index where `revoked_at is null`); lookups `find(tenant_id, client_id, customer_id)` returning the active grant and `get(tenant_id, grant_id)`; `revoke(tenant_id, grant_id, at)`. Reads used for rechecks must not be served from a cache. Consent evidence (provider consent id, consent text version) should be stored by reference once the provider is chosen.
+Constraints and access: primary key `(tenant_id, id)`; at most one *active* grant per `(tenant_id, client_id, customer_id)` (partial unique index where `revoked_at is null`); lookups `find(tenant_id, client_id, customer_id)` returning the active grant and `get(tenant_id, grant_id)`; `revoke(tenant_id, grant_id, at)`. Reads used for rechecks must not be served from a cache. The pre-execution recheck locks the grant row `FOR SHARE` in the same transaction that marks the operation `dispatching`, and `revoke` takes `FOR UPDATE` on that row, so a revocation that commits first blocks the external write and one that waits sees the operation already dispatching. Consent evidence (provider consent id, consent text version) should be stored by reference once the provider is chosen.
 
 ## Operator session contract (for bot 06)
 
