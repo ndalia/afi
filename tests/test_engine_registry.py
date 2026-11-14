@@ -126,6 +126,20 @@ class EngineRoutingTests(TestCase):
         self.assertEqual([call for call, _ in mine.calls],
                          ["order_evidence", "get_order", "order_evidence"])
 
+    def test_a_cached_read_is_not_served_after_the_capability_is_rebound(self):
+        app, client = self.client()
+        first, second = FakeCommerce(), FakeCommerce()
+        app.state.engine.registry = registry_of(maison_demo=first)
+        self.assertEqual(self.submit(client, "orders.track", {"order_id": "ord_1001"})
+                         .json()["receipt"]["verification"], "authoritative_read")
+        rebound = demo_profile("maison_demo")
+        rebound["connectors"][0]["settings"] = {"base_url": "https://new-system.example.com"}
+        app.state.engine.registry = ConnectorRegistry({"maison_demo": TenantConnectors.from_profile(
+            rebound, {"demo": lambda spec, credential: second})})
+        body = self.submit(client, "orders.track", {"order_id": "ord_1001"}).json()
+        self.assertEqual(body["receipt"]["verification"], "authoritative_read")
+        self.assertIn("get_order", [call for call, _ in second.calls])
+
     def test_the_operation_carries_the_worker_request_shape_and_the_connector_pin(self):
         app, client = self.client()
         intent = self.submit(client).json()

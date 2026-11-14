@@ -178,10 +178,13 @@ class Engine:
             raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
         return self._output(conn, existing_doc)
 
-    @staticmethod
-    def _cache_key(doc, policy) -> str:
+    def _cache_key(self, doc, policy) -> str:
+        # A result read from one connector must never be served after the capability is rebound.
+        tenant = self._connectors(doc["tenant_id"])
+        reader = tenant.descriptors[tenant.binding(doc["capability"], "read")]
         return digest({"tenant": doc["tenant_id"], "customer": doc["customer_id"], "capability": doc["capability"],
-                       "input": doc["input"], "policy_version": policy["version"]})
+                       "input": doc["input"], "policy_version": policy["version"],
+                       "read_connector": reader.id, "read_fingerprint": reader.fingerprint})
 
     def _cached_read(self, conn, doc, policy) -> dict | None:
         now_epoch = time.time()
