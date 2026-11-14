@@ -13,12 +13,21 @@ from .db import Store, canonical, utcnow
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
 
 
+# Operation states after which nothing more reaches the provider. Replace with
+# gateway.workflows.lifecycle.TERMINAL once the durable lifecycle lands.
+TERMINAL_OPERATION_STATES = ("verified", "failed", "aborted")
+
+
 def digest(value) -> str:
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
 def api_error(status: int, code: str, message: str):
     return HTTPException(status, detail={"code": code, "message": message})
+
+
+UNRESOLVED = ("order_operation_unresolved",
+              "An earlier operation on this order is not resolved yet; reconcile it before planning another")
 
 
 class Engine:
@@ -134,6 +143,17 @@ class Engine:
         return digest({key: doc[key] for key in (
             "plan", "tenant_id", "customer_id", "principal_id", "input", "constraints")})
 
+    @staticmethod
+    def _unresolved_operation(conn, tenant_id: str, order_id: str, prepared_before: str | None = None) -> bool:
+        """Whether an earlier operation on this order may still reach or have reached the provider."""
+        query = ("SELECT 1 FROM operations WHERE tenant_id=? AND json_extract(request, '$.order_id')=?"
+                 f" AND state NOT IN ({','.join('?' * len(TERMINAL_OPERATION_STATES))})")
+        params = [tenant_id, order_id, *TERMINAL_OPERATION_STATES]
+        if prepared_before:
+            query += " AND rowid < (SELECT rowid FROM operations WHERE id=?)"
+            params.append(prepared_before)
+        return conn.execute(query, params).fetchone() is not None
+
     def _check_return(self, conn, doc, policy) -> tuple[str, str] | None:
         delegation_valid = any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
                                and p.customer_id == doc["customer_id"] and p.role == "agent"
@@ -150,6 +170,8 @@ class Engine:
             return ("return_window_closed", "The order is outside the business return window")
         if policy["return_fee_cents"] > doc["constraints"]["max_fee_cents"]:
             return ("fee_constraint_exceeded", "The return fee exceeds the customer's authorized maximum")
+        if self._unresolved_operation(conn, doc["tenant_id"], doc["input"]["order_id"]):
+            return UNRESOLVED
         if conn.execute("SELECT 1 FROM returns WHERE tenant_id=? AND order_id=?",
                         (doc["tenant_id"], doc["input"]["order_id"])).fetchone():
             return ("return_already_exists", "A return already exists for this order")
@@ -312,6 +334,15 @@ class Engine:
         return self._execute(actor, intent_id, operation)
 
     def _execute(self, actor, intent_id, operation):
+        with self.store.tx() as conn:
+            # Another writer may have prepared an operation on this order since the plan was checked.
+            if self._unresolved_operation(conn, operation["tenant_id"], operation["order_id"],
+                                          prepared_before=operation["id"]):
+                conn.execute("UPDATE operations SET state='aborted',updated_at=? WHERE id=?",
+                             (utcnow(), operation["id"]))
+                doc = self._load(conn, actor, intent_id)
+                self._deny(conn, doc, *UNRESOLVED)
+                return self._output(conn, doc)
         params = {k: v for k, v in operation.items() if k != "id"}
         try:
             # Provider response alone is insufficient: read the resource back.
