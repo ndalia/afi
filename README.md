@@ -133,7 +133,11 @@ The application reads process environment variables. `.env.example` is a referen
 | --- | --- | --- |
 | `GATEWAY_DEMO` | `true` | Local demo only; setting another value fails startup |
 | `GATEWAY_DB_PATH` | `./data/gateway.db` | SQLite file for gateway and mock commerce state |
-| `GATEWAY_RATE_LIMIT_PER_MINUTE` | `120` | Requests per tenant/principal, in this process |
+| `GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE` | `120` | Requests per authenticated principal, in this process (`GATEWAY_RATE_LIMIT_PER_MINUTE` is still read as a fallback) |
+| `GATEWAY_LIMIT_TENANT_PER_MINUTE` | `600` | Requests per tenant across all its principals, in this process |
+| `GATEWAY_LIMIT_MAX_INFLIGHT_WRITES` | `8` | Concurrent write requests per tenant before `429 write_concurrency_exceeded` |
+| `GATEWAY_LOG_LEVEL` | `INFO` | Level for the JSON logs the served app writes to stderr |
+| `GATEWAY_LOG_ACCESS` | `true` | One redacted access line per request (request id, route template, status, tenant, principal; never headers, bodies or query strings) |
 | `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
 | `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
 
