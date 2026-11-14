@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onboard a company from its OpenAPI spec</title>
+<style>
+:root{--canvas:#f5f6f3;--surface:#fff;--ink:#172d2e;--body:#425756;--muted:#788783;--line:#e3e8e2;--teal:#126e60;--teal-soft:#e6f3ec;--amber:#9b681e;--amber-soft:#fff4df;--red:#a74747;--red-soft:#fceeee;--slate-soft:#f0f2ef}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1080px;margin:0 auto;padding:36px 28px 80px}
+h1{font-size:27px;letter-spacing:-.9px;margin:0;font-weight:650}
+h2{font-size:15px;margin:0;font-weight:650;letter-spacing:-.2px}
+p{margin:0}
+.eyebrow{font-size:10px;font-weight:650;letter-spacing:1.3px;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:24px}
+.lede{color:var(--body);margin-top:6px;max-width:640px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:5px 10px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.pill.safe{background:var(--teal-soft);color:var(--teal);border-color:#cfe7dc}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:18px;box-shadow:0 4px 16px rgba(25,45,39,.03)}
+.panel-head{display:flex;align-items:center;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line)}
+.step{width:24px;height:24px;border-radius:50%;background:var(--teal-soft);color:var(--teal);display:grid;place-items:center;font-size:12px;font-weight:700;flex-shrink:0}
+.panel-head p{color:var(--muted);font-size:12px}
+.panel-body{padding:18px 22px 22px}
+textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit;color:var(--ink);background:#fbfcfa}
+textarea{min-height:170px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+textarea:focus,input:focus{outline:2px solid #9fd2c3;border-color:#9fd2c3}
+label{font-size:12px;font-weight:600;color:var(--body);display:block;margin-bottom:5px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.row>div{flex:1;min-width:180px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.toolbar .hint{color:var(--muted);font-size:12px;margin-left:auto}
+button,.button{font:inherit;font-size:12px;font-weight:600;border-radius:7px;padding:9px 14px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+button:hover,.button:hover{background:var(--slate-soft)}
+button.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+button.primary:hover{background:#0e5d51}
+button:disabled{opacity:.5;cursor:not-allowed}
+.actions{margin-top:14px;display:flex;gap:10px;align-items:center}
+.error{color:var(--red);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);font-weight:650;padding:0 10px 8px 0;border-bottom:1px solid var(--line)}
+td{padding:11px 10px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+code,.mono{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.req{font-weight:600}
+.sub{color:var(--muted);font-size:11px}
+.notes{margin:4px 0 0;padding-left:16px;color:var(--body);font-size:12px}
+.badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:5px;white-space:nowrap}
+.b-ready,.b-pass{background:var(--teal-soft);color:var(--teal)}
+.b-needs_adapter,.b-partial,.b-skip{background:var(--amber-soft);color:var(--amber)}
+.b-missing,.b-fail{background:var(--red-soft);color:var(--red)}
+.b-info,.b-off{background:var(--slate-soft);color:var(--body)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+.box{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.box h3{font-size:12px;margin:0 0 8px;font-weight:650}
+.box ul{margin:0;padding-left:16px;font-size:12px;color:var(--body)}
+.box li{margin-bottom:4px}
+pre{background:#f7f8f6;border:1px solid var(--line);border-radius:8px;padding:12px;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow:auto;max-height:280px;margin:0}
+.write{margin-top:14px;padding:12px 14px;border-radius:9px;background:var(--amber-soft);color:#6c4a17;font-size:12px}
+.confirm{display:flex;gap:9px;align-items:flex-start;margin:10px 0;font-size:13px;color:var(--body);font-weight:500}
+.confirm input{margin-top:3px}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{display:grid;grid-template-columns:62px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.steps li:last-child{border-bottom:0}
+.steps .title{font-weight:600}
+.steps .detail{color:var(--body);font-size:12px;margin-top:2px}
+details{margin-top:6px}
+summary{font-size:11px;color:var(--muted);cursor:pointer}
+.summary-line{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Company onboarding · prototype</p>
+      <h1>Onboard a company from its OpenAPI spec</h1>
+      <p class="lede">Paste or upload the company's API spec. The gateway proposes a company profile and an <code>http</code> connector mapping, you confirm it, and it runs the gateway's own read and verification path against the local fake provider.</p>
+    </div>
+    <span class="pill safe">Local only · writes stay off</span>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head"><span class="step">1</span><div><h2>Company API spec</h2><p>OpenAPI 3.x, JSON (YAML if PyYAML is installed)</p></div></div>
+    <div class="panel-body">
+      <div class="toolbar">
+        <label class="button" for="file" style="margin:0">Upload file…</label>
+        <input id="file" type="file" accept=".json,.yaml,.yml,application/json" hidden>
+        <span id="examples"></span>
+        <span class="hint" id="spec-meta"></span>
+      </div>
+      <textarea id="spec" placeholder="Paste an OpenAPI document here" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:12px">
+        <div><label for="tenant">Tenant id (optional)</label><input id="tenant" type="text" placeholder="derived from the spec title"></div>
+        <div><label for="display">Display name (optional)</label><input id="display" type="text" placeholder="the spec title"></div>
+      </div>
+      <div class="actions"><button class="primary" id="propose">Propose mapping</button><span class="error" id="propose-error"></span></div>
+    </div>
+  </section>
+
+  <section class="panel" id="proposal-panel" hidden>
+    <div class="panel-head"><span class="step">2</span><div><h2>Proposed mapping</h2><p id="proposal-meta"></p></div></div>
+    <div class="panel-body">
+      <table>
+        <thead><tr><th style="width:24%">Gateway needs</th><th style="width:30%">Endpoint in the spec</th><th style="width:13%">Status</th><th>Notes</th></tr></thead>
+        <tbody id="matches"></tbody>
+      </table>
+      <div class="write" id="write"></div>
+      <div class="grid2">
+        <div class="box"><h3>What is missing</h3><ul id="missing"></ul></div>
+        <div class="box"><h3>Guarantees (proposed values, never taken from the spec alone)</h3><ul id="guarantees"></ul></div>
+      </div>
+      <div style="margin-top:18px"><label>Proposed company profile</label><pre id="profile"></pre></div>
+    </div>
+  </section>
+
+  <section class="panel" id="confirm-panel" hidden>
+    <div class="panel-head"><span class="step">3</span><div><h2>Operator confirmation</h2><p>Nothing is enabled until you confirm. Return creation is never enabled from a spec.</p></div></div>
+    <div class="panel-body">
+      <div class="row">
+        <div><label for="base-url">Base URL</label><input id="base-url" type="text"></div>
+        <div><label for="credential">Credential reference (env var name)</label><input id="credential" type="text"></div>
+      </div>
+      <p class="sub" id="credential-hint" style="margin-top:6px"></p>
+      <label class="confirm"><input type="checkbox" id="confirm-bindings"> I confirm the proposed read<span id="verify-word"> and verify</span> bindings for this company.</label>
+      <label class="confirm" id="confirm-lookup-row"><input type="checkbox" id="confirm-lookup"> I confirm the provider looks up a return by the gateway's operation key (<code>lookup_by_operation</code>).</label>
+      <div class="row" style="margin-top:6px">
+        <div><label for="customer">Customer</label><input id="customer" type="text" value="cus_alice"></div>
+        <div><label for="order">Order</label><input id="order" type="text" value="ord_1001"></div>
+        <div><label for="other">Other customer</label><input id="other" type="text" value="cus_bob"></div>
+        <div><label for="opkey">Operation key to verify</label><input id="opkey" type="text"></div>
+      </div>
+      <div class="actions"><button class="primary" id="run">Run read and verification check</button><span class="error" id="run-error"></span></div>
+    </div>
+  </section>
+
+  <section class="panel" id="result-panel" hidden>
+    <div class="panel-head"><span class="step">4</span><div><h2>Check against the fake provider</h2><p>Gateway registry, http connector, ownership re-check and pinned verifier</p></div></div>
+    <div class="panel-body">
+      <div class="summary-line" id="result-summary"></div>
+      <ul class="steps" id="steps"></ul>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LABELS = {ready: "Ready", needs_adapter: "Needs adapter", partial: "Partial", missing: "Missing",
+                pass: "Pass", fail: "Fail", skip: "Skipped", info: "Info"};
+let config = {demo: {}, examples: []}, proposal = null;
+
+async function api(path, body) {
+  const response = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"},
+                                             body: JSON.stringify(body)} : {});
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+  return data;
+}
+
+function setSpec(text, source) {
+  $("spec").value = text;
+  $("spec-meta").textContent = source ? `${source} · ${Math.round(text.length / 1024)} KB` : "";
+}
+
+async function init() {
+  config = await api("/api/config");
+  $("examples").innerHTML = config.examples.map((e) => `<button data-example="${esc(e.id)}">${esc(e.title)}</button>`).join(" ");
+  document.querySelectorAll("[data-example]").forEach((b) => b.addEventListener("click", async () => {
+    const spec = await api(`/api/examples/${b.dataset.example}`);
+    setSpec(JSON.stringify(spec, null, 2), `${b.textContent} example`);
+  }));
+}
+
+$("file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (file) setSpec(await file.text(), file.name);
+  event.target.value = "";
+});
+
+$("propose").addEventListener("click", async () => {
+  $("propose-error").textContent = "";
+  ["proposal-panel", "confirm-panel", "result-panel"].forEach((id) => $(id).hidden = true);
+  try {
+    proposal = await api("/api/proposals", {spec: $("spec").value, tenant_id: $("tenant").value.trim() || null,
+                                           display_name: $("display").value.trim() || null});
+    renderProposal();
+  } catch (error) { $("propose-error").textContent = error.message; }
+});
+
+function renderProposal() {
+  const p = proposal, ready = p.matches.filter((m) => m.status === "ready").length;
+  $("proposal-meta").textContent = `${p.title} · OpenAPI ${p.spec_version} · ${p.endpoint_count} endpoints read` +
+    (p.ignored.length ? `, ${p.ignored.length} internal ignored` : "") + ` · ${ready} of ${p.matches.length} routes ready`;
+  $("matches").innerHTML = p.matches.map((m) => `<tr>
+    <td><div class="req">${esc(m.label)}</div><div class="sub">${esc(m.capability)} · ${esc(m.role)}</div><div class="sub mono">${esc(m.expected)}</div></td>
+    <td>${m.endpoint ? `<code>${esc(m.endpoint)}</code>${m.operation_id ? `<div class="sub">${esc(m.operation_id)}</div>` : ""}` : `<span class="sub">none found</span>`}</td>
+    <td><span class="badge b-${m.status}">${LABELS[m.status]}</span></td>
+    <td>${m.notes.length ? `<ul class="notes">${m.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<span class="sub">Matches the http connector route</span>`}</td></tr>`).join("");
+  $("write").innerHTML = `<strong>Return creation${p.write.endpoint ? ` (${esc(p.write.endpoint)})` : ""}: not enabled.</strong> ${esc(p.write.reason)}`;
+  $("missing").innerHTML = p.missing.length ? p.missing.map((m) => `<li>${esc(m)}</li>`).join("") : "<li>Nothing: every route the http connector calls is present.</li>";
+  $("guarantees").innerHTML = p.guarantees.map((g) => `<li><code>${esc(g.setting)}</code> = <strong>${esc(JSON.stringify(g.proposed))}</strong>` +
+    `${g.spec_suggests ? ' <span class="badge b-info">spec suggests true</span>' : ""}<br><span class="sub">${esc(g.evidence)}. ${esc(g.confirm)}.</span></li>`).join("");
+  $("profile").textContent = JSON.stringify(p.profile, null, 2);
+  $("proposal-panel").hidden = false;
+
+  const connector = p.profile.connectors[0], verify = connector.roles.includes("verify");
+  $("base-url").value = connector.settings.base_url;
+  $("credential").value = config.demo.credential_ref || connector.credential_ref;
+  $("credential-hint").textContent = config.demo.credential_ref
+    ? `Local demo: ${config.demo.credential_ref} holds the fake provider's token in this process. Proposed name: ${connector.credential_ref}.`
+    : `Set ${connector.credential_ref} in this process's environment before running the check.`;
+  $("verify-word").hidden = !verify;
+  $("confirm-lookup-row").hidden = !verify;
+  $("confirm-bindings").checked = false; $("confirm-lookup").checked = false;
+  $("opkey").value = config.demo.operation_key || "";
+  $("confirm-panel").hidden = false;
+}
+
+$("run").addEventListener("click", async () => {
+  $("run-error").textContent = "";
+  $("result-panel").hidden = true;
+  const profile = structuredClone(proposal.profile), connector = profile.connectors[0];
+  connector.settings.base_url = $("base-url").value.trim();
+  connector.credential_ref = $("credential").value.trim();
+  $("run").disabled = true;
+  try {
+    const result = await api("/api/checks", {profile, confirm_bindings: $("confirm-bindings").checked,
+      confirm_lookup_by_operation: $("confirm-lookup").checked, customer_id: $("customer").value.trim(),
+      order_id: $("order").value.trim(), other_customer_id: $("other").value.trim(),
+      operation_key: $("opkey").value.trim() || null});
+    renderResult(result);
+  } catch (error) { $("run-error").textContent = error.message; }
+  finally { $("run").disabled = false; }
+});
+
+function renderResult(result) {
+  const counts = result.steps.reduce((a, s) => ({...a, [s.status]: (a[s.status] || 0) + 1}), {});
+  $("result-summary").innerHTML = `<span class="badge b-${result.ok ? "pass" : "fail"}">${result.ok ? "All checks passed" : "Check failed"}</span>` +
+    `<span class="sub">${Object.entries(counts).map(([k, v]) => `${v} ${LABELS[k].toLowerCase()}`).join(" · ")} · tenant ${esc(result.tenant_id)}</span>`;
+  $("steps").innerHTML = result.steps.map((s) => `<li><span><span class="badge b-${s.status}">${LABELS[s.status]}</span></span>
+    <div><div class="title">${esc(s.title)}</div><div class="detail">${esc(s.detail)}</div>
+    ${s.evidence != null ? `<details><summary>Evidence</summary><pre>${esc(JSON.stringify(s.evidence, null, 2))}</pre></details>` : ""}</div></li>`).join("");
+  $("result-panel").hidden = false;
+  $("result-panel").scrollIntoView({behavior: "smooth", block: "start"});
+}
+
+init().catch((error) => { $("propose-error").textContent = error.message; });
+</script>
+</body>
+</html>
