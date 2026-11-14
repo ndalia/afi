@@ -116,6 +116,21 @@ class PostgresEngineTx:
     def invalidate_cache(self, tenant_id):
         self._q(tenant_id, "DELETE FROM read_cache WHERE tenant_id = %s", (tenant_id,))
 
+    def write_control(self, tenant_id, lock=False):
+        # FOR SHARE in the dispatch guard: a flip commits either before the dispatch marker or after it.
+        row = self._q(tenant_id, "SELECT writes_enabled, updated_by, updated_at FROM write_controls "
+                                 "WHERE tenant_id = %s" + (" FOR SHARE" if lock else ""), (tenant_id,)).fetchone()
+        if row is None:
+            return None
+        return {"writes_enabled": row["writes_enabled"], "updated_by": row["updated_by"],
+                "updated_at": row["updated_at"].isoformat()}
+
+    def set_write_control(self, tenant_id, writes_enabled, updated_by):
+        self._q(tenant_id, """INSERT INTO write_controls (tenant_id, writes_enabled, updated_by) VALUES (%s, %s, %s)
+                              ON CONFLICT (tenant_id) DO UPDATE SET writes_enabled = EXCLUDED.writes_enabled,
+                                  updated_by = EXCLUDED.updated_by, updated_at = now()""",
+                (tenant_id, writes_enabled, updated_by))
+
     def cached_read(self, tenant_id, key, now_epoch):
         self._q(tenant_id, "DELETE FROM read_cache WHERE tenant_id = %s AND expires_at <= %s", (tenant_id, now_epoch))
         hit = self._q(tenant_id, "SELECT data FROM read_cache WHERE tenant_id = %s AND key = %s AND expires_at > %s",

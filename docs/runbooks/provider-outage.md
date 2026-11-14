@@ -11,12 +11,11 @@ uncertain and never retries it on its own.
    One tenant or all tenants? One provider or all?
 2. Do **not** resubmit affected intents with a new idempotency key. That can create a
    duplicate return. Leave them in `verification_pending`.
-3. Stop new writes for the affected tenant by requiring approval:
-   `PATCH /v1/policies {"version": <current>, "require_return_approval": true}`. New returns
-   then wait for an operator instead of reaching the provider. (A dedicated write kill switch
-   is being designed with bot 04; until then this is the available control.)
+3. Stop new writes for the affected tenant: `PUT /v1/controls/writes {"writes_enabled": false}`.
+   New returns and approvals are refused and prepared ones stay held; reads and reconciliation
+   keep working. To stop every tenant, restart with `GATEWAY_WRITES_ENABLED=false`.
 4. When the provider recovers, reconcile each uncertain intent following `reconciliation.md`.
-5. Restore the previous policy (see [policy-rollback.md](policy-rollback.md)).
+5. Turn writes back on: `PUT /v1/controls/writes {"writes_enabled": true}`.
 
 **Blocked.** Provider status pages, vendor escalation contacts and quota dashboards depend on
 the pilot provider choice.
