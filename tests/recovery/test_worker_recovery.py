@@ -7,6 +7,7 @@ import threading
 from unittest import TestCase, main
 
 from gateway.workers.ports import StaleLease
+from gateway.workers.worker import Worker
 from gateway.workflows.lifecycle import State
 from gateway.workflows.retry import ConnectorGuarantees, RetryPolicy
 
@@ -196,6 +197,15 @@ class AuthorityAndOutageTests(TestCase):
         self.assertEqual(resolution(final), "verified_completion")
         self.assertEqual((final.attempt_count, gw.provider.keys_sent), (3, [operation.operation_key]))
 
+    def test_settle_window_starts_at_the_dispatch_that_could_have_committed(self):
+        gw = Gateway({"dispatch_script": ["throttle", "timeout_after_commit"], "lookup_script": ["lag"]})
+        operation = gw.enqueue()
+        self.assertIsNone(gw.worker().dispatch_once().first_dispatched_at)
+        gw.drain()
+        final = gw.get(operation)
+        self.assertEqual((final.state, final.verify_attempts), (State.VERIFIED, 2))
+        self.assertEqual(gw.provider.writes, 1)
+
     def test_throttling_past_the_attempt_limit_aborts(self):
         gw = Gateway({"dispatch_script": ["throttle"] * 3})
         operation = gw.enqueue()
@@ -215,6 +225,13 @@ class AuthorityAndOutageTests(TestCase):
         gw.authority.writes_enabled = False
         self.assertIs(gw.worker("operator").reconcile(operation.tenant_id, operation.id).state, State.VERIFIED)
         self.assertEqual(gw.provider.writes, 1)
+
+    def test_reconciling_an_escalated_mismatch_leaves_it_with_the_operator(self):
+        gw = Gateway({"dispatch_script": ["timeout_after_commit"], "lookup_script": ["mismatch", "mismatch"]})
+        operation = gw.enqueue()
+        gw.drain()
+        reread = gw.worker("operator").reconcile(operation.tenant_id, operation.id)
+        self.assertEqual((reread.state, reread.last_error_class), (State.ESCALATED, "verification_mismatch"))
 
     def test_only_escalated_work_accepts_an_operator_finding(self):
         gw = Gateway({"dispatch_script": ["timeout_after_commit"], "lookup_script": ["mismatch"]})
@@ -257,6 +274,26 @@ class AuthorityAndOutageTests(TestCase):
         held = gw.worker().dispatch_once()
         self.assertEqual((held.state, held.last_error_class), (State.PREPARED, "version_unsupported"))
         self.assertEqual(gw.provider.writes, 0)
+
+    def test_unregistered_pinned_connector_holds_and_verification_waits(self):
+        gw = Gateway({"dispatch_script": ["timeout_after_commit"]})
+        held = gw.enqueue()
+        worker = Worker(gw.store, {}, gw.authority, gw.clock, owner="w1")
+        self.assertEqual((worker.dispatch_once().state, gw.get(held).last_error_class),
+                         (State.PREPARED, "connector_unavailable"))
+        gw.clock.advance(60)
+        gw.worker().dispatch_once()
+        gw.clock.advance(60)
+        self.assertEqual(worker.verify_once().last_error_class, "verification_unavailable")
+        self.assertIs(gw.get(held).state, State.UNKNOWN)
+        self.assertEqual(gw.provider.writes, 1)
+
+    def test_abort_reports_the_permanent_reason_not_a_hold(self):
+        gw = Gateway({"guarantees": ConnectorGuarantees(False, True, 60)})
+        operation = gw.enqueue()
+        gw.authority.writes_enabled = False
+        aborted = gw.worker().dispatch_once()
+        self.assertEqual((aborted.state, aborted.last_error_class), (State.ABORTED, "connector_not_idempotent"))
 
     def test_connector_without_idempotency_cannot_dispatch_autonomously(self):
         gw = Gateway({"guarantees": ConnectorGuarantees(False, True, 60)})

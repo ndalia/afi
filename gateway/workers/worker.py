@@ -9,12 +9,13 @@ from datetime import datetime, timedelta
 import logging
 
 from gateway.workflows.lifecycle import Event, State
-from gateway.workflows.preflight import disposition, violations
+from gateway.workflows.preflight import HOLD, disposition, violations
 from gateway.workflows.retry import ConnectorGuarantees, Decision, Outcome, RetryPolicy, decide_dispatch, decide_verification
 
 from .ports import AuthoritySource, DispatchResult, Lease, LookupResult, Operation, OperationConnector, OperationStore, StaleLease
 
 log = logging.getLogger(__name__)
+UNREGISTERED = ConnectorGuarantees(idempotent_by_key=False, lookup_by_key=False)
 
 
 class Worker:
@@ -30,15 +31,19 @@ class Worker:
             return None
         operation, lease = claim
         now = self.clock()
-        writer = self.connectors[operation.write_connector_id]
-        verifier = self.connectors[operation.verify_connector_id]
+        writer = self.connectors.get(operation.write_connector_id)
+        verifier = self.connectors.get(operation.verify_connector_id)
         found = violations(self.authority.facts(operation, now))
-        blocker = ConnectorGuarantees(writer.guarantees.idempotent_by_key,
-                                      verifier.guarantees.lookup_by_key).autonomous_write_blocker()
-        found += [blocker] if blocker else []
+        if writer is None or verifier is None:
+            found.append("connector_unavailable")
+        else:
+            blocker = ConnectorGuarantees(writer.guarantees.idempotent_by_key,
+                                          verifier.guarantees.lookup_by_key).autonomous_write_blocker()
+            found += [blocker] if blocker else []
         action = disposition(found)
         if action == "abort":
-            return self.store.transition(lease, State.PREPARED, Event.PREFLIGHT_FAILED, now, last_error_class=found[0])
+            reason = next(reason for reason in found if reason not in HOLD)
+            return self.store.transition(lease, State.PREPARED, Event.PREFLIGHT_FAILED, now, last_error_class=reason)
         if action == "hold":
             return self.store.schedule(lease, now + timedelta(seconds=self.policy.hold_delay_seconds), now,
                                        last_error_class=found[0])
@@ -54,7 +59,11 @@ class Worker:
                                    policy=self.policy, retry_after_seconds=result.retry_after_seconds)
         if decision.event is Event.PROVIDER_ACCEPTED:
             decision = Decision(decision.event, retry_in_seconds=0)
-        return self._apply(lease, operation, decision, provider_ref=result.provider_ref or operation.provider_ref)
+        fields = {"provider_ref": result.provider_ref or operation.provider_ref}
+        if decision.event is Event.NOT_SENT:
+            # Nothing reached the provider, so the settle window starts at the next dispatch.
+            fields["first_dispatched_at"] = None
+        return self._apply(lease, operation, decision, **fields)
 
     def verify_once(self) -> Operation | None:
         claim = self.store.claim("verify", self.clock(), self.lease_seconds, self.owner)
@@ -81,8 +90,10 @@ class Worker:
         if operation.state is State.DISPATCHING:
             operation = self.store.transition(lease, State.DISPATCHING, Event.LEASE_EXPIRED, self.clock(),
                                               last_error_class="lease_expired")
-        verifier = self.connectors[operation.verify_connector_id]
+        verifier = self.connectors.get(operation.verify_connector_id)
         try:
+            if verifier is None:
+                raise LookupError(f"verify connector {operation.verify_connector_id} is not registered")
             result = verifier.lookup(operation)
         except Exception:
             log.exception("lookup of %s raised; verifier unavailable", operation.id)
@@ -92,7 +103,7 @@ class Worker:
         decision = decide_verification(
             result.outcome, state=operation.state, operation_id=operation.id, attempt=attempt,
             seconds_since_dispatch=(now - (operation.first_dispatched_at or now)).total_seconds(),
-            guarantees=verifier.guarantees, policy=self.policy)
+            guarantees=verifier.guarantees if verifier else UNREGISTERED, policy=self.policy)
         return self._apply(lease, operation, decision, verify_attempts=attempt,
                            provider_ref=result.provider_ref or operation.provider_ref)
 

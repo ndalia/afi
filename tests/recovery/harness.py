@@ -33,7 +33,8 @@ class Clock:
 class FakeProvider:
     """A provider that stores one record per operation key and follows a script of dispatch behaviours.
 
-    ok, reject, throttle, crash_before_send, crash_after_commit, timeout_after_commit, timeout_before_commit
+    ok, reject, throttle, crash_before_send, crash_after_commit, timeout_after_commit, timeout_before_commit;
+    lookups follow read, outage, mismatch, lag (a committed record not yet visible).
     """
 
     def __init__(self, clock: Clock, *, dispatch_script=(), lookup_script=(),
@@ -74,7 +75,7 @@ class FakeProvider:
         if step == "outage":
             raise ConnectionError("verifier unavailable")
         record = self.records.get(operation.operation_key)
-        if not record:
+        if not record or step == "lag":
             return LookupResult(Outcome.ABSENT)
         if step == "mismatch" or record["order_id"] != operation.request["order_id"]:
             return LookupResult(Outcome.INVALID_EVIDENCE)

@@ -19,7 +19,8 @@ There is one design: a transactional outbox drained by workers. No workflow engi
 1. The intent transaction that accepts or approves a plan inserts the operation row (`prepared`,
    `next_attempt_at = now`) with its operation key, pinned `write_connector_id`,
    `verify_connector_id`, workflow version and connector version. `enqueue` is idempotent per
-   `(tenant_id, operation_key)`, so duplicate delivery returns the existing row.
+   `(tenant_id, operation_key)`, so duplicate delivery returns the existing row; reusing a key with a
+   different request raises `IdempotencyConflict`.
 2. A worker `claim`s a due row (`FOR UPDATE SKIP LOCKED` in PostgreSQL). The claim sets
    `lease_owner` and `lease_expires_at` and increments `lease_token`, the fencing token.
 3. The worker runs preflight (below). It then writes `prepared -> dispatching` with a
@@ -85,7 +86,8 @@ The connector boundary (01) raises five classes. `gateway/workflows/retry.py` ma
 | `VerificationUnavailable` | treated as ambiguous | retry with backoff, then `escalated` |
 
 Absence is confirmed only when the connector descriptor sets `absence_authoritative_after_seconds`
-and that long has passed since `first_dispatched_at`. Before then, absence is retried like an
+and that long has passed since `first_dispatched_at`, the dispatch that could have committed (a
+`SafePreDispatchFailure` clears it, since nothing reached the provider). Before then, absence is retried like an
 outage. With no setting, absence never proves failure and the operation escalates. Verification is
 bounded by `max_verification_attempts` and `max_unresolved_age_seconds`. Backoff is exponential
 with jitter derived from the operation id and attempt, so it is reproducible and bounded.
@@ -99,8 +101,9 @@ refused for autonomous dispatch (`connector_not_idempotent` / `connector_cannot_
 delegation grant and scope (02's request-free `revalidate(tenant_id, grant_id, capability, now)`),
 the writes kill switch, the pinned workflow and connector versions, an exact approval bound to the
 current plan hash and not expired, an unchanged policy version, current eligibility, and the
-customer's fee constraint. The kill switch and unsupported versions **hold** the row in `prepared`.
-Every other violation **aborts** it with that code. A hold never hides an abort.
+customer's fee constraint. The kill switch, unsupported versions and an unregistered pinned connector **hold** the row in
+`prepared`. Every other violation **aborts** it with that code. A hold never hides an abort, and an
+aborted row records the abort's reason, never a hold reason.
 
 In PostgreSQL, the preflight reads and the `dispatching` compare-and-set must run in one
 transaction. The remaining window is revocation that lands after the marker commits and before the
