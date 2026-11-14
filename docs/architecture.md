@@ -2,6 +2,8 @@
 
 This document explains the runnable starter and the intended production evolution. The product requirements are in `prd.md`. The starter is a deterministic business workflow service. It contains no language-model planner and does not run an autonomous agent.
 
+**Expanded target architecture:** [Company agent behind MCP](company-agent-platform.md) defines the company-side runtime and all six product pillars; [website connections and testing](website-integrations.md) defines integration onboarding, connection readiness, capability bindings, and the lab. These supersede the narrower future-feature sequencing below, while the starter implementation description remains accurate. MCP is a core inbound interface; REST and MCP call the same authorized service. A bounded planner coordinates typed capabilities, while deterministic policy, approval, execution, and verification enforce authority. Website discovery, credentials, and published capability readiness remain distinct.
+
 ## 1 System boundary
 
 An external agent asks for a supported outcome. The gateway owns validation, permission checks, business policy, approval binding, execution records, and verification. A connector owns the provider-specific mechanics. The provider remains the authority for business state.
@@ -32,7 +34,9 @@ Discovery is a separate read path: the agent fetches available capability schema
 | `gateway/app.py` | FastAPI routes, HTTP authentication dependencies, body-size limit, OpenAPI, static console |
 | `gateway/models.py` | Strict request models, capability inputs, response schemas |
 | `gateway/auth.py` | Fixed demo principal mappings and local rate limiting |
-| `gateway/config.py` | Demo settings, cache TTL, approval TTL, request limit, database location |
+| `gateway/config.py` | Demo settings, cache TTL, approval TTL, request and log limits, database location |
+| `gateway/limits/` | Per-principal and per-tenant request windows, bounded in-flight writes per tenant, fail-closed writes when the limit store is unavailable |
+| `gateway/observability/` | Request ids (`X-Request-ID`), redacted JSON access logs |
 | `gateway/engine.py` | Capability discovery, policy, intent lifecycle, cache, approval, operation preparation, reconciliation |
 | `gateway/connectors.py` | Commerce connector interface and deterministic mock return provider |
 | `gateway/db.py` | SQLite schema, transactions, fixture seeding, canonical JSON |
@@ -40,7 +44,7 @@ Discovery is a separate read path: the agent fetches available capability schema
 
 The demo uses SQLite for both gateway records and simulated commerce state. Read capabilities access those fixture tables. The connector abstraction focuses on the write and verification boundary. When adding a live provider, introduce adapter methods for reads and ownership evidence rather than replacing local SQL piecemeal throughout the engine.
 
-The process uses an application lock and SQLite transactions. Its local rate limiter is in memory and resets on restart. Database-backed intents, operations, events, returns, and idempotency records persist across restart. There is no background worker, automatic scheduled reconciliation, production login, or distributed concurrency controller.
+The process uses an application lock and SQLite transactions. Its request limits are in memory and reset on restart; a shared store must implement `WindowBackend` and raise `LimiterUnavailable` when it cannot decide, which rejects writes with `503 limiter_unavailable` while reads and reconciliation continue. Database-backed intents, operations, events, returns, and idempotency records persist across restart. There is no background worker, automatic scheduled reconciliation, production login, or distributed concurrency controller.
 
 ## 3 Actual persistence model
 
