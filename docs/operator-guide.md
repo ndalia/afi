@@ -37,7 +37,9 @@ If a decision or submit response is lost in transit, the console says the action
 | Policies | `GET /v1/policies`, `PATCH /v1/policies` (optimistic `version`) | operator |
 | Playground | `POST /v1/intents` with `Idempotency-Key` | agent |
 
-Company setup reads `GET /v1/workspace` from the company profiles ([#14](https://github.com/ndalia/afi/pull/14)). A tenant with no profile shows *No company profile yet*; any other failure shows *Company setup unavailable* and the rest of the console works as before. Pending contracts: enforcement of the operator permissions defined in [#10](https://github.com/ndalia/afi/pull/10) (identity bot 02 will add per-route `permission_required` 403s, narrower demo operator keys and `GET /v1/session`; per-role browser tests are blocked until then), and server-side pagination, filtering and case ownership. Until those merge, the console shows a single demo workspace and the existing operator role.
+Company setup reads `GET /v1/workspace` from the company profiles ([#14](https://github.com/ndalia/afi/pull/14)). A tenant with no profile shows *No company profile yet*; any other failure shows *Company setup unavailable* and the rest of the console works as before. Pending contracts: server-side pagination, filtering and case ownership. Until those merge, the console shows a single demo workspace.
+
+Operator roles: after sign-in the console reads `GET /v1/session` and shows the session's permissions under the operator name. It refreshes them on every load, because the gateway decides them. A `viewer` reads every page and opens journeys, but sees no Approve, Deny or Verify buttons; the dialog says these need `reviewer`. A `reviewer` can approve, deny and reconcile. The policy form is read-only without `policy_editor`. A `permission_required` 403 that arrives anyway, for example after a permission is revoked mid-session, is shown in place and changes nothing. Local demo keys: `demo-viewer-key` (viewer), `demo-reviewer-key` (viewer and reviewer) and `demo-operator-key` (every permission).
 
 ## Open decisions (not invented here)
 
