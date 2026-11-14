@@ -50,10 +50,10 @@ def profile(**changes):
         "tenant_id": "acme", "display_name": "Acme", "environment": "sandbox", "currency": "USD",
         "capabilities": ["products.search", "orders.track", "returns.create"],
         "connectors": [
-            {"id": "acme-erp", "kind": "erp", "provider": "Acme ERP", "roles": ["read"]},
+            {"id": "acme-erp", "kind": "erp", "provider": "Acme ERP", "roles": ["read"], "credential_ref": "ACME_TOKEN"},
             {"id": "acme-zap", "kind": "hook", "provider": "Zapier", "roles": ["write"],
              "credential_ref": "ACME_ZAP_TOKEN"},
-            {"id": "acme-oms", "kind": "system-of-record", "provider": "Acme OMS", "roles": ["write", "verify"]},
+            {"id": "acme-oms", "kind": "system-of-record", "provider": "Acme OMS", "roles": ["write", "verify"], "credential_ref": "ACME_TOKEN"},
         ],
         "bindings": {"read": "acme-erp", "write": "acme-zap", "verify": "acme-oms"},
     }
@@ -61,7 +61,7 @@ def profile(**changes):
 
 
 def build(value, credentials=None):
-    secrets = {"ACME_ZAP_TOKEN": "test-token"} if credentials is None else credentials
+    secrets = {"ACME_ZAP_TOKEN": "test-token", "ACME_TOKEN": "t"} if credentials is None else credentials
     return ConnectorRegistry.from_profile(value, FACTORIES, credentials=secrets.get)
 
 
@@ -87,11 +87,11 @@ class RegistryTests(TestCase):
         rebound = build(profile(capability_bindings={"returns.create": {"verify": "acme-oms"}},
                                 connectors=profile()["connectors"] + [
                                     {"id": "acme-oms-2", "kind": "system-of-record", "provider": "New OMS",
-                                     "roles": ["verify"]}]))
+                                     "roles": ["verify"], "credential_ref": "ACME_TOKEN"}]))
         verifier = rebound.tenant("acme").pinned_verifier(pin)
         self.assertEqual(verifier.spec.id, "acme-oms")
         without = profile(connectors=[c for c in profile()["connectors"] if c["id"] != "acme-oms"] + [
-            {"id": "acme-oms-2", "kind": "system-of-record", "provider": "New OMS", "roles": ["write", "verify"]}],
+            {"id": "acme-oms-2", "kind": "system-of-record", "provider": "New OMS", "roles": ["write", "verify"], "credential_ref": "ACME_TOKEN"}],
             bindings={"read": "acme-erp", "write": "acme-zap", "verify": "acme-oms-2"})
         with self.assertRaises(ConnectorUnavailable):
             build(without).tenant("acme").pinned_verifier(pin)
@@ -101,44 +101,43 @@ class RegistryTests(TestCase):
     def test_repointed_connector_id_does_not_serve_pinned_operations(self):
         pin = build(profile()).tenant("acme").pin("returns.create")
         connectors = [c for c in profile()["connectors"] if c["id"] != "acme-oms"] + [
-            {"id": "acme-oms", "kind": "system-of-record", "provider": "Other OMS", "roles": ["write", "verify"]}]
+            {"id": "acme-oms", "kind": "system-of-record", "provider": "Other OMS", "roles": ["write", "verify"], "credential_ref": "ACME_TOKEN"}]
         repointed = build(profile(connectors=connectors)).tenant("acme")
         with self.assertRaises(ConnectorUnavailable):
             repointed.pinned_verifier(pin)
         self.assertEqual(repointed.pinned_writer(pin).spec.id, "acme-zap")
         verify_only = [c for c in profile()["connectors"] if c["id"] != "acme-oms"] + [
-            {"id": "acme-oms", "kind": "system-of-record", "provider": "Acme OMS", "roles": ["verify"]}]
+            {"id": "acme-oms", "kind": "system-of-record", "provider": "Acme OMS", "roles": ["verify"], "credential_ref": "ACME_TOKEN"}]
         narrowed = build(profile(connectors=verify_only, bindings={"read": "acme-erp", "write": "acme-zap",
                                                                     "verify": "acme-oms"})).tenant("acme")
         self.assertEqual(narrowed.pinned_verifier(pin).spec.id, "acme-oms")
 
     def test_tenants_are_isolated(self):
         other = profile(tenant_id="globex", capabilities=["products.search"],
-                        connectors=[{"id": "globex-erp", "kind": "erp", "provider": "Globex", "roles": ["read"]}],
+                        connectors=[{"id": "globex-erp", "kind": "erp", "provider": "Globex", "roles": ["read"], "credential_ref": "ACME_TOKEN"}],
                         bindings={"read": "globex-erp"})
         registry = ConnectorRegistry.from_profiles([profile(), other], FACTORIES,
-                                                   credentials={"ACME_ZAP_TOKEN": "t"}.get)
+                                                   credentials={"ACME_ZAP_TOKEN": "t", "ACME_TOKEN": "t"}.get)
         self.assertEqual(registry.tenant_ids, {"acme", "globex"})
         with self.assertRaises(ConnectorUnavailable):
             registry.tenant("globex").writer("returns.create")
         with self.assertRaises(ConnectorUnavailable):
             registry.tenant("initech")
         with self.assertRaises(ConnectorConfigError):
-            ConnectorRegistry.from_profiles([profile(), profile()], FACTORIES, credentials={"ACME_ZAP_TOKEN": "t"}.get)
+            ConnectorRegistry.from_profiles([profile(), profile()], FACTORIES, credentials={"ACME_ZAP_TOKEN": "t", "ACME_TOKEN": "t"}.get)
 
     def test_unsafe_profiles_fail_closed(self):
         connectors = profile()["connectors"]
         cases = {
-            "missing credential": (profile(), {}),
             "unknown kind": (profile(connectors=connectors + [
-                {"id": "x", "kind": "ftp", "provider": "x", "roles": ["read"]}]), None),
+                {"id": "x", "kind": "ftp", "provider": "x", "roles": ["read"], "credential_ref": "ACME_TOKEN"}]), None),
             "unbound role": (profile(bindings={"read": "acme-erp", "write": "acme-zap"}), None),
             "role not declared": (profile(bindings={"read": "acme-zap", "write": "acme-zap", "verify": "acme-oms"}), None),
             "role not implemented": (profile(connectors=[
-                {"id": "acme-erp", "kind": "erp", "provider": "Acme ERP", "roles": ["read", "verify"]},
+                {"id": "acme-erp", "kind": "erp", "provider": "Acme ERP", "roles": ["read", "verify"], "credential_ref": "ACME_TOKEN"},
                 *connectors[1:]], bindings={"read": "acme-erp", "write": "acme-zap", "verify": "acme-erp"}), None),
             "write without idempotency": (profile(connectors=connectors + [
-                {"id": "raw", "kind": "unsafe", "provider": "Webhook", "roles": ["write"]}],
+                {"id": "raw", "kind": "unsafe", "provider": "Webhook", "roles": ["write"], "credential_ref": "ACME_TOKEN"}],
                 bindings={"read": "acme-erp", "write": "raw", "verify": "acme-oms"}), None),
             "unknown capability": (profile(capabilities=["refunds.issue"]), None),
             "override for unoffered capability": (profile(capabilities=["products.search"],
@@ -151,8 +150,21 @@ class RegistryTests(TestCase):
         factories = {**FACTORIES, "demo": Reader}
         for name, (value, credentials) in cases.items():
             with self.subTest(name), self.assertRaises(ConnectorConfigError):
-                secrets = {"ACME_ZAP_TOKEN": "t"} if credentials is None else credentials
+                secrets = {"ACME_ZAP_TOKEN": "t", "ACME_TOKEN": "t"} if credentials is None else credentials
                 ConnectorRegistry.from_profile(value, factories, credentials=secrets.get)
+
+    def test_disabled_or_uncredentialed_connectors_fail_closed_for_that_company_only(self):
+        connectors = [{**c, "enabled": False} if c["id"] == "acme-oms" else c for c in profile()["connectors"]]
+        acme = build(profile(connectors=connectors)).tenant("acme")
+        self.assertEqual(acme.status, {"acme-erp": "configured", "acme-zap": "configured", "acme-oms": "disabled"})
+        self.assertFalse(acme.available("returns.create"))
+        self.assertTrue(acme.available("orders.track"))
+        with self.assertRaises(ConnectorUnavailable):
+            acme.pin("returns.create")
+        uncredentialed = build(profile(), {"ACME_TOKEN": "t"}).tenant("acme")
+        self.assertEqual(uncredentialed.status["acme-zap"], "missing_credentials")
+        with self.assertRaises(ConnectorUnavailable):
+            uncredentialed.writer("returns.create")
 
     def test_demo_connector_is_allowed_in_mock_environment(self):
         value = profile(environment="mock", capabilities=["products.search"],

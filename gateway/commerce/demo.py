@@ -95,9 +95,9 @@ def demo_profile(tenant_id: str) -> dict:
     """A mock-environment profile binding every capability to the local fixture connector."""
     return {"tenant_id": tenant_id, "display_name": tenant_id, "environment": "mock", "currency": "USD",
             "capabilities": ["products.search", "orders.track", "returns.create"],
-            "connectors": [{"id": "demo", "kind": "demo", "provider": DemoConnector.provider,
+            "connectors": [{"id": "demo_commerce", "kind": "demo", "provider": DemoConnector.provider,
                             "roles": ["read", "write", "verify"]}],
-            "bindings": {"read": "demo", "write": "demo", "verify": "demo"}}
+            "bindings": {"read": "demo_commerce", "write": "demo_commerce", "verify": "demo_commerce"}}
 
 
 def demo_factories(store: Store) -> dict:

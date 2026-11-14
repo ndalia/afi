@@ -11,15 +11,12 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import os
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 
-from .contract import (CAPABILITY_ROLES, CONTRACT_VERSION, ROLE_PROTOCOLS, CommerceReader,
-                       Guarantees, ReturnVerifier, ReturnWriter, Role)
-
-MOCK_ONLY_KINDS = frozenset({"demo"})
-SUPPORTED_CURRENCIES = frozenset({"USD"})
+from ..company import CAPABILITY_ROLES, CompanyProfile, ConnectorConfig
+from .contract import CONTRACT_VERSION, ROLE_PROTOCOLS, CommerceReader, Guarantees, ReturnVerifier, ReturnWriter, Role
 
 
 class ConnectorConfigError(ValueError):
@@ -27,31 +24,7 @@ class ConnectorConfigError(ValueError):
 
 
 class ConnectorUnavailable(LookupError):
-    """No connector is bound for this tenant, capability and role."""
-
-
-class _Spec(BaseModel):
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-
-class ConnectorSpec(_Spec):
-    id: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_.-]+$")
-    kind: str = Field(min_length=1)
-    provider: str = Field(min_length=1)
-    roles: frozenset[Role]
-    settings: dict[str, Any] = Field(default_factory=dict)
-    credential_ref: str | None = None
-
-
-class ProfileView(_Spec):
-    """The subset of a company profile the connector registry depends on."""
-    tenant_id: str = Field(min_length=1)
-    environment: Literal["mock", "sandbox", "live"]
-    currency: str
-    capabilities: list[str]
-    connectors: list[ConnectorSpec]
-    bindings: dict[Role, str] = Field(default_factory=dict)
-    capability_bindings: dict[str, dict[Role, str]] = Field(default_factory=dict)
+    """No usable connector is bound for this tenant, capability and role."""
 
 
 @dataclass(frozen=True)
@@ -59,20 +32,24 @@ class ConnectorDescriptor:
     id: str
     kind: str
     provider: str
-    roles: frozenset[Role]
+    roles: frozenset[str]
     environment: str
     guarantees: Guarantees
     fingerprint: str
     contract_version: str = CONTRACT_VERSION
 
 
-def fingerprint(spec: ConnectorSpec) -> str:
+def fingerprint(connector: ConnectorConfig) -> str:
     """Identifies what a connector id points at, so a repointed id is not mistaken for the original."""
-    identity = spec.model_dump(mode="json", exclude={"id", "roles"})
+    identity = connector.model_dump(mode="json", exclude={"id", "roles", "enabled"})
     return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:32]
 
 
-Factory = Callable[[ConnectorSpec, str | None], Any]
+def _role(role: Role | str) -> str:
+    return Role(role).value
+
+
+Factory = Callable[[ConnectorConfig, str | None], Any]
 CredentialLookup = Callable[[str], str | None]
 
 
@@ -83,107 +60,106 @@ class TenantConnectors:
     currency: str
     capabilities: frozenset[str]
     descriptors: dict[str, ConnectorDescriptor]
+    status: dict[str, str]
     _instances: dict[str, Any] = field(repr=False)
-    _bindings: dict[tuple[str, Role], str] = field(repr=False)
+    _bindings: dict[tuple[str, str], str] = field(repr=False)
 
     @classmethod
-    def from_profile(cls, profile: Mapping[str, Any], factories: Mapping[str, Factory], *,
+    def from_profile(cls, profile: CompanyProfile | Mapping[str, Any], factories: Mapping[str, Factory], *,
                      credentials: CredentialLookup = os.environ.get) -> "TenantConnectors":
-        try:
-            view = ProfileView.model_validate(profile)
-        except ValidationError as exc:
-            raise ConnectorConfigError(f"Invalid company profile: {exc.errors(include_url=False)}") from exc
-        tenant = view.tenant_id
-        if view.currency not in SUPPORTED_CURRENCIES:
-            raise ConnectorConfigError(f"{tenant}: currency {view.currency} is not supported yet")
-        instances, descriptors = {}, {}
-        for spec in view.connectors:
-            if spec.id in instances:
-                raise ConnectorConfigError(f"{tenant}: duplicate connector id {spec.id}")
-            if spec.kind not in factories:
-                raise ConnectorConfigError(f"{tenant}: no factory for connector kind {spec.kind}")
-            if spec.kind in MOCK_ONLY_KINDS and view.environment != "mock":
-                raise ConnectorConfigError(f"{tenant}: {spec.kind} connectors are mock-only")
-            credential = None
-            if spec.credential_ref:
-                credential = credentials(spec.credential_ref)
-                if not credential:
-                    raise ConnectorConfigError(f"{tenant}: credential {spec.credential_ref} for {spec.id} is not set")
-            instance = factories[spec.kind](spec, credential)
+        """Bind a validated company profile. Static checks live in CompanyProfile; these are runtime ones.
+
+        A disabled or uncredentialed connector is left unbound, so only that company's
+        capabilities using it fail closed (ConnectorUnavailable).
+        """
+        if not isinstance(profile, CompanyProfile):
+            try:
+                profile = CompanyProfile.model_validate(profile)
+            except ValidationError as exc:
+                raise ConnectorConfigError(f"Invalid company profile: {exc.errors(include_url=False)}") from exc
+        tenant = profile.tenant_id
+        instances, descriptors, status = {}, {}, {}
+        for connector in profile.connectors:
+            if connector.kind not in factories:
+                raise ConnectorConfigError(f"{tenant}: no factory for connector kind {connector.kind}")
+            credential = credentials(connector.credential_ref) if connector.credential_ref else None
+            if not connector.enabled:
+                status[connector.id] = "disabled"
+                continue
+            if connector.kind != "demo" and not credential:
+                status[connector.id] = "missing_credentials"
+                continue
+            instance = factories[connector.kind](connector, credential)
             guarantees = getattr(instance, "guarantees", None)
             if not isinstance(guarantees, Guarantees):
-                raise ConnectorConfigError(f"{tenant}: connector {spec.id} does not declare its guarantees")
-            for role in spec.roles:
+                raise ConnectorConfigError(f"{tenant}: connector {connector.id} does not declare its guarantees")
+            for role in connector.roles:
                 if not isinstance(instance, ROLE_PROTOCOLS[role]):
-                    raise ConnectorConfigError(f"{tenant}: connector {spec.id} does not implement the {role.value} role")
-            instances[spec.id] = instance
-            descriptors[spec.id] = ConnectorDescriptor(spec.id, spec.kind, spec.provider, spec.roles,
-                                                       view.environment, guarantees, fingerprint(spec))
+                    raise ConnectorConfigError(f"{tenant}: connector {connector.id} does not implement the {role} role")
+            instances[connector.id] = instance
+            status[connector.id] = "configured"
+            descriptors[connector.id] = ConnectorDescriptor(connector.id, connector.kind, connector.provider,
+                                                            frozenset(connector.roles), profile.environment,
+                                                            guarantees, fingerprint(connector))
         bindings = {}
-        for capability in view.capabilities:
-            if capability not in CAPABILITY_ROLES:
-                raise ConnectorConfigError(f"{tenant}: unknown capability {capability}")
-            overrides = view.capability_bindings.get(capability, {})
+        for capability in profile.capabilities:
             for role in CAPABILITY_ROLES[capability]:
-                connector_id = overrides.get(role) or view.bindings.get(role)
-                if not connector_id:
-                    raise ConnectorConfigError(f"{tenant}: {capability} has no {role.value} connector")
-                descriptor = descriptors.get(connector_id)
-                if not descriptor or role not in descriptor.roles:
-                    raise ConnectorConfigError(f"{tenant}: {connector_id} is not a {role.value} connector")
-                cls._check_write_safety(tenant, capability, role, descriptor)
-                bindings[(capability, role)] = connector_id
-        unknown = set(view.capability_bindings) - set(view.capabilities)
-        if unknown:
-            raise ConnectorConfigError(f"{tenant}: bindings for capabilities not offered: {sorted(unknown)}")
-        return cls(tenant, view.environment, view.currency, frozenset(view.capabilities),
-                   descriptors, instances, bindings)
+                descriptor = descriptors.get(profile.binding(capability, role))
+                if descriptor is not None:
+                    cls._check_write_safety(tenant, capability, role, descriptor)
+                    bindings[(capability, role)] = descriptor.id
+        return cls(tenant, profile.environment, profile.currency, frozenset(profile.capabilities),
+                   descriptors, status, instances, bindings)
 
     @staticmethod
     def _check_write_safety(tenant, capability, role, descriptor):
         # Without these guarantees an uncertain write cannot be reconciled, so writes stay disabled.
-        if role is Role.WRITE and not descriptor.guarantees.idempotent_by_key:
+        if role == "write" and not descriptor.guarantees.idempotent_by_key:
             raise ConnectorConfigError(f"{tenant}: {descriptor.id} is not idempotent by operation key; "
                                        f"{capability} cannot write through it")
-        if role is Role.VERIFY and not descriptor.guarantees.lookup_by_key:
+        if role == "verify" and not descriptor.guarantees.lookup_by_key:
             raise ConnectorConfigError(f"{tenant}: {descriptor.id} cannot look up by operation key; "
                                        f"{capability} cannot be verified through it")
 
-    def binding(self, capability: str, role: Role) -> str:
+    def binding(self, capability: str, role: Role | str) -> str:
         try:
-            return self._bindings[(capability, role)]
+            return self._bindings[(capability, _role(role))]
         except KeyError:
-            raise ConnectorUnavailable(f"{self.tenant_id}: {capability} has no {role.value} connector") from None
+            raise ConnectorUnavailable(f"{self.tenant_id}: {capability} has no usable {_role(role)} connector") from None
+
+    def available(self, capability: str) -> bool:
+        return capability in self.capabilities and all(
+            (capability, role) in self._bindings for role in CAPABILITY_ROLES[capability])
 
     def reader(self, capability: str) -> CommerceReader:
-        return self._instances[self.binding(capability, Role.READ)]
+        return self._instances[self.binding(capability, "read")]
 
     def writer(self, capability: str) -> ReturnWriter:
-        return self._instances[self.binding(capability, Role.WRITE)]
+        return self._instances[self.binding(capability, "write")]
 
     def pin(self, capability: str) -> dict[str, str]:
         """The connector identities to store on an operation before it is dispatched."""
-        write, verify = self.binding(capability, Role.WRITE), self.binding(capability, Role.VERIFY)
+        write, verify = self.binding(capability, "write"), self.binding(capability, "verify")
         return {"write": write, "verify": verify, "contract_version": CONTRACT_VERSION,
                 "write_fingerprint": self.descriptors[write].fingerprint,
                 "verify_fingerprint": self.descriptors[verify].fingerprint}
 
     def pinned_writer(self, pin: Mapping[str, str]) -> ReturnWriter:
-        return self._pinned(pin, Role.WRITE)
+        return self._pinned(pin, "write")
 
     def pinned_verifier(self, pin: Mapping[str, str]) -> ReturnVerifier:
         """The verifier recorded on the operation, never the tenant's current binding.
 
         Fails if the pinned id now points at a different kind, provider, settings or credential.
         """
-        return self._pinned(pin, Role.VERIFY)
+        return self._pinned(pin, "verify")
 
-    def _pinned(self, pin: Mapping[str, str], role: Role):
-        connector_id = pin.get(role.value)
+    def _pinned(self, pin: Mapping[str, str], role: str):
+        connector_id = pin.get(role)
         descriptor = self.descriptors.get(connector_id)
         if (pin.get("contract_version") != CONTRACT_VERSION or descriptor is None
-                or role not in descriptor.roles or pin.get(f"{role.value}_fingerprint") != descriptor.fingerprint):
-            raise ConnectorUnavailable(f"{self.tenant_id}: pinned {role.value} connector {connector_id} is unavailable")
+                or role not in descriptor.roles or pin.get(f"{role}_fingerprint") != descriptor.fingerprint):
+            raise ConnectorUnavailable(f"{self.tenant_id}: pinned {role} connector {connector_id} is unavailable")
         return self._instances[connector_id]
 
 
@@ -192,7 +168,7 @@ class ConnectorRegistry:
         self._tenants = dict(tenants)
 
     @classmethod
-    def from_profile(cls, profile: Mapping[str, Any], factories: Mapping[str, Factory], *,
+    def from_profile(cls, profile: CompanyProfile | Mapping[str, Any], factories: Mapping[str, Factory], *,
                      credentials: CredentialLookup = os.environ.get) -> "ConnectorRegistry":
         return cls.from_profiles([profile], factories, credentials=credentials)
 

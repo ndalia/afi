@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
+from .. import company
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 CONTRACT_VERSION = "1"
@@ -19,11 +20,7 @@ class Role(str, Enum):
     VERIFY = "verify"
 
 
-CAPABILITY_ROLES: dict[str, frozenset[Role]] = {
-    "products.search": frozenset({Role.READ}),
-    "orders.track": frozenset({Role.READ}),
-    "returns.create": frozenset({Role.READ, Role.WRITE, Role.VERIFY}),
-}
+CAPABILITY_ROLES = company.CAPABILITY_ROLES
 
 
 @dataclass(frozen=True)
@@ -163,7 +160,7 @@ class ReturnVerifier(Protocol):
     def find_return(self, ctx: CommerceContext, operation_key: str) -> ReturnRecord | None: ...
 
 
-ROLE_PROTOCOLS = {Role.READ: CommerceReader, Role.WRITE: ReturnWriter, Role.VERIFY: ReturnVerifier}
+ROLE_PROTOCOLS = {"read": CommerceReader, "write": ReturnWriter, "verify": ReturnVerifier}
 
 R = TypeVar("R", bound=Record)
 
