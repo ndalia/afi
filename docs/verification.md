@@ -1,6 +1,6 @@
 # Verification report
 
-Recorded on 2026-11-13 against `main` at `f97264c` with Python 3.12.16, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1 and httpx 0.28.1. This report covers the local reference implementation only. It is not evidence of production readiness. Requirement-by-requirement results are in [acceptance-matrix.md](acceptance-matrix.md).
+Recorded on 2026-11-13 against `main` at `94d17b4` with Python 3.12.16, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1 and httpx 0.28.1. This report covers the local reference implementation only. It is not evidence of production readiness. Requirement-by-requirement results are in [acceptance-matrix.md](acceptance-matrix.md).
 
 ## What was run
 
@@ -12,8 +12,8 @@ python scripts/export_openapi.py && git diff --exit-code docs/openapi.json
 
 | Tree | Tests | Result |
 | --- | --- | --- |
-| `main` (includes company profiles [#14](https://github.com/ndalia/afi/pull/14) and their verification [#17](https://github.com/ndalia/afi/pull/17), PostgreSQL ledger [#18](https://github.com/ndalia/afi/pull/18), order guard [#21](https://github.com/ndalia/afi/pull/21)) | 157 | OK (skipped=26) |
-| `main` + isolation [#5](https://github.com/ndalia/afi/pull/5) + crash recovery [#8](https://github.com/ndalia/afi/pull/8) + evaluation [#13](https://github.com/ndalia/afi/pull/13), merged locally | 190 | OK (skipped=26) |
+| `main` (includes company profiles [#14](https://github.com/ndalia/afi/pull/14) and their verification [#17](https://github.com/ndalia/afi/pull/17), PostgreSQL ledger [#18](https://github.com/ndalia/afi/pull/18), order guard [#21](https://github.com/ndalia/afi/pull/21), HTTP connector [#19](https://github.com/ndalia/afi/pull/19)) | 168 | OK (skipped=26) |
+| `main` + isolation [#5](https://github.com/ndalia/afi/pull/5) + crash recovery [#8](https://github.com/ndalia/afi/pull/8) + evaluation [#13](https://github.com/ndalia/afi/pull/13), merged locally | 201 | OK (skipped=26) |
 
 The exported OpenAPI matched the committed `docs/openapi.json`. A fresh virtual environment installed the package with `gateway/static` (`app.js`, `index.html`, `styles.css`). The Starlette `TestClient` deprecation warning still appears and does not fail the run.
 
@@ -36,7 +36,7 @@ Verification owns these suites, separate from implementation owners' unit tests.
 
 ## Limits of this evidence
 
-- The demo provider shares the gateway's SQLite file, so its "independent" table does not prove behavior against a separate provider, network partitions or a real consistency model. Brief 01's fake provider (#19) is needed for that.
+- The demo provider shares the gateway's SQLite file, so its "independent" table does not prove behavior against a separate provider, network partitions or a real consistency model. Brief 01's fake provider is now on `main` (#19), but no verification suite drives it yet.
 - The 26 skipped tests need a disposable PostgreSQL server (`GATEWAY_TEST_POSTGRES_DSN`), the identity contracts (02) or the `postgres` extra, so verification has not run the PostgreSQL ledger.
 - Not run: the durable worker (04, #15), browser UI tests (06), a real MCP or HTTP agent client (09), website discovery and Connection Lab (11, 12), knowledge, runtime, routing and optimization (13 to 16), and any provider sandbox (05).
 - No load or latency measurement was taken, so this report makes no performance or capacity claim.

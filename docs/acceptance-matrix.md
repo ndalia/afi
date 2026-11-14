@@ -2,7 +2,7 @@
 
 Requirement-to-evidence map for the agent gateway, kept by verification (brief 08). Interfaces, shared-file slots and open decisions are tracked in the [integration log](devin/integration-log.md), which lands with #6.
 
-Recorded on 2026-11-13 against `main` at `f97264c`, Python 3.12.16. Suites that are still in review are named by PR. A result counts only for the environment it ran in.
+Recorded on 2026-11-13 against `main` at `94d17b4`, Python 3.12.16. Suites that are still in review are named by PR. A result counts only for the environment it ran in.
 
 ## Evidence levels
 
@@ -24,13 +24,13 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 
 | Suite | Location | PR | Tests | Last observed |
 | --- | --- | --- | --- | --- |
-| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/`, `tests/commerce/`, `tests/persistence/` | on `main` | 130 | pass, 26 skipped locally (no PostgreSQL DSN, identity contracts or postgres extra) |
+| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/`, `tests/commerce/`, `tests/persistence/` | on `main` | 141 | pass, 26 skipped locally (no PostgreSQL DSN, identity contracts or postgres extra) |
 | Tenant and customer isolation | `tests/isolation/` | [#5](https://github.com/ndalia/afi/pull/5) | 16 | pass |
 | Cross-process crash recovery | `tests/e2e/test_crash_recovery.py`, `tests/e2e/_crash_child.py` | [#8](https://github.com/ndalia/afi/pull/8) | 5 | pass (F-01 fixed in [#21](https://github.com/ndalia/afi/pull/21)) |
 | Decision rules, approvals and concurrency | `tests/evaluation/` | [#13](https://github.com/ndalia/afi/pull/13) | 12 | pass |
 | Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | on `main` ([#17](https://github.com/ndalia/afi/pull/17)) | 27 | pass |
 
-With `main` plus #5, #8 and #13 merged locally, the suite reports `Ran 190 tests … OK (skipped=26)`; `main` alone reports `Ran 157 tests … OK (skipped=26)`. To reproduce, run `python -m unittest discover -s tests -v` on that tree.
+With `main` plus #5, #8 and #13 merged locally, the suite reports `Ran 201 tests … OK (skipped=26)`; `main` alone reports `Ran 168 tests … OK (skipped=26)`. To reproduce, run `python -m unittest discover -s tests -v` on that tree.
 
 ## PRD functional requirements (PRD §7)
 
@@ -76,11 +76,11 @@ Test names are unittest method names. `gw` is `tests/test_gateway.py`, `bd` is `
 | CP 03 | `/v1/workspace` and every other route leak no settings, URLs, refs or secrets | independent-local | `test_workspace_carries_no_settings_urls_or_credential_refs`, `test_no_other_route_echoes_profile_settings` | pass | — |
 | CP 04 | Inline secrets are rejected, including compound names and URL userinfo, and are never echoed (F-02, F-03 fixed in #14) | independent-local | `InlineSecretTests`, `test_rejected_inline_secret_is_not_echoed_in_startup_error` | pass | — |
 | CP 05 | Invalid, stray or shadowed bindings refuse startup | independent-local (subprocess) | `test_every_explicit_binding_must_name_a_connector_with_that_role`, `test_capability_binding_to_an_unknown_connector_refuses_startup`, `test_capability_binding_for_a_capability_that_is_not_enabled_refuses_startup` | pass | — |
-| CP 06 | Capability whose connector is missing its credential is hidden and refused | — | — | blocked | Needs 01's `http` kind (accepted by 00) |
+| CP 06 | Capability whose connector is missing its credential is hidden and refused | — | — | not run | 01's `http` kind is on `main` (#19); black-box test not written yet |
 
 ## Website and integration scenarios (brief 08, `docs/website-integrations.md` §9)
 
-None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, and the fixture set in brief 08 needs 01's fake provider (#19) and 11's and 12's fixtures.
+None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, and the fixture set in brief 08 needs 11's and 12's fixtures. 01's fake provider is on `main` (#19) but no verification suite drives it yet.
 
 | Area | Owner | Evidence needed | Result | Remaining gate |
 | --- | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, an
 | Capability readiness (missing scope, read-only, no verifier, unsupported op) | 12, 00 | fake-http | blocked | Connection Lab (12). Disabled-connector readiness is covered by OPS 02 |
 | Authorized read (customer A, forbidden B, cross-tenant, cache and replay) | 02, 15 | independent-local now, sandbox later | pass (local) / blocked (sandbox) | Provider-backed read (05) |
 | Dry run (eligible, missing fields, expired, zero fee, currency conflict) | 00 | independent-local | pass (local) | Repeat against fake-http (01) |
-| Write and verify with independent readback | 01, 05 | fake-http, sandbox | blocked | Provider outside gateway SQLite (01, #19); sandbox (05) |
+| Write and verify with independent readback | 01, 05 | fake-http, sandbox | not run | Independent suite against 01's fake provider (#19, on `main`); sandbox (05) |
 | Duplicate handling (same key, changed payload, concurrent) | 04 | independent-local | pass (local) | Provider-side dedup (05) |
 | Ambiguous write (timeout, commit then timeout, verifier outage) | 04 | independent-local | pass | fake-http injection (01) |
 | Restart and deployment | 04, 07 | independent-local | pass (one process) | Worker and API split (04), Postgres (03) |
@@ -124,7 +124,7 @@ The eight-step full-platform scenario and demonstrations A to D in brief 08 are 
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (157 on `main`, 190 with #5, #8 and #13; 26 skipped locally) |
+| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (168 on `main`, 201 with #5, #8 and #13; 26 skipped locally) |
 | OpenAPI drift | `python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` | pass, no diff |
 | Package install | `python -m pip install -e .` in a fresh venv | pass; `gateway/static` ships `app.js`, `index.html`, `styles.css` |
 | UI tests | — | not run (06) |
