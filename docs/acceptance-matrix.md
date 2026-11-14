@@ -1,8 +1,8 @@
 # Acceptance matrix
 
-Requirement-to-evidence map for the agent gateway, kept by verification (brief 08). Interfaces, shared-file slots and open decisions are tracked in the [integration log](devin/integration-log.md), which lands with #6.
+Requirement-to-evidence map for the agent gateway, kept by verification (brief 08). Interfaces, shared-file slots and open decisions are tracked in the [integration log](devin/integration-log.md).
 
-Recorded on 2026-11-13 against `main` at `d75f875`, Python 3.12.16. A result counts only for the environment it ran in.
+Recorded on 2026-11-13 against `main` at `9a884c2`, Python 3.12.16. A result counts only for the environment it ran in.
 
 ## Evidence levels
 
@@ -27,15 +27,16 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 | Tenant and customer isolation | `tests/isolation/` | 08 ([#5](https://github.com/ndalia/afi/pull/5)) | 16 | pass |
 | Cross-process crash recovery | `tests/e2e/test_crash_recovery.py`, `tests/e2e/_crash_child.py` | 08 ([#8](https://github.com/ndalia/afi/pull/8)) | 5 | pass (F-01 fixed in [#21](https://github.com/ndalia/afi/pull/21)) |
 | Decision rules, approvals and concurrency | `tests/evaluation/` | 08 ([#13](https://github.com/ndalia/afi/pull/13)) | 12 | pass |
-| Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | 08 ([#17](https://github.com/ndalia/afi/pull/17), this PR) | 31 | pass (F-04 fixed in #27) |
-| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/`, `tests/commerce/` | 00, 07 | 105 | pass |
-| Identity contracts | `tests/identity/` | 02 ([#10](https://github.com/ndalia/afi/pull/10), [#24](https://github.com/ndalia/afi/pull/24)) | 55 | pass |
+| Company profiles and `/v1/workspace` | `tests/e2e/test_company_profiles.py` | 08 ([#17](https://github.com/ndalia/afi/pull/17), [#23](https://github.com/ndalia/afi/pull/23), this PR) | 32 | pass (F-04 fixed in #27) |
+| `http` company through the running gateway, fake provider in its own process | `tests/e2e/test_http_company.py` | 08 (this PR) | 3 | pass |
+| Starter and platform unit tests | `tests/test_*.py`, `tests/operations/`, `tests/commerce/` | 00, 01, 07 | 127 | pass |
+| Identity contracts | `tests/identity/` | 02 ([#10](https://github.com/ndalia/afi/pull/10), [#24](https://github.com/ndalia/afi/pull/24)) | 58 | pass |
 | Durable execution | `tests/recovery/` | 04 ([#15](https://github.com/ndalia/afi/pull/15)) | 64 | pass |
 | HTTP connector against the fake provider in its own process | `tests/fake_provider/` | 01 ([#19](https://github.com/ndalia/afi/pull/19)) | 11 | pass |
-| PostgreSQL ledger | `tests/persistence/` | 03 ([#18](https://github.com/ndalia/afi/pull/18)) | 26 | skipped: no `GATEWAY_TEST_POSTGRES_DSN` (25) or `postgres` extra (1) |
-| Console in a browser | `tests/ui/` | 06 ([#9](https://github.com/ndalia/afi/pull/9), [#20](https://github.com/ndalia/afi/pull/20)) | 24 | pass in headless Chromium (Playwright 1.65.2); skipped without Playwright |
+| PostgreSQL ledger | `tests/persistence/` | 03 ([#18](https://github.com/ndalia/afi/pull/18)) | 62 | skipped: no `GATEWAY_TEST_POSTGRES_DSN` or `postgres` extra |
+| Console in a browser | `tests/ui/` | 06 ([#9](https://github.com/ndalia/afi/pull/9), [#20](https://github.com/ndalia/afi/pull/20), [#31](https://github.com/ndalia/afi/pull/31)) | 37 | pass in headless Chromium (Playwright 1.65.2); skipped without Playwright |
 
-On this branch (`main` at `d75f875` plus this PR) the suite reports `Ran 349 tests … OK (skipped=26)` with Playwright installed, and `skipped=50` without it. To reproduce, run `python -m unittest discover -s tests -v`.
+On this branch (`main` at `9a884c2` plus this PR) the suite reports `Ran 427 tests … OK (skipped=62)` with Playwright installed; every skip is a PostgreSQL test. Without Playwright the UI tests skip as well. To reproduce, run `python -m unittest discover -s tests -v`.
 
 ## PRD functional requirements (PRD §7)
 
@@ -76,12 +77,12 @@ Test names are unittest method names. `gw` is `tests/test_gateway.py`, `bd` is `
 
 | ID | Scenario | Evidence | Test (`cp`) | Result | Remaining gate |
 | --- | --- | --- | --- | --- | --- |
-| CP 01 | Unimplemented connector kind refuses startup, even when its credential is set | independent-local (subprocess) | `test_unimplemented_connector_kind_refuses_startup_even_with_credentials_present`, `test_one_unimplemented_company_refuses_the_whole_gateway`, `test_disabled_unimplemented_connector_still_refuses` | pass (re-run on `d75f875`) | `http` exists in `gateway/commerce` (#19), but `gateway/app.py` still loads only `demo`, so an `http` profile still refuses startup. When 01 wires the registry into the app, these tests need a kind that stays unimplemented |
+| CP 01 | A connector kind with no implementation refuses startup, even when its credential is set; an `http` connector without the write and lookup guarantees refuses too | independent-local (subprocess) | `test_connector_kind_with_no_implementation_refuses_startup_even_with_its_credential_set`, `test_http_connector_without_the_required_guarantees_refuses_startup`, `test_one_unimplemented_company_refuses_the_whole_gateway` | pass (re-run on `9a884c2`; `gateway/app.py` now registers `http`, so the unimplemented case uses `shopify`) | None locally |
 | CP 02 | No fallback to demo for a non-mock profile or a missing profile source | independent-local (subprocess) | `test_non_mock_profile_cannot_bind_the_demo_connector`, `test_missing_or_empty_profile_source_refuses_instead_of_using_demo_profiles`, `test_production_mode_still_refuses_with_a_valid_mock_profile` | pass | — |
 | CP 03 | `/v1/workspace` and every other route leak no settings, URLs, refs or secrets | independent-local | `test_workspace_carries_no_settings_urls_or_credential_refs`, `test_no_other_route_echoes_profile_settings` | pass | — |
 | CP 04 | Inline secrets are rejected, including compound names and URL userinfo, and are never echoed (F-02, F-03 fixed in #14) | independent-local | `InlineSecretTests`, `test_rejected_inline_secret_is_not_echoed_in_startup_error` | pass | — |
 | CP 05 | Invalid, stray or shadowed bindings refuse startup | independent-local (subprocess) | `test_every_explicit_binding_must_name_a_connector_with_that_role`, `test_capability_binding_to_an_unknown_connector_refuses_startup`, `test_capability_binding_for_a_capability_that_is_not_enabled_refuses_startup` | pass | — |
-| CP 06 | Capability whose connector is missing its credential (unset, unrelated or empty) is unavailable, unbound and reported without naming the credential (F-04 fixed in #27) | independent-local (component: real `http_factory` and `ConnectorRegistry`, no app) | `MissingCredentialTests` | pass | Through the gateway once 01 wires `http` into `gateway/app.py` |
+| CP 06 | Capability whose connector is missing its credential (unset, unrelated or empty) is unavailable, unbound and reported without naming the credential (F-04 fixed in #27); with the credential set, the same company runs a verified return on its own system | independent-local (registry, real `http_factory`) and fake-http (running gateway, fake provider in its own process, effects read from the provider's admin API) | `MissingCredentialTests`; `tests/e2e/test_http_company.py` | pass | Provider sandbox (05) |
 
 ## Website and integration scenarios (brief 08, `docs/website-integrations.md` §9)
 
@@ -118,7 +119,7 @@ None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, an
 | --- | --- | --- | --- |
 | Intent engine | 14, 10 | blocked | No MCP surface or runtime on `main` (09, 14); the agent tool-catalog guard (#24) is unit-tested only |
 | Business knowledge | 13 | blocked | No knowledge service (13) |
-| Trust and execution | 02, 03, 04, 01 | partial: local pass for the starter boundary; identity contracts (#10), durable worker (#15) and HTTP connector (#19) pass their owners' unit tests but are not wired into the app | Wiring, real client, Postgres, provider readback |
+| Trust and execution | 02, 03, 04, 01 | partial: local pass for the starter boundary; the HTTP connector (#19) passes through the running gateway against the fake provider (CP 06); identity contracts (#10) and the outbox worker (#15, PostgreSQL mode only) pass their owners' tests | Identity wiring, real client, Postgres, provider sandbox |
 | Observability | 07, 06 | partial: request-ID logs on `main` | Cross-surface journey and cost accounting (07) |
 | Caching and routing | 15 | partial: local read-cache isolation | Route selection and write pinning (15) |
 | Optimization | 16 | blocked | No optimizer (16) |
@@ -129,10 +130,10 @@ The eight-step full-platform scenario and demonstrations A to D in brief 08 are 
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (349, 26 skipped: no PostgreSQL DSN or `postgres` extra) |
+| Unit and verification suites | `python -m unittest discover -s tests -v` | pass (427, 62 skipped: no PostgreSQL DSN or `postgres` extra) |
 | OpenAPI drift | `python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` | pass, no diff |
 | Package install | `python -m pip install -e .` in a fresh venv | pass; `gateway/static` ships `app.js`, `demo.js`, `index.html`, `styles.css` |
-| UI tests | `pip install -r tests/ui/requirements.txt && python -m playwright install chromium && python -m unittest discover -s tests/ui -t tests -v` | pass (24) |
+| UI tests | `pip install -r tests/ui/requirements.txt && python -m playwright install chromium && python -m unittest discover -s tests/ui -t tests -v` | pass (37) |
 | Postgres integration | `GATEWAY_TEST_POSTGRES_DSN=… python -m unittest discover -s tests/persistence -t tests` | not run by verification: #18 is on `main`, its tests skip locally without a disposable server |
 | Secrets and private data in reports and logs | Covered for profiles (CP 03, CP 04) and access logs (`ops` observability) | partial; no Lab reports exist |
 | Environment separation | `bd test_non_demo_mode_refuses_startup`, CP 02 | pass |

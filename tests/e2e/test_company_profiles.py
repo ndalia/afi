@@ -86,6 +86,14 @@ class FailClosedStartupTests(TestCase):
         self.assert_refused(result, SECRET_VALUE, INTERNAL_URL)
         self.assertIn("will not fall back to demo commerce", result.stderr)
 
+    def test_connector_kind_with_no_implementation_refuses_startup_even_with_its_credential_set(self):
+        doc = http_profile()
+        doc["connectors"][0]["kind"] = "shopify"
+        with ProfileDir(doc) as path:
+            result = start_server_process(path, ACME_ERP_KEY=SECRET_VALUE)
+        self.assert_refused(result, SECRET_VALUE, INTERNAL_URL)
+        self.assertIn("No connector implementation is registered for: maison_demo:erp (shopify)", result.stderr)
+
     def test_one_unimplemented_company_refuses_the_whole_gateway(self):
         with ProfileDir(profile(), http_profile() | {"tenant_id": "other_demo"}) as path:
             self.assert_refused(start_server_process(path, ACME_ERP_KEY=SECRET_VALUE), SECRET_VALUE)
@@ -348,7 +356,7 @@ class WorkspaceAndCapabilityTests(TestCase):
 
 
 class MissingCredentialTests(TestCase):
-    """CP 06 against the real `http` connector factory; the gateway app does not load `http` connectors yet."""
+    """CP 06 at the registry; `tests/e2e/test_http_company.py` repeats it through the running gateway."""
 
     def bind(self, environ):
         doc = http_profile()

@@ -133,7 +133,8 @@ class Engine:
     @staticmethod
     def _output(conn, doc: dict) -> dict:
         # The agent never receives credentials, other customers, or connector internals.
-        public = {k: v for k, v in doc.items() if k not in {"tenant_id", "principal_id", "customer_id", "note"}}
+        private = {"tenant_id", "principal_id", "customer_id", "grant_id", "note"}
+        public = {k: v for k, v in doc.items() if k not in private}
         public["events"] = conn.events(doc["tenant_id"], doc["id"])
         return public
 
@@ -408,7 +409,8 @@ class Engine:
             policy = conn.policy(actor.tenant_id)
             now = utcnow()
             doc = {"id": "int_" + uuid4().hex, "tenant_id": actor.tenant_id, "principal_id": actor.principal_id,
-                   "customer_id": actor.customer_id, "capability": req.capability, "status": "needs_input",
+                   "customer_id": actor.customer_id, "grant_id": actor.grant_id,
+                   "capability": req.capability, "status": "needs_input",
                    "input": validated_input, "constraints": req.constraints.model_dump(), "note": req.note,
                    "created_at": now, "updated_at": now, "plan": None, "policy_version": policy["version"],
                    "approval": None, "result": None, "receipt": None, "error": None}
@@ -478,6 +480,7 @@ class Engine:
     def _prepare_operation(self, conn, doc) -> dict:
         # The durable worker reads this shape, including the connector pin, straight off the operation.
         operation = {"id": "op_" + uuid4().hex, "tenant_id": doc["tenant_id"], "customer_id": doc["customer_id"],
+                     "grant_id": doc.get("grant_id"),
                      "order_id": doc["input"]["order_id"], "reason": doc["input"]["reason"],
                      "fee_cents": doc["plan"]["fee_cents"], "currency": doc["plan"]["currency"],
                      "connector_pin": self._connectors(doc["tenant_id"]).pin(doc["capability"])}

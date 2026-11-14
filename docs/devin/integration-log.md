@@ -1,0 +1,141 @@
+# Integration log
+
+Owner: bot 00 (integration lead). The agreed interfaces, shared-file slots, merge order and open human decisions for the controlled pilot. Each bot's own PR is the source of truth for its implementation; this file records only cross-bot agreements.
+
+## Baseline (main @ e6cef3f, 2026-11-13)
+
+`python -m pip install -e .` into a new Python 3.12 virtual environment, then `python -m unittest discover -s tests -v`: 47 tests, OK. Behavior is still the local demo: fixed demo keys, shared SQLite, mock commerce, manual reconciliation.
+
+## Target shape: any company, their own systems
+
+External agents send structured intent, identity and constraints to one business interface. The gateway owns authorization, policy, approval, the operation ledger and verification. Each company's existing systems sit behind typed connectors that a **company profile** selects:
+
+| Layer | Owner | What makes it company-specific |
+| --- | --- | --- |
+| Company profile (`gateway/company.py`, `GATEWAY_COMPANY_CONFIG`) | 00 | Tenant, environment (`mock`/`sandbox`/`live`), currency, enabled capabilities, connectors, and read/write/verify bindings. Holds credential references only. |
+| Connector registry and contract | 01 | `ConnectorRegistry.from_profile(profile, factories)` resolves the bindings to connector instances by `kind`. |
+| `http` connector kind | 01 | One documented JSON wire protocol for a company's existing API or a Zapier/Pipedream hook. |
+| Provider kinds (for example `shopify`) | 05 | A provider-specific adapter behind the same contract. |
+| Identity and grants | 02 | Delegated customer grants and operator permissions, per tenant. |
+| Ledger | 03 | Tenant-scoped repositories and an outbox; SQLite stays demo-only. |
+| Durable execution | 04 | Outbox worker, operation state machine, reconciliation. |
+
+Onboarding a new company should mean writing a profile and, at most, one adapter. It should not require changes to the engine.
+
+## Agreed interfaces (v1)
+
+**Connector contract (01).** Every call takes a server-derived `CommerceContext(tenant_id, customer_id)`.
+- Methods: `search_products`, `get_order` (customer-filtered; `None` means not accessible and never leaks existence), `order_evidence` (ownership, delivery and existing-return facts with `as_of`/source), `create_return(ReturnRequest(order_id, reason, fee_cents, currency, operation_key))`, and `find_return(operation_key)` (authoritative verification).
+- Outcomes:
+  - `KnownRejection(code)`: the provider did not commit.
+  - `SafePreDispatchFailure`: never sent; the same key may retry; may carry `retry_after`.
+  - `AmbiguousOutcome`: may have committed, including timeouts; reconcile first.
+  - `InvalidEvidence`: malformed or out-of-tenant output.
+  - `VerificationUnavailable`: the lookup could not run; distinct from an authoritative not-found.
+  - `AmbiguousWrite` and `BusinessConflict` remain as aliases.
+- Each connector descriptor declares `idempotent_by_key`, `lookup_by_key` and `absence_authoritative_after_seconds` (`None` means absence never proves non-commit).
+- v1 money is integer `fee_cents` plus `currency`; only `USD` is accepted.
+- v1 returns are whole-order.
+
+**Contract v2 proposal (05, to ratify by 00 and 01).** ISO 4217 minor units, and line-item returns with fulfillment line references, quantities and already-returned quantities. Nothing codes against v2 until it is ratified here.
+
+**Identity (02).**
+- Context: Principal-compatible fields (`tenant_id`, `principal_id`, `role`, `customer_id`, `scopes`) plus `grant_id`, `client_id` and `permissions`.
+- Operator permissions: `viewer` (GET intents, metrics, policies, workspace), `reviewer` (approval, reconcile), `policy_editor` (PATCH policies) and `connector_admin` (connector configuration).
+- Worker-safe recheck: `gateway.identity.revalidate(store, tenant_id, grant_id, capability, now, resource=None) -> GrantCheck`.
+
+**Ledger (03).**
+- `TenantContext` is the first argument of every tenant method. Each transaction runs `SET LOCAL app.tenant_id` under forced RLS.
+- Methods:
+  - `accept_intent`: raises `IdempotencyConflict`.
+  - `save_intent`: optimistic; raises `StaleWrite`.
+  - `append_event`.
+  - `publish_policy`: immutable versions; marks older pending approvals stale in the same transaction.
+  - `record_plan` and `decide_approval` (compare-and-set).
+  - Grants: `put_grant`, `get_grant`, `revoke_grant`.
+  - `prepare_operation`: writes the operation and its outbox row atomically.
+  - `claim_outbox(worker_id, kind, lease_seconds, limit) -> [Claim(operation, lease_token)]`.
+  - `transition_operation(ctx, op_id, expected_state, to_state, lease_token=None, **fields) -> bool`.
+  - `schedule(ctx, op_id, next_attempt_at)` and `record_evidence`.
+
+**Durable execution (04).**
+- Operation states: `prepared → dispatching → awaiting_verification | unknown → verified`.
+- Terminal states: `failed` (known rejection, no effect) and `aborted` (never dispatched).
+- `escalated` is visible unresolved work owned by an operator.
+- The commit boundary is the committed `dispatching` marker. After it, recovery reconciles by the same operation key and never re-sends under a new key.
+- Operations pin `grant_id`, `write_connector_id`, `verify_connector_id`, `workflow_version` and `connector_version`. On SQLite these go in the operation request JSON; in Postgres they are columns.
+
+**Public API.**
+- Intent statuses do not change in v1: `dispatching`, `awaiting_verification`, `unknown` and `escalated` surface as `verification_pending`, and `aborted` surfaces as `failed` with its error code.
+- `GET /v1/workspace` (operator, `viewer`) describes the company profile without credentials or URLs.
+
+**Limits and observability (07).** Limits are keyed on the authenticated `(tenant_id, principal_id)` and never on the request body. Writes fail closed when the limiter backend is unavailable; reads are allowed.
+
+## Shared-file slots and merge order
+
+Only the listed holder edits a shared file. The next holder rebases after the previous PR merges.
+
+| File | Order |
+| --- | --- |
+| `gateway/app.py`, `gateway/config.py` | 07 middleware and limits → 00 company profile and `/v1/workspace` → 01 registry wiring → 02 auth dependency → 03 ledger wiring → 04 worker |
+| `gateway/engine.py` | 01 read boundary and registry (held now) → 02 grant recheck → 03 repositories → 04 dispatch |
+| `gateway/models.py`, `docs/openapi.json` | 00 (workspace models); later changes through 00 |
+| `pyproject.toml` | 03 `postgres` extra → 06 `ui` extra |
+| `gateway/db.py` | 03 only; no SQLite schema change is needed for connector pinning |
+
+Bots 09 (transport) and 10 (model intake) stay unstarted until their start conditions are met.
+
+## Open human decisions
+
+These block live or sandbox work. Contract and test work continues without them.
+
+| Decision | Blocks |
+| --- | --- |
+| Pilot merchant and its commerce provider (Shopify is only a PRD candidate) | 05 sandbox work; live `create_return` |
+| Write safety for the selected provider (05 found Shopify `returnCreate` has no idempotency key or client reference, so `idempotent_by_key=false` and `lookup_by_key=false`) | Enabling automated writes; manual execution stays the default |
+| Identity provider, client registration, operator login, customer-to-account mapping | 02 provider integration, 06 authenticated console |
+| Database vendor and hosting, secret store, cloud host | 03 production deployment, 07 staging infrastructure |
+| Currency and fee policy beyond USD | Contract v2 |
+| External agent client and protocol (MCP or A2A) | 09 |
+| Measured need, model provider, data use, spend limit | 10 |
+| Consented cohort, operating staff, live-pilot launch | Release |
+| Guarantee settings for `companies/example-http.json` (idempotent by key, lookup by key, retention), which depend on the real API behind it | Binding `returns.create` on the sample http company; it stays unbound |
+| Intent list pagination and filtering contract | 06 console journeys list beyond the first page |
+| Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
+| Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
+
+## Cross-brief follow-ups
+
+Engineering gaps with no open PR. None of them needs a human decision.
+
+| Gap | Waits on |
+| --- | --- |
+| Record `grant_id` on operations once delegated grants replace the demo principals | 02 grants in the engine path |
+| Write kill switch: `Engine.facts` always reports `writes_enabled=True` | An owner for a per-tenant switch (policy or connector setting) |
+
+## PR tracker
+
+Integrated during the GitHub Actions billing outage (2026-11-13), on full local verification recorded on each PR: the suite against PostgreSQL 16, OpenAPI drift and Devin Review. CI is to be rerun on main and on each of these once billing is restored.
+
+| PR | Bot | Depends on | State |
+| --- | --- | --- | --- |
+| [#4](https://github.com/ndalia/afi/pull/4) CI | 07 | none | merged |
+| [#12](https://github.com/ndalia/afi/pull/12) connector contract and per-tenant registry | 01 | none | merged |
+| [#14](https://github.com/ndalia/afi/pull/14) company profiles, bindings, `GET /v1/workspace` | 00 | #12 | merged |
+| [#15](https://github.com/ndalia/afi/pull/15) durable operation lifecycle and outbox worker | 04 | none | merged |
+| [#18](https://github.com/ndalia/afi/pull/18) PostgreSQL ledger | 03 | none | merged |
+| [#19](https://github.com/ndalia/afi/pull/19) `http` connector and fake provider | 01 | #12 | merged |
+| [#21](https://github.com/ndalia/afi/pull/21) unresolved-order guard | 01 | #15 | merged |
+| [#22](https://github.com/ndalia/afi/pull/22) company setup page | 06 | #14 | merged |
+| [#26](https://github.com/ndalia/afi/pull/26) operator permission dependency and session view | 02 | #10 | merged |
+| [#27](https://github.com/ndalia/afi/pull/27) empty credential reported as missing | 00 | #14 | merged |
+| [#28](https://github.com/ndalia/afi/pull/28) / [#29](https://github.com/ndalia/afi/pull/29) PostgreSQL operation and OAuth state stores | 03 | #18 | merged |
+| [#30](https://github.com/ndalia/afi/pull/30) engine through the connector registry | 01 | #14, #19 | merged |
+| [#33](https://github.com/ndalia/afi/pull/33) operator permissions on routes, `GET /v1/session` | 02 | #26, #30 | merged |
+| [#34](https://github.com/ndalia/afi/pull/34) `EngineStore` port | 03 | #30 | merged |
+| [#31](https://github.com/ndalia/afi/pull/31) per-role console | 06 | #33 | merged |
+| [#32](https://github.com/ndalia/afi/pull/32) stored-intent order access via the connector | 01 | #34 | merged |
+| [#36](https://github.com/ndalia/afi/pull/36) metrics from verified operations | 01 | #32 | merged |
+| [#35](https://github.com/ndalia/afi/pull/35) engine on the PostgreSQL ledger, worker-only dispatch | 03 | #34, #32, #36 | merged |
+| [#37](https://github.com/ndalia/afi/pull/37) deny an ineligible order even when the preflight read outlasts the lease | 03 | #35 | merged |
+| [#7](https://github.com/ndalia/afi/pull/7) Shopify adapter research and write gate | 05 | provider decision | open |

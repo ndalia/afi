@@ -15,6 +15,8 @@ from psycopg_pool import ConnectionPool
 from gateway.commerce import ConnectorUnavailable
 from gateway.db import DEFAULT_POLICY, canonical
 from gateway.engine import WORKFLOW_VERSION
+from gateway.identity import Grant
+from gateway.identity.demo import DEMO_GRANTS
 from gateway.workflows.lifecycle import TERMINAL
 
 from .admin import register_version
@@ -61,8 +63,15 @@ class PostgresEngineStore:
         return missing
 
 
-def provision(owner_dsn: str, tenants: dict[str, str], pins: list[dict]) -> None:
-    """Idempotently create each tenant with the demo's first policy and register the pinned versions.
+def demo_grants(profiles) -> list[Grant]:
+    """The fixed demo delegations, for mock tenants only: sandbox and live tenants get real grants."""
+    mock = {p.tenant_id for p in profiles if p.environment == "mock"}
+    return [grant for grant in DEMO_GRANTS if grant.tenant_id in mock]
+
+
+def provision(owner_dsn: str, tenants: dict[str, str], pins: list[dict], grants=()) -> None:
+    """Idempotently create each tenant with the demo's first policy, seed ``grants`` and register the
+    pinned versions.
 
     Runs with the migration/owner role, which alone may insert tenants and version refs.
     """
@@ -73,6 +82,12 @@ def provision(owner_dsn: str, tenants: dict[str, str], pins: list[dict]) -> None
             if created:
                 conn.execute("INSERT INTO policy_versions (tenant_id, version, document, published_by) "
                              "VALUES (%s, 1, %s, 'provisioning')", (tenant_id, Jsonb(DEFAULT_POLICY)))
+        for grant in grants:
+            conn.execute("INSERT INTO grants (tenant_id, id, client_id, customer_id, scopes, allowed_resources, "
+                         "consented_at, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                         (grant.tenant_id, grant.id, grant.client_id, grant.customer_id, sorted(grant.scopes),
+                          None if grant.allowed_resources is None else sorted(grant.allowed_resources),
+                          grant.consented_at, grant.expires_at))
     register_version(owner_dsn, "workflow", WORKFLOW_VERSION, hashlib.sha256(WORKFLOW_VERSION.encode()).hexdigest())
     for pin in pins:
         ref = connector_version(pin)
@@ -196,12 +211,13 @@ class PostgresEngineTx:
     def insert_operation(self, operation, intent_id, now):
         pin = operation["connector_pin"]
         row = self._q(operation["tenant_id"],
-                      """INSERT INTO operations (tenant_id, id, intent_id, operation_key, request, write_connector_id,
-                             verify_connector_id, pin, workflow_version, connector_version, next_attempt_at)
-                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
+                      """INSERT INTO operations (tenant_id, id, intent_id, operation_key, request, grant_id,
+                             write_connector_id, verify_connector_id, pin, workflow_version, connector_version,
+                             next_attempt_at)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
                       (operation["tenant_id"], operation["id"], intent_id, operation["idempotency_key"],
-                       Jsonb(operation), pin["write"], pin["verify"], Jsonb(pin), WORKFLOW_VERSION,
-                       connector_version(pin), now)).fetchone()
+                       Jsonb(operation), operation.get("grant_id"), pin["write"], pin["verify"], Jsonb(pin),
+                       WORKFLOW_VERSION, connector_version(pin), now)).fetchone()
         PostgresOperationStore._sync_outbox(self.conn, row)
 
     def intent_operation(self, tenant_id, intent_id):
@@ -267,7 +283,8 @@ def open_engine_store(database_url: str, migration_database_url: str | None, pro
     pins = [registry.tenant(p.tenant_id).pin("returns.create") for p in profiles
             if "returns.create" in p.capabilities and _bound(registry, p.tenant_id, "returns.create")]
     if migration_database_url:
-        provision(migration_database_url, {p.tenant_id: p.display_name for p in profiles}, pins)
+        provision(migration_database_url, {p.tenant_id: p.display_name for p in profiles}, pins,
+                  demo_grants(profiles))
     from .ledger import create_pool
     pool = create_pool(database_url)
     store = PostgresEngineStore(pool)
