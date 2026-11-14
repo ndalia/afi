@@ -105,13 +105,17 @@ Approve the returned plan in the console. For a retry, reuse the original key an
 | GET | `/healthz` | Public local health | Process health and demo mode |
 | GET | `/v1/capabilities` | Authenticated | Discover business outcomes and input schemas |
 | POST | `/v1/intents` | Agent | Submit a typed request; requires `Idempotency-Key` |
-| GET | `/v1/intents/{id}` | Owning agent or tenant operator | Read current status, result, receipt, and events |
-| GET | `/v1/intents` | Tenant operator | Read the latest 200 intents |
-| POST | `/v1/intents/{id}/approval` | Tenant operator | Approve or deny the referenced plan hash |
-| POST | `/v1/intents/{id}/reconcile` | Tenant operator | Read back an ambiguous provider outcome |
-| GET | `/v1/policies` | Tenant operator | Read active business policy |
-| PATCH | `/v1/policies` | Tenant operator | Update with optimistic version checking |
-| GET | `/v1/metrics` | Tenant operator | Read persisted intent/cache/write counts |
+| GET | `/v1/intents/{id}` | Owning agent or operator with `viewer` | Read current status, result, receipt, and events |
+| GET | `/v1/intents` | Operator with `viewer` | Read the latest 200 intents |
+| POST | `/v1/intents/{id}/approval` | Operator with `reviewer` | Approve or deny the referenced plan hash |
+| POST | `/v1/intents/{id}/reconcile` | Operator with `reviewer` | Read back an ambiguous provider outcome |
+| GET | `/v1/policies` | Operator with `viewer` | Read active business policy |
+| PATCH | `/v1/policies` | Operator with `policy_editor` | Update with optimistic version checking |
+| GET | `/v1/metrics` | Operator with `viewer` | Read persisted intent/cache/write counts |
+| GET | `/v1/workspace` | Operator with `viewer` | Read the company profile without settings or credential references |
+| GET | `/v1/session` | Operator | Read the operator's tenant, id, permissions and session expiry |
+
+An operator missing the required permission gets 403 `{"detail": {"code": "permission_required", "permission": "<name>"}}`.
 
 The generated contract is in [docs/openapi.json](docs/openapi.json). Refresh it with `python scripts/export_openapi.py`.
 
@@ -122,7 +126,9 @@ The application statuses are `needs_input`, `pending_approval`, `succeeded`, `de
 | Demo bearer key | Tenant | Identity | Permission |
 | --- | --- | --- | --- |
 | `demo-agent-key` | `maison_demo` | `cus_alice` through `agent_alice` | The three capabilities for Alice's resources |
-| `demo-operator-key` | `maison_demo` | Business operator | Review, approve, reconcile, and change demo policy |
+| `demo-operator-key` | `maison_demo` | Business operator | Every operator permission: review, approve, reconcile, and change demo policy |
+| `demo-viewer-key` | `maison_demo` | Business operator | `viewer` only: read intents, metrics, policies and workspace |
+| `demo-reviewer-key` | `maison_demo` | Business operator | `viewer` and `reviewer`: also approve, deny and reconcile |
 | `demo-other-agent-key` | `other_demo` | `cus_bob` through `agent_bob` | A separate tenant used to test isolation |
 
 These deliberately public keys are fixtures, not deployable authentication. The console contains both local roles so one person can demonstrate the flow. Run it on localhost with fictional data only. The API derives tenant and customer identity from the server mapping; request JSON cannot assert or replace them.

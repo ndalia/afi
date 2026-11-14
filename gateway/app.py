@@ -16,9 +16,12 @@ from .company import load_profiles
 from .config import Settings
 from .db import Store
 from .engine import Engine, api_error
+from .identity import OperatorContext, OperatorPermission
+from .identity.http import permission_error, require_permission, session_view
 from .limits import RequestLimiter
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
-                     CapabilitiesResponse, PolicyResponse, MetricsResponse, WorkspaceResponse)
+                     CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
+                     WorkspaceResponse)
 from .observability import RequestContext, configure_logging
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -165,6 +168,15 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             raise api_error(403, "operator_required", "This route requires a business operator credential")
         return actor
 
+    viewer = require_permission(OperatorPermission.VIEWER, operator)
+    reviewer = require_permission(OperatorPermission.REVIEWER, operator)
+    policy_editor = require_permission(OperatorPermission.POLICY_EDITOR, operator)
+
+    def reader(actor: Annotated[Principal, Depends(authenticated)]):
+        if actor.role == "operator" and OperatorPermission.VIEWER not in actor.permissions:
+            raise permission_error(OperatorPermission.VIEWER)
+        return actor
+
     @app.get("/healthz", tags=["Health"])
     def health():
         return {"status": "ok", "mode": "local_demo", "version": "0.1.0"}
@@ -174,14 +186,18 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return profile.available_capabilities() if profile else frozenset()
 
     @app.get("/v1/capabilities", response_model=CapabilitiesResponse, tags=["Discovery"])
-    def capabilities(actor: Annotated[Principal, Depends(authenticated)]):
+    def capabilities(actor: Annotated[Principal, Depends(reader)]):
         result = engine.capabilities(actor)
         enabled = enabled_capabilities(actor)
         result["capabilities"] = [c for c in result["capabilities"] if c["id"] in enabled]
         return result
 
+    @app.get("/v1/session", response_model=SessionResponse, tags=["Operator console"])
+    def session(actor: Annotated[Principal, Depends(operator)]):
+        return session_view(OperatorContext(actor.tenant_id, actor.principal_id, actor.permissions))
+
     @app.get("/v1/workspace", response_model=WorkspaceResponse, tags=["Operator console"])
-    def workspace(actor: Annotated[Principal, Depends(operator)]):
+    def workspace(actor: Annotated[Principal, Depends(viewer)]):
         profile = profiles.get(actor.tenant_id)
         if profile is None:
             raise api_error(404, "workspace_not_configured", "No company profile is configured for this tenant")
@@ -197,15 +213,15 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return engine.create(actor, body, idempotency_key, enabled_capabilities(actor))
 
     @app.get("/v1/intents", response_model=IntentList, tags=["Operator console"])
-    def list_intents(actor: Annotated[Principal, Depends(operator)]):
+    def list_intents(actor: Annotated[Principal, Depends(viewer)]):
         return engine.list(actor)
 
     @app.get("/v1/intents/{intent_id}", response_model=IntentResponse, tags=["Agent intents"])
-    def get_intent(intent_id: str, actor: Annotated[Principal, Depends(authenticated)]):
+    def get_intent(intent_id: str, actor: Annotated[Principal, Depends(reader)]):
         return engine.get(actor, intent_id)
 
     @app.post("/v1/intents/{intent_id}/approval", response_model=IntentResponse, tags=["Operator console"])
-    def approval(intent_id: str, body: ApprovalRequest, actor: Annotated[Principal, Depends(operator)]):
+    def approval(intent_id: str, body: ApprovalRequest, actor: Annotated[Principal, Depends(reviewer)]):
         intent = engine.get(actor, intent_id)
         if (body.decision == "approve" and intent["status"] == "pending_approval"
                 and intent["capability"] not in enabled_capabilities(actor)):
@@ -213,19 +229,19 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return engine.approve(actor, intent_id, body)
 
     @app.post("/v1/intents/{intent_id}/reconcile", response_model=IntentResponse, tags=["Operator console"])
-    def reconcile(intent_id: str, actor: Annotated[Principal, Depends(operator)]):
+    def reconcile(intent_id: str, actor: Annotated[Principal, Depends(reviewer)]):
         return engine.reconcile(actor, intent_id)
 
     @app.get("/v1/metrics", response_model=MetricsResponse, tags=["Operator console"])
-    def metrics(actor: Annotated[Principal, Depends(operator)]):
+    def metrics(actor: Annotated[Principal, Depends(viewer)]):
         return engine.metrics(actor)
 
     @app.get("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
-    def policies(actor: Annotated[Principal, Depends(operator)]):
+    def policies(actor: Annotated[Principal, Depends(viewer)]):
         return engine.policy(actor)
 
     @app.patch("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
-    def update_policy(body: PolicyPatch, actor: Annotated[Principal, Depends(operator)]):
+    def update_policy(body: PolicyPatch, actor: Annotated[Principal, Depends(policy_editor)]):
         return engine.patch_policy(actor, body)
 
     static = Path(__file__).parent / "static"
