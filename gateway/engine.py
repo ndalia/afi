@@ -15,6 +15,7 @@ from .db import EngineStore, canonical, utcnow
 from .persistence.errors import PolicyVersionConflict
 from .workflows.lifecycle import TERMINAL
 from .workflows.preflight import HOLD, DispatchFacts
+from .observability import current_request_id
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
 
 
@@ -101,7 +102,7 @@ class Engine:
 
     @staticmethod
     def _event(conn, doc: dict, kind: str, data: dict | None = None):
-        conn.append_event(doc["tenant_id"], doc["id"], kind, data or {})
+        conn.append_event(doc["tenant_id"], doc["id"], kind, data or {}, current_request_id())
 
     @staticmethod
     def _save(conn, doc: dict):

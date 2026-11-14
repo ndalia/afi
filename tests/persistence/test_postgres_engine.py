@@ -90,6 +90,36 @@ class PostgresEngineTests(PostgresTestCase):
         self.assertEqual(self.get(intent).json(), done)
         self.assertEqual(self.provider_returns("ord_1001"), 1)
 
+    def test_events_record_the_request_that_caused_them_and_worker_events_none(self):
+        intent = self.client.post("/v1/intents",
+                                  headers={**AGENT, "Idempotency-Key": "trace-pg", "X-Request-ID": "agent-call-1"},
+                                  json={"capability": "returns.create",
+                                        "input": {"order_id": "ord_1001", "reason": "Wrong item"}}).json()
+        self.client.post(f"/v1/intents/{intent['id']}/approval",
+                         headers={**OPERATOR, "X-Request-ID": "operator-call-1"},
+                         json={"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
+        self.worker.dispatch_once()
+        events = self.get(intent).json()["events"]
+        self.assertEqual(events[0]["request_id"], "agent-call-1")
+        self.assertIn("operator-call-1", {event["request_id"] for event in events})
+        with self.owner() as conn:
+            worker_events = conn.execute(
+                "SELECT request_id FROM intent_events WHERE intent_id = %s "
+                "AND type IN ('operation.dispatching', 'operation.awaiting_verification')", (intent["id"],)).fetchall()
+        self.assertTrue(worker_events)
+        self.assertEqual({row[0] for row in worker_events}, {None})
+
+    def test_a_spent_provider_budget_holds_the_next_write_unsent(self):
+        self.start(limit_provider_writes_per_minute=1)
+        first, second = (self.approve(self.submit(order_id).json()) for order_id in ("ord_1001", "ord_1004"))
+        self.worker.dispatch_once()
+        self.worker.dispatch_once()
+        with self.owner() as conn:
+            held = conn.execute("SELECT state, last_error_class, attempt_count FROM operations WHERE intent_id = %s",
+                                (second["id"],)).fetchone()
+        self.assertEqual(tuple(held), ("prepared", "provider_budget_exhausted", 0))
+        self.assertEqual((self.provider_returns("ord_1001"), self.provider_returns("ord_1004")), (1, 0))
+
     def test_an_ambiguous_write_is_verified_never_sent_again(self):
         intent = self.approve(self.submit("ord_1004").json())
         self.worker.dispatch_once()

@@ -53,7 +53,7 @@ def violations(facts: DispatchFacts) -> list[str]:
 
 
 # Holding keeps the operation prepared for a later attempt; every other violation aborts it.
-HOLD = frozenset({"writes_disabled", "version_unsupported", "connector_unavailable"})
+HOLD = frozenset({"writes_disabled", "version_unsupported", "connector_unavailable", "provider_budget_exhausted"})
 
 
 def disposition(found: list[str]) -> str:

@@ -101,7 +101,8 @@ refused for autonomous dispatch (`connector_not_idempotent` / `connector_cannot_
 delegation grant and scope (02's request-free `revalidate(tenant_id, grant_id, capability, now)`),
 the writes kill switch, the pinned workflow and connector versions, an exact approval bound to the
 current plan hash and not expired, an unchanged policy version, current eligibility, and the
-customer's fee constraint. The kill switch, unsupported versions and an unregistered pinned connector **hold** the row in
+customer's fee constraint. The kill switch, unsupported versions, an unregistered pinned connector and a spent provider write budget
+(`provider_budget_exhausted`, taken last and only when nothing else blocks) **hold** the row in
 `prepared`. Every other violation **aborts** it with that code. A hold never hides an abort, and an
 aborted row records the abort's reason, never a hold reason. Preflight runs as the `guard` of the
 `prepared -> dispatching` transition, inside the store's write lock (in-memory and SQLite) or the same

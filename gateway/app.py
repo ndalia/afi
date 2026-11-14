@@ -21,6 +21,7 @@ from .engine import Engine, api_error
 from .identity import OperatorContext, OperatorPermission
 from .identity.http import permission_error, require_permission, session_view
 from .limits import RequestLimiter
+from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
@@ -127,8 +128,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         profiles[tenant_id].available_capabilities() if tenant_id in profiles else frozenset()))
     if config.database_url:
         # In PostgreSQL mode only the outbox worker dispatches, so no write is ever sent twice.
+        budget = (ProviderBudget(writes_per_minute=config.limit_provider_writes_per_minute)
+                  if config.limit_provider_writes_per_minute > 0 else None)
         worker = Worker(PostgresOperationStore(engine_store.pool), CommerceConnectors(registry), engine,
-                        lambda: datetime.now(timezone.utc), owner="gateway-" + uuid4().hex[:8])
+                        lambda: datetime.now(timezone.utc), owner="gateway-" + uuid4().hex[:8], budget=budget)
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)

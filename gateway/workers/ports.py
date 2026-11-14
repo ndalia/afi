@@ -132,6 +132,11 @@ class ConnectorsById(dict):
         return self.get(operation.verify_connector_id)
 
 
+class WriteBudget(Protocol):
+    def take(self, tenant_id: str, connector_id: str) -> float | None:
+        """Spend one provider write, or return the seconds to wait when none is left. Must not block."""
+
+
 class AuthoritySource(Protocol):
     def facts(self, operation: Operation, now: datetime) -> DispatchFacts:
         """Current grant, approval, policy, eligibility, constraint, and version facts for preflight."""
