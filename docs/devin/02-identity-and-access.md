@@ -23,3 +23,13 @@ The human owner must select the established identity provider, tenant/client reg
 Test wrong issuer/audience/signature, expired/not-yet-valid credentials, revoked grants, missing scopes, cross-tenant/customer IDs, operator/agent confusion, replay/cache disclosure, and revocation between plan and execution. Verify actual provider sandbox login/consent only when configured; distinguish it from mocked token tests.
 
 Deliver setup requirements without secrets, a threat-boundary explanation, grant schema requirements for 03, session contract for 06, and unresolved identity release gates.
+
+## Website, integration, and company-agent trust contract
+
+Extend the authenticated context to website/connection/source/lab/journey records. Distinguish company operator, agent client, delegated customer, provider account, and connector credential. The inbound MCP server and outbound MCP/API/workflow connections use separate audiences and credentials. An operator's valid store connection does not establish a customer's delegation.
+
+Implement account-bound OAuth initiation/callback state or the selected supported key flow with the connection service. Report verified account ID, granted scopes, expiry and reauthorization requirements without exposing secrets. Reject callback session/tenant confusion, wrong-account reconnect and replayed state. Grant website inspection no authority to access private data.
+
+Define role permissions for connection admin, knowledge source publication, structured policy publication, lab read/preview/write, action approval, trace export, capability enablement and optimization review. Customer-agent MCP tools must not expose these operator powers. Recheck grant/resource scope for company knowledge retrieval, cached answers, clarification continuation and each dispatched step.
+
+Acceptance must include cross-tenant connection/source/lab IDs, fake website ownership hints, compromised planner output, revoked delegation after planning, operator-only MCP tools, and secret-free connection/trace exports. Work with bot 09/12/13/14/16; core specifications are `docs/company-agent-platform.md` and `docs/website-integrations.md`.
