@@ -142,6 +142,9 @@ The application reads process environment variables. `.env.example` is a referen
 | `GATEWAY_LOG_ACCESS` | `true` | One redacted access line per request (request id, route template, status, tenant, principal; never headers, bodies or query strings) |
 | `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
 | `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
+| `GATEWAY_DATABASE_URL` | unset | PostgreSQL URL for the application role (needs the `postgres` extra). Set, the engine keeps intents, events, policy, cache and operations in the ledger and only the outbox worker dispatches writes; the demo connectors still use the SQLite fixture at `GATEWAY_DB_PATH` |
+| `GATEWAY_MIGRATION_DATABASE_URL` | unset | Owner-role URL; with `GATEWAY_DATABASE_URL`, startup provisions the profiles' tenants and pinned versions. Unset, startup fails if they are missing |
+| `GATEWAY_WORKER_POLL_SECONDS` | `0.5` | Idle poll interval of the in-process outbox worker (PostgreSQL mode); `0` disables it |
 | `GATEWAY_COMPANY_CONFIG` | unset | A company profile JSON file or a directory of them. Unset uses the built-in mock profiles for `maison_demo` and `other_demo` |
 
 ### Company profiles

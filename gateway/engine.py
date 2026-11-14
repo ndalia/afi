@@ -11,6 +11,8 @@ from .commerce import (AmbiguousOutcome, CommerceContext, ConnectorError, Connec
                        ConnectorUnavailable, InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest,
                        SafePreDispatchFailure, owned, verify_return)
 from .db import EngineStore, canonical, utcnow
+from .persistence.errors import PolicyVersionConflict
+from .workflows.preflight import DispatchFacts
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
 
 
@@ -24,6 +26,17 @@ def digest(value) -> str:
 def api_error(status: int, code: str, message: str):
     return HTTPException(status, detail={"code": code, "message": message})
 
+
+# The workflow version operations pin; the durable worker refuses any other.
+WORKFLOW_VERSION = "returns.create@1"
+# Preflight refusals the worker records on an aborted operation; the intent reports them as a denial.
+PREFLIGHT_DENIALS = {
+    "delegation_revoked": "The original customer delegation is no longer authorized",
+    "approval_mismatch": "The approval no longer matches the plan; submit a new request",
+    "approval_expired": "Request a fresh plan with a new idempotency key",
+    "policy_changed": "Policy changed; submit a new request to review the current plan",
+    "fee_constraint_exceeded": "The return fee exceeds the customer's authorized maximum",
+}
 
 UNRESOLVED = ("order_operation_unresolved",
               "An earlier operation on this order is not resolved yet; reconcile it before planning another")
@@ -69,7 +82,11 @@ class Engine:
             if updates:
                 policy.update(updates)
                 policy["version"] += 1
-                conn.publish_policy(actor.tenant_id, policy, expected_version=patch.version)
+                try:
+                    conn.publish_policy(actor.tenant_id, policy, expected_version=patch.version,
+                                        published_by=actor.principal_id)
+                except PolicyVersionConflict:
+                    raise api_error(409, "policy_version_conflict", "Reload the current policy before saving") from None
             return policy
 
     @staticmethod
@@ -110,11 +127,50 @@ class Engine:
 
     def get(self, actor: Principal, intent_id: str) -> dict:
         with self.store.tx() as conn:
-            return self._output(conn, self._load(conn, actor, intent_id))
+            doc = self._load(conn, actor, intent_id)
+            if self._settle(conn, doc) != "verified":
+                return self._output(conn, doc)
+        return self.reconcile(actor, intent_id, automatic=True)
 
     def list(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
+            verified = [doc["id"] for doc in conn.recent_intents(actor.tenant_id, 200)
+                        if self._settle(conn, doc) == "verified"]
+        for intent_id in verified:
+            self.reconcile(actor, intent_id, automatic=True)
+        with self.store.tx() as conn:
             return {"items": [self._output(conn, doc) for doc in conn.recent_intents(actor.tenant_id, 200)]}
+
+    def _settle(self, conn, doc) -> str | None:
+        """Catch the intent up with an operation the durable worker settled (outbox mode only).
+
+        Applies the same client-facing status the inline path would have, and returns the worker's
+        state. A verified operation still needs `reconcile`, which reads the authoritative record.
+        """
+        if not self.store.queues_dispatch or doc["status"] != "verification_pending":
+            return None
+        found = conn.operation_state(doc["tenant_id"], doc["id"])
+        if found is None:
+            return None
+        state, error_class = found
+        if state == "failed":
+            self._fail(conn, doc, "provider_conflict", "The provider rejected this operation without committing a new return")
+        elif state == "aborted" and error_class in PREFLIGHT_DENIALS:
+            self._deny(conn, doc, error_class, PREFLIGHT_DENIALS[error_class])
+        elif state == "aborted" and error_class == "connector_unavailable":
+            self._fail(conn, doc, "connector_unavailable", "The pinned connector is no longer available; nothing was dispatched")
+        elif state == "aborted":
+            self._fail(conn, doc, "provider_unreachable", "The request never reached the provider; nothing was committed")
+        elif state == "escalated" and (doc["error"] or {}).get("code") != "verification_mismatch":
+            doc["error"] = {"code": "verification_mismatch", "message": "Provider result does not satisfy the approved plan; operator review is required"}
+            self._event(conn, doc, "verification.mismatch", {"reason": error_class})
+            self._save(conn, doc)
+        return state
+
+    def _fail(self, conn, doc, code, message):
+        doc.update(status="failed", error={"code": code, "message": message})
+        self._event(conn, doc, "operation.failed", {"code": code})
+        self._save(conn, doc)
 
     def _deny(self, conn, doc, code, message):
         doc.update(status="denied", error={"code": code, "message": message}, result=None)
@@ -180,11 +236,14 @@ class Engine:
         return digest({key: doc[key] for key in (
             "plan", "tenant_id", "customer_id", "principal_id", "input", "constraints")})
 
+    @staticmethod
+    def _delegation_valid(doc) -> bool:
+        return any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
+                   and p.customer_id == doc["customer_id"] and p.role == "agent"
+                   and doc["capability"] in p.scopes for p in DEMO_PRINCIPALS.values())
+
     def _check_return(self, conn, doc, policy, evidence) -> tuple[str, str] | None:
-        delegation_valid = any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
-                               and p.customer_id == doc["customer_id"] and p.role == "agent"
-                               and doc["capability"] in p.scopes for p in DEMO_PRINCIPALS.values())
-        if not delegation_valid:
+        if not self._delegation_valid(doc):
             return ("delegation_revoked", "The original customer delegation is no longer authorized")
         try:
             if not self._connectors(doc["tenant_id"]).available(doc["capability"]):
@@ -271,7 +330,7 @@ class Engine:
             else:
                 operation = self._prepare_operation(conn, doc)
             response = self._output(conn, doc)
-        if operation:
+        if operation and not self.store.queues_dispatch:
             return self._execute(actor, doc["id"], operation)
         return response
 
@@ -359,6 +418,8 @@ class Engine:
             approval["status"] = "approved"
             self._event(conn, doc, "approval.granted", {"operator_id": actor.principal_id, "plan_hash": req.plan_hash})
             operation = self._prepare_operation(conn, doc)
+            if self.store.queues_dispatch:
+                return self._output(conn, doc)
         return self._execute(actor, intent_id, operation)
 
     def _execute(self, actor, intent_id, operation):
@@ -417,6 +478,8 @@ class Engine:
 
     def reconcile(self, actor: Principal, intent_id: str, automatic: bool = False) -> dict:
         with self.store.tx() as conn:
+            self._settle(conn, self._load(conn, actor, intent_id))
+        with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             if doc["status"] == "succeeded":
                 return self._output(conn, doc)
@@ -460,6 +523,25 @@ class Engine:
             self._event(conn, doc, "intent.succeeded", {"verification": "verified"})
             self._save(conn, doc)
             return self._output(conn, doc)
+
+    def facts(self, operation, now: datetime) -> DispatchFacts:
+        """The durable worker's AuthoritySource: the intent's delegation, approval and policy as they are now."""
+        with self.store.tx() as conn:
+            doc = conn.intent(operation.tenant_id, operation.intent_id)["document"]
+            policy = conn.policy(operation.tenant_id)
+        approval, delegated = doc["approval"], self._delegation_valid(doc)
+        return DispatchFacts(
+            now=now, grant_active=delegated, grant_scopes=frozenset({doc["capability"]} if delegated else ()),
+            capability=doc["capability"], writes_enabled=True, approval_required=approval is not None,
+            approval_status=approval and approval["status"], approved_plan_hash=approval and approval["plan_hash"],
+            current_plan_hash=self._plan_hash(doc),
+            approval_expires_at=datetime.fromisoformat(approval["expires_at"]) if approval else None,
+            pinned_policy_version=doc["policy_version"], current_policy_version=policy["version"],
+            # Eligibility was checked against the connector at approval, under the order lock.
+            eligibility_violation=None, fee_cents=doc["plan"]["fee_cents"],
+            max_fee_cents=doc["constraints"]["max_fee_cents"],
+            pinned_versions=(operation.workflow_version, operation.connector_version),
+            supported_versions=frozenset({(WORKFLOW_VERSION, operation.connector_version)}))
 
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:

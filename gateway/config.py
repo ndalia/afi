@@ -14,6 +14,11 @@ class Settings:
     log_level: str = "INFO"
     log_access: bool = True
     company_config: str | None = None
+    # Set to keep the engine on the PostgreSQL ledger (application role); unset keeps the SQLite demo.
+    database_url: str | None = None
+    # Owner role used only to provision tenants and pinned versions at startup.
+    migration_database_url: str | None = None
+    worker_poll_seconds: float = 0.5
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -29,4 +34,7 @@ class Settings:
             log_level=os.getenv("GATEWAY_LOG_LEVEL", "INFO"),
             log_access=os.getenv("GATEWAY_LOG_ACCESS", "true").lower() == "true",
             company_config=os.getenv("GATEWAY_COMPANY_CONFIG") or None,
+            database_url=os.getenv("GATEWAY_DATABASE_URL") or None,
+            migration_database_url=os.getenv("GATEWAY_MIGRATION_DATABASE_URL") or None,
+            worker_poll_seconds=float(os.getenv("GATEWAY_WORKER_POLL_SECONDS", "0.5")),
         )
