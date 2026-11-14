@@ -155,7 +155,8 @@ class Engine:
             return ("return_already_exists", "A return already exists for this order")
         return None
 
-    def create(self, actor: Principal, req: IntentRequest, idempotency_key: str) -> dict:
+    def create(self, actor: Principal, req: IntentRequest, idempotency_key: str,
+               enabled_capabilities: frozenset[str] | None = None) -> dict:
         if req.capability not in actor.scopes:
             raise api_error(403, "scope_required", "Credential does not authorize this capability")
         try:
@@ -173,6 +174,8 @@ class Engine:
                 if existing["request_hash"] != request_hash:
                     raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
                 return self._output(conn, existing_doc)
+            if enabled_capabilities is not None and req.capability not in enabled_capabilities:
+                raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
             policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
             now = utcnow()
             doc = {"id": "int_" + uuid4().hex, "tenant_id": actor.tenant_id, "principal_id": actor.principal_id,
