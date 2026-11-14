@@ -51,6 +51,32 @@
         ]
       }
     },
+    "/v1/session": {
+      "get": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Session",
+        "operationId": "session_v1_session_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/workspace": {
       "get": {
         "tags": [
@@ -1056,6 +1082,45 @@
           "as_of"
         ],
         "title": "ReadReceipt"
+      },
+      "SessionResponse": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "operator_id": {
+            "type": "string",
+            "title": "Operator Id"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "operator_id",
+          "permissions",
+          "expires_at"
+        ],
+        "title": "SessionResponse"
       },
       "ValidationError": {
         "properties": {

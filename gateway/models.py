@@ -173,6 +173,13 @@ class WorkspaceConnector(StrictModel):
     status: Literal["configured", "missing_credentials", "disabled"]
 
 
+class SessionResponse(StrictModel):
+    tenant_id: str
+    operator_id: str
+    permissions: list[str]
+    expires_at: str | None
+
+
 class WorkspaceResponse(StrictModel):
     tenant_id: str
     display_name: str
