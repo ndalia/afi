@@ -1,35 +1,48 @@
-# Starter verification
+# Verification report
 
-Verified on November 13, 2026. This records the local reference implementation, not production readiness.
+Recorded on 2026-11-13 against `main` at `d75f875` with Python 3.12.16, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1, httpx 0.28.1 and Playwright 1.65.2 (headless Chromium). This report covers the local reference implementation only. It is not evidence of production readiness. Requirement-by-requirement results are in [acceptance-matrix.md](acceptance-matrix.md).
 
-## Automated checks
-
-The full suite passes **48 tests** using Python 3.14.6, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1, and httpx 0.28.1 in a new local virtual environment.
+## What was run
 
 ```bash
+python -m pip install -e .
+pip install -r tests/ui/requirements.txt && python -m playwright install chromium
 python -m unittest discover -s tests -v
+python scripts/export_openapi.py && git diff --exit-code docs/openapi.json
 ```
 
-Tests use isolated temporary SQLite databases and cover discovery, strict input validation, non-disclosing credential errors, agent/operator separation, tenant/customer isolation, authorization before cache and saved-result access, idempotent replay and conflicts, concurrent submissions and approvals, fee and return-policy constraints, approval expiry and digest binding, policy revision conflicts, delegation revocation, provider evidence validation, cache freshness, body limits, throttling, and non-demo startup refusal.
+| Tree | Tests | Result |
+| --- | --- | --- |
+| `main` at `d75f875` plus this PR's CP 06 tests. `main` now holds all four verification suites ([#5](https://github.com/ndalia/afi/pull/5), [#8](https://github.com/ndalia/afi/pull/8), [#13](https://github.com/ndalia/afi/pull/13), [#17](https://github.com/ndalia/afi/pull/17)), the HTTP connector [#19](https://github.com/ndalia/afi/pull/19), durable execution [#15](https://github.com/ndalia/afi/pull/15), identity contracts [#10](https://github.com/ndalia/afi/pull/10) and [#24](https://github.com/ndalia/afi/pull/24), runbooks [#16](https://github.com/ndalia/afi/pull/16) and the console browser suite [#9](https://github.com/ndalia/afi/pull/9) and [#20](https://github.com/ndalia/afi/pull/20) | 349 | OK (skipped=26) |
+| Same tree without Playwright | 349 | OK (skipped=50) |
 
-Recovery tests cover a committed write followed by timeout, reconstruction of the application before reconciliation, and timeout before a known provider result. Reconciliation never blindly repeats the mutation. Concurrent approvals create one operation and one mock return. Altering a persisted plan, input, or constraint invalidates its approval.
+The exported OpenAPI matched the committed `docs/openapi.json`. A fresh virtual environment on `d75f875` installed the package with `gateway/static` (`app.js`, `demo.js`, `index.html`, `styles.css`). The Starlette `TestClient` deprecation warning still appears and does not fail the run.
 
-HTTP tests also reject duplicate authorization and idempotency headers and whitespace-only return reasons. Validation responses omit submitted values. Equivalent normalized defaults retain idempotency identity.
+## Independent suites
 
-Playground script tests run `gateway/static/app.js` under Node (skipped when Node is not installed) and check that scenarios and capability changes keep the selected agent identity and fill in that identity's own order.
+Verification owns these suites, separate from implementation owners' unit tests. They use only the public HTTP API, plus a subprocess where a real process exit is needed; CP 06 is the one component-level exception, noted below. They assert effects at the demo provider's own table, not just at HTTP status codes.
 
-Python compilation and JavaScript syntax checks pass. The generated OpenAPI document is exported from the current application. The editable package installs successfully into a new virtual environment from the pinned dependencies.
+- **Isolation** (`tests/isolation/`, 16 tests): cross-tenant and cross-customer direct reads, lists, metrics, policy, receipts, plans, events, approvals and reconciliation. Cache and replay after an order transfer, policy change, scope revocation or customer rebinding.
+- **Crash recovery** (`tests/e2e/test_crash_recovery.py`, 5 tests): a child process is killed with `os._exit` at the pending, before-write and after-write boundaries, then a new process recovers on the same database. Committed writes are verified without a second write. Unknown writes stay unresolved and are never retried.
+- **Evaluation** (`tests/evaluation/`, 12 tests): fee boundary and currency, missing input, altered, stale and expired approvals, conflicting and concurrent decisions, duplicate submissions and overlapping approvals.
+- **Company profiles** (`tests/e2e/test_company_profiles.py`, 31 tests): fail-closed startup on unimplemented kinds, demo fallback and bad bindings. Inline-secret rejection without echo. `/v1/workspace` redaction and operator-only access. Disabled capabilities are hidden and refused, including after planning, while deny, approval replay and idempotent replay keep their recorded outcomes. CP 06 binds an `http` connector with the real `http_factory`: with its credential unset, unrelated or empty, it serves no capability and the workspace reports `missing_credentials` without naming the credential. This runs against `ConnectorRegistry`, not the app, because `gateway/app.py` still loads only `demo` connectors.
 
-## Local end-to-end checks
+## Findings
 
-The server ran on loopback at port 8017 with a separate temporary database. The socket-based `scripts/demo.py` walkthrough completed discovery, search, order tracking, exact replay, approved return creation, timeout-after-commit reconciliation, and a return-window denial. It recorded five intents, four successes, one denial, and two mock writes; the ambiguous return was reconciled without another write.
+| ID | Finding | Owner | Status |
+| --- | --- | --- | --- |
+| F-01 | After a crash leaves a write unresolved, a new request for the same order is planned, approved and written under a new key. Only the demo provider's one-return-per-order rule prevents a duplicate. | 01 (engine), reviewed by 04 | Fixed in #21 (`order_operation_unresolved`). Passing test in #8; it errored against the engine before #21 |
+| F-02 | Secrets under unflagged or compound setting names, and URLs with embedded `user:pw@`, passed profile validation | 00 | Fixed in #14 |
+| F-03 | A rejected inline secret value was printed in the startup error | 00 | Fixed in #14 |
+| F-04 | The company profile counted an empty credential as configured, so `/v1/workspace` and the capability list advertised a capability the registry would not bind | 00 | Fixed in [#27](https://github.com/ndalia/afi/pull/27). The CP 06 test failed on `2d2aa8b` and passes on `d75f875` |
 
-The operator console was opened in the in-app browser. It loaded actual local counts and policy state. Interactive product search returned a timestamped result and read receipt; replay returned the same intent and receipt. Journey inspection showed the persisted event timeline. The missing-input scenario returned `order_id` and `reason` without a receipt or write, and the overview reflected the recorded work.
+## Limits of this evidence
 
-## Limits
-
-The mock provider and gateway share SQLite. These checks do not establish reliability across independent production databases, network partitions, distributed workers, or real provider consistency models.
-
-Docker/Compose, production deployment, load tests, live commerce, OAuth consent, external MCP/A2A clients, and refunds were not exercised. The dependency stack emits a Starlette TestClient deprecation warning; it does not fail the suite.
-
-Production identity, real adapter verification, durable dispatch, shared limits, backups, and operational ownership remain pilot release gates. See `roadmap.md` and `architecture.md`.
+- The demo provider shares the gateway's SQLite file, so its "independent" table does not prove behavior against a separate provider, network partitions or a real consistency model. Brief 01's fake provider is now on `main` (#19), but no verification suite drives it yet.
+- The 26 skipped tests are the PostgreSQL ledger's. They need a disposable server (`GATEWAY_TEST_POSTGRES_DSN`) or the `postgres` extra, so verification has not run the ledger.
+- The durable worker (#15), identity contracts (#10, #24) and HTTP connector (#19) have only their owners' unit and cross-process tests. None is wired into the HTTP app yet, so no verification suite reaches them through the API.
+- The browser suite is the console owner's (06), run here in headless Chromium; verification wrote no browser tests of its own.
+- Not run: a real MCP or HTTP agent client (09), website discovery and Connection Lab (11, 12), knowledge, runtime, routing and optimization (13 to 16), and any provider sandbox (05).
+- No load or latency measurement was taken, so this report makes no performance or capacity claim.
+- Runbooks are on `main` (#16) in `docs/runbooks/` but were not rehearsed, because there is no staging environment.
+- Still open for people to supply: merchant and provider account, delegated authorization and consent, the fee and currency model, operator staffing, commercial validation and launch approval.

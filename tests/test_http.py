@@ -1,9 +1,12 @@
 """HTTP request boundaries for the local demo."""
 from unittest import TestCase
 
+from pathlib import Path
+
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from gateway.app import create_app
+from gateway.app import ConsoleAssets, create_app
 from gateway.config import Settings
 
 
@@ -58,3 +61,26 @@ class HttpBoundaryTests(TestCase):
         self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(replay.status_code, 200, replay.text)
         self.assertEqual(first.json()["id"], replay.json()["id"])
+
+
+class DemoCredentialAssetTests(TestCase):
+    static = Path(__file__).parent.parent / "gateway" / "static"
+
+    def assets(self, demo):
+        app = FastAPI()
+        app.mount("/static", ConsoleAssets(directory=self.static, demo=demo), name="static")
+        return TestClient(app)
+
+    def test_demo_mode_serves_demo_credentials(self):
+        client = TestClient(create_app(settings=Settings(db_path=":memory:")))
+        response = client.get("/static/demo.js")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("demo-operator-key", response.text)
+
+    def test_outside_demo_mode_demo_credentials_are_not_served(self):
+        client = self.assets(demo=False)
+        for path in ("/static/demo.js", "/static/./demo.js", "/static/x/../demo.js"):
+            response = client.get(path)
+            self.assertEqual(response.status_code, 404, path)
+            self.assertNotIn("demo-operator-key", response.text)
+        self.assertEqual(client.get("/static/app.js").status_code, 200)
