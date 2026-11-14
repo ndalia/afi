@@ -279,3 +279,90 @@ class Accessibility(ConsoleTestCase):
         self.assertGreaterEqual(box["x"], sidebar["x"])
         self.assertLessEqual(box["x"] + box["width"], sidebar["x"] + sidebar["width"])
         self.assertTrue(self.page.locator("#operator-name").is_hidden())
+
+
+WORKSPACE = {
+    "tenant_id": "example_co", "display_name": "Example Co", "environment": "sandbox", "currency": "EUR",
+    "policy_version": 3, "capabilities": ["products.search", "orders.track", "returns.create"],
+    "connectors": [
+        {"id": "erp_api", "kind": "http", "provider": "Existing company API", "roles": ["read", "verify"],
+         "capabilities": ["products.search", "orders.track", "returns.create"], "status": "configured"},
+        {"id": "returns_hook", "kind": "http", "provider": "Zapier or Pipedream workflow", "roles": ["write"],
+         "capabilities": ["returns.create"], "status": "missing_credentials"},
+    ],
+}
+
+
+class CompanySetup(ConsoleTestCase):
+    """GET /v1/workspace: the real demo profile, plus stubbed sandbox, live and error responses."""
+
+    def serve_workspace(self, status=200, body=None):
+        import json
+        self.page.route("**/v1/workspace", lambda route: route.fulfill(
+            status=status, content_type="application/json", body=json.dumps(WORKSPACE if body is None else body)))
+
+    def test_real_demo_profile_renders(self):
+        self.open("workspace")
+        content = self.page.locator("#workspace-content")
+        content.get_by_text("Connected systems").wait_for()
+        self.assertEqual(self.page.locator("#workspace-environment-pill").inner_text(), "Mock environment")
+        self.assertIn("Local demo commerce", content.inner_text())
+        self.assertIn("Fixture data", content.inner_text())
+
+    def test_tenant_without_profile_says_so(self):
+        self.serve_workspace(404, {"detail": {"code": "workspace_not_configured", "message": "No company profile"}})
+        self.open("workspace")
+        self.page.locator("#workspace-content").get_by_text("No company profile yet").wait_for()
+
+    def test_profile_renders_systems_capabilities_and_readiness(self):
+        self.serve_workspace()
+        self.open("workspace")
+        content = self.page.locator("#workspace-content")
+        content.get_by_text("Connected systems").wait_for()
+        self.assertEqual(self.page.locator("#workspace-name").inner_text(), "Example Co")
+        self.assertEqual(self.page.locator("#workspace-monogram").inner_text(), "E")
+        self.assertEqual(self.page.locator("#workspace-environment-pill").inner_text(), "Sandbox environment")
+        self.assertIn("Sandbox", self.page.locator("#environment-name").inner_text())
+        text = content.inner_text()
+        for expected in ("EUR", "v3", "Zapier or Pipedream workflow", "Missing credentials", "Configured",
+                         "Waiting on Zapier or Pipedream workflow", "read, verify", "Company HTTP API"):
+            self.assertIn(expected, text)
+        self.screenshot("profile")
+
+    def test_unexpected_fields_are_never_rendered(self):
+        leaky = {**WORKSPACE, "connectors": [{**WORKSPACE["connectors"][0], "credential_ref": "SECRET_REF",
+                                               "settings": {"base_url": "https://erp.example.com"}}]}
+        self.serve_workspace(body=leaky)
+        self.open("workspace")
+        self.page.locator("#workspace-content").get_by_text("Connected systems").wait_for()
+        html = self.page.locator("#page-workspace").inner_html()
+        self.assertNotIn("SECRET_REF", html)
+        self.assertNotIn("erp.example.com", html)
+
+    def test_no_connectors_and_no_capabilities_are_explicit(self):
+        self.serve_workspace(body={**WORKSPACE, "capabilities": [], "connectors": []})
+        self.open("workspace")
+        content = self.page.locator("#workspace-content")
+        content.get_by_text("No systems connected").wait_for()
+        self.assertIn("No capabilities enabled", content.inner_text())
+
+    def test_unreachable_workspace_is_unavailable_not_pending(self):
+        self.page.route("**/v1/workspace", lambda route: route.abort())
+        self.open("workspace")
+        content = self.page.locator("#workspace-content")
+        content.get_by_text("Company setup unavailable").wait_for()
+
+    def test_live_environment_is_labelled_as_real(self):
+        self.serve_workspace(body={**WORKSPACE, "environment": "live"})
+        self.open("workspace")
+        self.page.locator("#workspace-environment-pill.environment-live").wait_for()
+        self.assertIn("real customers", self.page.locator("#workspace-content").inner_text())
+
+    def test_narrow_viewport_does_not_overflow(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.serve_workspace()
+        self.open("workspace")
+        self.page.locator("#workspace-content").get_by_text("Connected systems").wait_for()
+        overflow = self.page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        self.assertLessEqual(overflow, 0)
+        self.screenshot("narrow")

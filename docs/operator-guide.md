@@ -21,7 +21,8 @@ The console checks the operator credential with `GET /v1/metrics` and an agent c
 2. **Approvals** lists plans awaiting a decision. **Review execution plan** opens the exact stored plan, its `plan_hash`, policy version, constraints and expiry. **Approve and execute** or **Deny** sends that hash. If the plan expired, the policy changed, or another operator decided first, the gateway refuses and the dialog reloads the journey so you see its real status.
 3. **Needs verification** means the connector result was uncertain. **Verify source result** reads the provider by the server-issued operation key. It never repeats the write. Do not create a replacement request while a journey is in this state.
 4. **Agent journeys** lists every journey for your tenant with its timeline, result and receipt.
-5. **Business policies** edits the return window, fee and approval rule. Saving sends the version you loaded. If someone else saved first, the console reports the conflict and reloads the current policy for you to re-apply.
+5. **Company setup** shows the company profile the gateway runs this tenant on: environment (**Mock**, **Sandbox** or **Live**), currency, policy version, which of the company's systems serve each capability, and each system's status (**Configured**, **Missing credentials**, **Disabled**). A capability whose systems are not all configured is marked *Waiting on* them. The page never shows connector settings, URLs or credential references; the gateway does not send them. The workspace name and the sidebar environment card follow the profile.
+6. **Business policies** edits the return window, fee and approval rule. Saving sends the version you loaded. If someone else saved first, the console reports the conflict and reloads the current policy for you to re-apply.
 
 If a decision or submit response is lost in transit, the console says the action *may have been applied* and reloads the journey. For playground submits, **Replay** resends the original request with its original idempotency key.
 
@@ -32,10 +33,11 @@ If a decision or submit response is lost in transit, the console says the action
 | Sign-in check | `GET /v1/metrics`, `GET /v1/capabilities` | operator, agent |
 | Journeys, approvals | `GET /v1/intents`, `GET /v1/intents/{id}` | operator |
 | Decisions | `POST /v1/intents/{id}/approval`, `POST /v1/intents/{id}/reconcile` | operator |
+| Company setup | `GET /v1/workspace` | operator |
 | Policies | `GET /v1/policies`, `PATCH /v1/policies` (optimistic `version`) | operator |
 | Playground | `POST /v1/intents` with `Idempotency-Key` | agent |
 
-Pending contracts: company workspace (`GET /v1/workspace`, integration lead), scoped operator roles `viewer` / `reviewer` / `policy_editor` / `connector_admin` (identity bot), and server-side pagination, filtering and case ownership. Until those merge, the console shows a single demo workspace and the existing operator role.
+Company setup reads `GET /v1/workspace` from the company profiles ([#14](https://github.com/ndalia/afi/pull/14)). A tenant with no profile shows *No company profile yet*; any other failure shows *Company setup unavailable* and the rest of the console works as before. Pending contracts: enforcement of the operator permissions defined in [#10](https://github.com/ndalia/afi/pull/10) (identity bot 02 will add per-route `permission_required` 403s, narrower demo operator keys and `GET /v1/session`; per-role browser tests are blocked until then), and server-side pagination, filtering and case ownership. Until those merge, the console shows a single demo workspace and the existing operator role.
 
 ## Open decisions (not invented here)
 
