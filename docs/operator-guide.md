@@ -13,7 +13,7 @@ The console embeds no credentials. Each browser tab signs in on its own and keep
 
 The console checks the operator credential with `GET /v1/metrics` and an agent credential with `GET /v1/capabilities` before it opens. An unknown credential, or an agent credential in the operator field, is refused on the sign-in screen and no tenant data is loaded. If the gateway later answers `401` to an operator call (expired or revoked), the console clears the stored credential and returns to sign-in.
 
-**Local demo:** when `gateway/static/demo.js` is served, the sign-in screen also offers **Use local demo credentials** (the public fixtures in `gateway/auth.py`, including a second-tenant agent for isolation tests). Pilot and production builds must not ship `demo.js`. The integration lead will gate it to demo mode once a non-demo startup exists.
+**Local demo:** when `gateway/static/demo.js` is served, the sign-in screen also offers **Use local demo credentials** (the public fixtures in `gateway/auth.py`, including a second-tenant agent for isolation tests). The gateway serves `demo.js` only when `GATEWAY_DEMO` is true; otherwise `/static/demo.js` returns 404 and the option is hidden.
 
 ## Daily work
 
