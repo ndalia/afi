@@ -18,7 +18,18 @@ const CAPABILITY_LABELS = {
   "orders.track": "Track an order",
   "returns.create": "Start a return",
 };
-const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies" };
+const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies", workspace: "Company setup" };
+const ENVIRONMENTS = {
+  mock: { label: "Mock", sidebar: "Local development", detail: "Fixture data. No real orders, refunds or messages." },
+  sandbox: { label: "Sandbox", sidebar: "Sandbox", detail: "Provider test accounts. No real customers or money." },
+  live: { label: "Live", sidebar: "Live", detail: "Actions reach real customers and orders." },
+};
+const CONNECTOR_KINDS = { demo: "Local demo fixture", http: "Company HTTP API" };
+const CONNECTOR_STATUS = {
+  configured: "Configured",
+  missing_credentials: "Missing credentials",
+  disabled: "Disabled",
+};
 const PRESETS = {
   search: { capability: "products.search", input: { query: "serum" }, title: "Find a serum", note: "Submit a search, generate a new key, then submit it again to exercise the read cache. Replay preserves the original intent." },
   track: { capability: "orders.track", input: { order_id: "ord_1001" }, title: "Track an order", note: "Alice is authorized to read this order. The gateway checks ownership before returning or caching its status." },
@@ -29,7 +40,7 @@ const PRESETS = {
   timeout: { capability: "returns.create", input: { order_id: "ord_1004", reason: "Wrong item" }, title: "A write with a lost response", note: "On its first write, the mock connector commits a return and simulates a timeout. After approval, verify the source result to complete the journey without another write." },
 };
 
-const state = { intents: null, intentsError: null, metrics: null, policy: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: null, session: null };
+const state = { intents: null, intentsError: null, metrics: null, policy: null, workspace: null, workspaceProblem: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: null, session: null };
 const $ = (id) => document.getElementById(id);
 
 function element(tag, className, text) {
@@ -121,7 +132,9 @@ async function loadData({ silent = false, fillPolicy = false } = {}) {
   state.loading = true;
   $("refresh-button").disabled = true;
   try {
-    const results = await Promise.allSettled([api("/v1/intents"), api("/v1/metrics"), api("/v1/policies")]);
+    const [workspace, ...results] = await Promise.allSettled([api("/v1/workspace"), api("/v1/intents"), api("/v1/metrics"), api("/v1/policies")]);
+    state.workspace = workspace.status === "fulfilled" ? workspace.value : null;
+    state.workspaceProblem = workspace.status === "fulfilled" ? null : workspaceProblem(workspace.reason);
     state.intents = results[0].status === "fulfilled" && Array.isArray(results[0].value?.items) ? results[0].value.items : null;
     state.intentsError = state.intents === null ? "Journeys could not be loaded. Refresh the workspace to retry." : null;
     state.metrics = results[1].status === "fulfilled" ? results[1].value : null;
@@ -135,6 +148,7 @@ async function loadData({ silent = false, fillPolicy = false } = {}) {
     if (!state.session) return;
     connection(failures.length === 0 && !state.intentsError);
     renderWorkspace();
+    renderCompany();
     if (failures.length && !silent) feedback(failures[0].reason.message, true);
   } finally {
     state.loading = false;
@@ -175,6 +189,110 @@ function renderWorkspace() {
   renderJourneySearch();
   renderReviewList($("approval-list"), pending, false);
   renderReviewList($("recovery-list"), recovery, true);
+}
+
+function workspaceProblem(error) {
+  if (error.status === 404 && error.data?.detail?.code === "workspace_not_configured") {
+    return { title: "No company profile yet", copy: "This tenant has no company profile. Add one to the gateway's company configuration (GATEWAY_COMPANY_CONFIG), then refresh." };
+  }
+  if (error.status === 403) return { title: "Company setup unavailable for your role", copy: error.message };
+  return { title: "Company setup unavailable", copy: `${error.message} Refresh to retry.` };
+}
+
+function renderCompany() {
+  const content = $("workspace-content");
+  const workspace = state.workspace;
+  const environment = ENVIRONMENTS[workspace?.environment];
+  const pill = $("workspace-environment-pill");
+  pill.className = `environment-pill${environment ? ` environment-${workspace.environment}` : ""}`;
+  pill.textContent = environment ? `${environment.label} environment` : "Environment unknown";
+  if (workspace) {
+    $("workspace-name").textContent = workspace.display_name;
+    $("workspace-monogram").textContent = workspace.display_name.trim().charAt(0).toUpperCase() || "·";
+  }
+  $("environment-card").className = `environment${environment ? ` environment-${workspace.environment}` : ""}`;
+  if (environment) {
+    $("environment-name").textContent = environment.sidebar;
+    $("environment-detail").textContent = environment.detail;
+  }
+  if (!workspace) {
+    content.replaceChildren(element("section", "panel", ""));
+    content.firstChild.append(emptyState(state.workspaceProblem?.title || "Loading company setup", state.workspaceProblem?.copy || "", { symbol: "◇" }));
+    return;
+  }
+
+  const profile = element("section", "panel");
+  const heading = element("div", "panel-heading");
+  const title = element("div");
+  title.append(element("p", "eyebrow", "Company profile"), element("h2", "", workspace.display_name));
+  heading.append(title, element("span", "small-badge", workspace.tenant_id));
+  const facts = element("div", "control-grid");
+  for (const [label, value] of [["Environment", environment?.label || workspace.environment], ["Currency", workspace.currency], ["Policy version", `v${workspace.policy_version}`], ["Connectors", String(workspace.connectors.length)]]) {
+    const fact = element("div");
+    fact.append(element("span", "control-label", label), element("strong", "", value));
+    facts.append(fact);
+  }
+  profile.append(heading, facts);
+  if (environment) profile.append(element("p", `environment-notice environment-${workspace.environment}`, environment.detail));
+
+  const capabilities = element("section", "panel");
+  const capabilityHeading = element("div", "panel-heading");
+  const capabilityTitle = element("div");
+  capabilityTitle.append(element("h2", "", "Capabilities"), element("p", "", "What agents can ask this company for, and the systems that serve it."));
+  capabilityHeading.append(capabilityTitle, element("span", "small-badge", `${workspace.capabilities.length} enabled`));
+  capabilities.append(capabilityHeading);
+  if (!workspace.capabilities.length) {
+    capabilities.append(emptyState("No capabilities enabled", "Agents can't request anything from this company until its profile enables a capability.", { symbol: "◇" }));
+  }
+  for (const capability of workspace.capabilities) {
+    const serving = workspace.connectors.filter((connector) => connector.capabilities.includes(capability));
+    const blocked = serving.filter((connector) => connector.status !== "configured");
+    const row = element("div", "capability-card");
+    const body = element("div");
+    body.append(element("h3", "", CAPABILITY_LABELS[capability] || capability), element("p", "table-secondary", capability));
+    const servedBy = serving.length ? `Served by ${serving.map((connector) => connector.provider).join(", ")}` : "No connector serves this capability";
+    body.append(element("p", "", servedBy));
+    const ready = serving.length > 0 && blocked.length === 0;
+    const tag = element("span", `mini-tag${ready ? "" : " amber-tag"}`, ready ? "Connectors configured" : blocked.length ? `Waiting on ${blocked.map((connector) => connector.provider).join(", ")}` : "Not connected");
+    body.append(tag);
+    row.append(body);
+    capabilities.append(row);
+  }
+
+  const connectors = element("section", "panel");
+  const connectorHeading = element("div", "panel-heading");
+  const connectorTitle = element("div");
+  connectorTitle.append(element("h2", "", "Connected systems"), element("p", "", "Credentials are held by the gateway and never shown here."));
+  connectorHeading.append(connectorTitle);
+  connectors.append(connectorHeading);
+  if (!workspace.connectors.length) {
+    connectors.append(emptyState("No systems connected", "Add a connector to the company profile to serve a capability.", { symbol: "◇" }));
+  } else {
+    const scroll = element("div", "table-scroll");
+    const table = element("table");
+    const head = element("thead");
+    const headRow = element("tr");
+    for (const text of ["System", "Kind", "Roles", "Capabilities", "Status"]) headRow.append(element("th", "", text));
+    head.append(headRow);
+    const rows = element("tbody");
+    for (const connector of workspace.connectors) {
+      const row = element("tr");
+      const system = element("td");
+      system.append(element("strong", "", connector.provider), element("span", "table-secondary", connector.id));
+      row.append(system, element("td", "", CONNECTOR_KINDS[connector.kind] || connector.kind), element("td", "", connector.roles.join(", ")),
+        element("td", "", connector.capabilities.map((id) => CAPABILITY_LABELS[id] || id).join(", ") || "—"));
+      const status = element("td");
+      status.append(element("span", `status-badge connector-${CONNECTOR_STATUS[connector.status] ? connector.status : "unknown"}`, CONNECTOR_STATUS[connector.status] || connector.status));
+      row.append(status);
+      rows.append(row);
+    }
+    table.append(head, rows);
+    scroll.append(table);
+    connectors.append(scroll);
+  }
+  const layout = element("div", "workspace-grid");
+  layout.append(profile, capabilities, connectors);
+  content.replaceChildren(layout);
 }
 
 function emptyState(title, copy, { buttonText, onClick, symbol = "↗" } = {}) {
