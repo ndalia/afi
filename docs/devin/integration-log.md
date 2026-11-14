@@ -104,6 +104,15 @@ These block live or sandbox work. Contract and test work continues without them.
 | Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
 | Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
 
+## Cross-brief follow-ups
+
+Engineering gaps with no open PR. None of them needs a human decision.
+
+| Gap | Waits on |
+| --- | --- |
+| Record `grant_id` on operations once delegated grants replace the demo principals | 02 grants in the engine path |
+| Write kill switch: `Engine.facts` always reports `writes_enabled=True` | An owner for a per-tenant switch (policy or connector setting) |
+
 ## PR tracker
 
 Integrated during the GitHub Actions billing outage (2026-11-13), on full local verification recorded on each PR: the suite against PostgreSQL 16, OpenAPI drift and Devin Review. CI is to be rerun on main and on each of these once billing is restored.
