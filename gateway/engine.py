@@ -14,7 +14,7 @@ from .commerce import (AmbiguousOutcome, CommerceContext, ConnectorError, Connec
 from .db import EngineStore, canonical, utcnow
 from .persistence.errors import PolicyVersionConflict
 from .workflows.lifecycle import TERMINAL
-from .workflows.preflight import DispatchFacts
+from .workflows.preflight import HOLD, DispatchFacts
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
 
 
@@ -629,7 +629,8 @@ class Engine:
         # The evidence read takes time: judge the approval at its end, and never let a write go out
         # under a lease that expired meanwhile, since another worker may already be verifying the row.
         now = max(now, datetime.now(timezone.utc))
-        if operation.lease_expires_at is not None and now >= operation.lease_expires_at:
+        if ((eligibility is None or eligibility in HOLD) and operation.lease_expires_at is not None
+                and now >= operation.lease_expires_at):
             eligibility = "connector_unavailable"
         return DispatchFacts(
             now=now, grant_active=delegated, grant_scopes=frozenset({doc["capability"]} if delegated else ()),
