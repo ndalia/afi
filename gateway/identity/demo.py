@@ -18,7 +18,12 @@ _DEMO_AGENT_KEYS = {
     "demo-agent-key": ("maison_demo", "agent_alice", "cus_alice"),
     "demo-other-agent-key": ("other_demo", "agent_bob", "cus_bob"),
 }
-_DEMO_OPERATOR_KEYS = {"demo-operator-key": ("maison_demo", "operator_demo")}
+_DEMO_OPERATOR_KEYS = {
+    "demo-operator-key": ("maison_demo", "operator_demo", ALL_OPERATOR_PERMISSIONS),
+    "demo-viewer-key": ("maison_demo", "viewer_demo", frozenset({OperatorPermission.VIEWER})),
+    "demo-reviewer-key": ("maison_demo", "reviewer_demo",
+                          frozenset({OperatorPermission.VIEWER, OperatorPermission.REVIEWER})),
+}
 
 
 class DemoIdentity:
@@ -31,8 +36,7 @@ class DemoIdentity:
 
     def authenticate(self, token: str) -> AgentContext | OperatorContext:
         if token in _DEMO_OPERATOR_KEYS:
-            tenant_id, operator_id = _DEMO_OPERATOR_KEYS[token]
-            return OperatorContext(tenant_id, operator_id, ALL_OPERATOR_PERMISSIONS)
+            return OperatorContext(*_DEMO_OPERATOR_KEYS[token])
         if token not in _DEMO_AGENT_KEYS:
             raise invalid_token("unknown_demo_key")
         tenant_id, client_id, customer_id = _DEMO_AGENT_KEYS[token]

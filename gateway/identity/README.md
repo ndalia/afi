@@ -14,7 +14,8 @@ fixed local keys (`gateway/auth.py`); wiring these contracts into `engine.py`/`a
 | `authenticators.py` | `AgentAuthenticator` (token → current stored grant → context; `recheck` before protected work) and `OperatorAuthenticator` (distinct audience, provider roles → explicit permissions). |
 | `oauth_state.py` | Single-use connection authorization state: `issue_state` stores only a digest bound to tenant, operator session, adapter, connection and expected account (reconnects) with a ≤ 15 min TTL; `consume_state` burns it atomically, then rejects expiry and tenant/session/adapter mismatch; `require_expected_account` rejects a reconnect that lands on a different provider account (`account_mismatch`). No OAuth client or credentials. |
 | `tool_catalog.py` | `ToolSpec` (exactly one of agent scope or operator permission) and `visible_tools(context, tools)`: agent tokens never see operator tools, and operators never see customer-delegated tools. For the MCP adapter (bot 09). |
-| `demo.py` | The demo keys expressed as revocable grants. Raises outside demo mode. |
+| `http.py` | `require_permission(permission, operator)` builds a FastAPI dependency on the app's operator dependency. A missing permission returns 403 `{"code": "permission_required", "permission": ...}`. `session_view(context)` gives the `GET /v1/session` body `{tenant_id, operator_id, permissions, expires_at}`. |
+| `demo.py` | The demo keys expressed as revocable grants, plus `demo-viewer-key` (viewer) and `demo-reviewer-key` (viewer, reviewer) next to `demo-operator-key` (all permissions). Raises outside demo mode. |
 
 ## Threat boundary
 
