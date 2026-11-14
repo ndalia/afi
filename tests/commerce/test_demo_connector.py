@@ -44,6 +44,9 @@ class DemoConnectorTests(TestCase):
         with self.assertRaises(KnownRejection) as changed:
             self.writer.create_return(ALICE, request(reason="Changed"))
         self.assertEqual(changed.exception.code, "idempotency_conflict")
+        with self.assertRaises(KnownRejection) as currency:
+            self.writer.create_return(ALICE, request(currency="EUR"))
+        self.assertEqual(currency.exception.code, "unsupported_currency")
         with self.assertRaises(KnownRejection) as duplicate:
             self.writer.create_return(ALICE, request(key="op_2"))
         self.assertEqual(duplicate.exception.code, "return_already_exists")

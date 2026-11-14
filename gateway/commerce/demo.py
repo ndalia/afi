@@ -56,6 +56,8 @@ class DemoConnector:
                              source=self.provider)
 
     def create_return(self, ctx: CommerceContext, request: ReturnRequest) -> ReturnRecord:
+        if request.currency != "USD":
+            raise KnownRejection("The demo provider only records USD returns", code="unsupported_currency")
         with self.store.tx() as conn:
             existing = conn.execute("SELECT * FROM returns WHERE tenant_id=? AND connector_key=?",
                                     (ctx.tenant_id, request.operation_key)).fetchone()
