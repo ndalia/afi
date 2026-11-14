@@ -7,6 +7,7 @@ from typing import Any, Literal, Protocol
 from gateway.workflows.lifecycle import Event, State
 from gateway.workflows.preflight import DispatchFacts
 from gateway.commerce.contract import Guarantees
+from gateway.persistence.errors import PreconditionFailed
 from gateway.workflows.retry import Outcome
 
 ClaimKind = Literal["dispatch", "verify"]
@@ -47,14 +48,6 @@ class Lease:
 
 class IdempotencyConflict(ValueError):
     """The operation key is already bound to a different request."""
-
-
-class PreconditionFailed(RuntimeError):
-    """A transition guard found reasons not to proceed; nothing was written."""
-
-    def __init__(self, reasons: list[str]):
-        super().__init__(", ".join(reasons))
-        self.reasons = reasons
 
 
 class StaleLease(RuntimeError):
