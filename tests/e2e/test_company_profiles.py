@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from gateway.app import create_app
+from gateway.commerce import ConnectorRegistry, ConnectorUnavailable, http_factory
 from gateway.company import CompanyProfile
 from gateway.config import Settings
 
@@ -341,3 +342,48 @@ class WorkspaceAndCapabilityTests(TestCase):
         self.assertEqual(fresh.status_code, 403, fresh.text)
         self.assertEqual(fresh.json()["detail"]["code"], "capability_not_enabled")
         self.assertEqual((self.intents(), self.provider_returns()), (before, 0))
+
+
+class MissingCredentialTests(TestCase):
+    """CP 06 against the real `http` connector factory; the gateway app does not load `http` connectors yet."""
+
+    def bind(self, environ):
+        doc = http_profile()
+        doc["connectors"][0]["settings"].update(idempotent_writes=True, lookup_by_operation=True)
+        registry = ConnectorRegistry.from_profile(doc, {"http": http_factory}, credentials=environ.get)
+        return CompanyProfile.model_validate(doc), registry.tenant("maison_demo")
+
+    def test_http_connector_without_its_credential_serves_no_capability(self):
+        for environ in ({}, {"OTHER_KEY": SECRET_VALUE}, {"ACME_ERP_KEY": ""}):
+            with self.subTest(environ=environ):
+                company, tenant = self.bind(environ)
+                self.assertEqual(tenant.status, {"erp": "missing_credentials"})
+                self.assertEqual(tenant.descriptors, {})
+                for capability in company.capabilities:
+                    self.assertFalse(tenant.available(capability))
+                    with self.assertRaises(ConnectorUnavailable):
+                        tenant.binding(capability, "read")
+
+    def test_workspace_reports_a_missing_credential_without_naming_it(self):
+        company, _ = self.bind({})
+        self.assertEqual(company.available_capabilities(environ={}), frozenset())
+        workspace = company.workspace(policy_version=1, environ={})
+        self.assertEqual([c["status"] for c in workspace["connectors"]], ["missing_credentials"])
+        text = json.dumps(workspace)
+        for value in ("ACME_ERP_KEY", INTERNAL_URL, "erp.sandbox.example.com"):
+            self.assertNotIn(value, text)
+
+    def test_http_connector_with_its_credential_serves_every_capability(self):
+        company, tenant = self.bind({"ACME_ERP_KEY": SECRET_VALUE})
+        self.addCleanup(tenant.reader("orders.track").close)
+        self.assertEqual(tenant.status, {"erp": "configured"})
+        self.assertEqual(company.available_capabilities(environ={"ACME_ERP_KEY": SECRET_VALUE}),
+                         frozenset(company.capabilities))
+        self.assertTrue(all(tenant.available(c) for c in company.capabilities))
+        self.assertNotIn(SECRET_VALUE, repr(tenant))
+
+    def test_empty_credential_is_reported_missing_by_the_profile_as_well_as_the_registry(self):
+        # Finding F-04: CompanyProfile once checked only that the variable existed, so "" counted as configured.
+        company, tenant = self.bind({"ACME_ERP_KEY": ""})
+        self.assertEqual(tenant.status, {"erp": "missing_credentials"})
+        self.assertEqual(company.available_capabilities(environ={"ACME_ERP_KEY": ""}), frozenset())
