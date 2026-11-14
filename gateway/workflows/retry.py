@@ -88,11 +88,12 @@ def decide_verification(outcome: Outcome, *, state: State, operation_id: str, at
     outcome, state = Outcome(outcome), State(state)
     if outcome is Outcome.VERIFIED:
         return Decision(Event.VERIFIED)
-    if outcome is Outcome.INVALID_EVIDENCE:
-        return Decision(Event.EVIDENCE_INVALID, reason="verification_mismatch")
     if state is State.ESCALATED:
         # An operator owns it now; reads may still verify it, but nothing reschedules it.
-        return Decision(None, reason="operator_owned")
+        return Decision(None, reason=(
+            "verification_mismatch" if outcome is Outcome.INVALID_EVIDENCE else "operator_owned"))
+    if outcome is Outcome.INVALID_EVIDENCE:
+        return Decision(Event.EVIDENCE_INVALID, reason="verification_mismatch")
     settle = guarantees.absence_authoritative_after_seconds
     if outcome is Outcome.ABSENT and settle is not None and seconds_since_dispatch >= settle:
         return Decision(Event.CONFIRMED_ABSENT, reason="confirmed_absent")
