@@ -188,7 +188,7 @@ class FakeProviderTests(TestCase):
                                settings={"base_url": "https://oms.example", "lookup_by_operation": True},
                                credential_ref="TOKEN")
         connector = HttpCommerceConnector(spec, "t", transport=httpx.MockTransport(
-            lambda request: httpx.Response(200, json=None)))
+            lambda request: httpx.Response(200, content=b"null", headers={"content-type": "application/json"})))
         self.addCleanup(connector.close)
         for call in (lambda: connector.find_return(ALICE, "op_1"), lambda: connector.get_order(ALICE, "ord_1001"),
                      lambda: connector.order_evidence(ALICE, "ord_1001")):
