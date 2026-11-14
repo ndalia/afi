@@ -2,6 +2,17 @@
 
 This roadmap turns the product requirements into a sequence for two founders. Estimates assume full-time work, a responsive merchant, and a cooperative external-agent partner. They are planning ranges rather than delivery commitments. A failed release gate changes the schedule.
 
+## Updated delivery priority
+
+The current build plan is [Devin assignments](devin/README.md), guided by [company-agent requirements](company-agent-platform.md) and [website integration requirements](website-integrations.md). Deliver runnable product slices in this order:
+
+1. Website URL → evidence-backed discovery → authenticated fixture connection → readiness tests → reviewed capability → read/preview/action/verification/report, across independent HTTP systems.
+2. Independent MCP client → company-agent intent understanding → scoped business knowledge → typed plan/clarification → common trust/execution service → verified result and observable journey.
+3. Repeat with a real authorized provider sandbox; add Postgres, durable workers/reconciliation, production identity, limits, and operational release evidence in parallel with the product slices.
+4. Demonstrate measured authorized caching/routing and trace-backed optimization with held-out evaluation, business approval, versioned rollout, and rollback.
+
+MCP and the company-agent runtime are core workstreams rather than deferred protocol experiments. The six pillars must each have implementation and acceptance evidence. Keep the original staged pilot/customer/commercial gates below, but use the updated linked plan for engineering task assignment and merge order.
+
 ## 1 Review the supplied foundation
 
 **Expected effort:** Several days to review, run, and adapt the starter.

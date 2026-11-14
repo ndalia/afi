@@ -1,51 +1,31 @@
-# Next implementation brief
+# Next build brief — company agent, MCP, and website integrations
 
-Use this brief with a coding agent after reviewing the PRD and selecting one pilot merchant. It is the next build stage, not a description of functionality already shipped.
+Build the target in `company-agent-platform.md` and `website-integrations.md`, using the ownership and dependency plan in `devin/README.md`. Read `AGENTS.md`, the PRD scope update, architecture, and current verification evidence before editing. Reuse the existing deterministic gateway rather than replacing its authorization/execution boundary.
 
-## Objective
+## Required outcome
 
-Evolve Agent Gateway from the local reference implementation into a controlled, single-merchant pilot for customer-owned order reads and approved return creation. Preserve the public intent contract and deterministic authorization boundary. Keep the local mock demo available.
+A company connects its website and supported business integrations, publishes reviewed capabilities, and runs a company agent behind MCP. External agents submit outcomes with identity and constraints; the company agent uses scoped knowledge to form a typed plan and coordinates authorized verified operations. Operators can test connections/actions and inspect complete journeys. Caching/routing and optimization improve measured fulfillment under reviewed rules.
 
-## Stage 1 Separate the commerce system
+## First integrated slice
 
-Refactor catalog reads, order reads, ownership resolution, return eligibility inputs, mutation execution, and return verification behind typed connector ports. Create an independent fake provider service with a separate database so integration tests cross an actual HTTP boundary. Simulate success, timeout before write, timeout after write, stale reads, duplicate delivery, provider conflict, malformed evidence, and temporarily unavailable verification. Do not claim the local SQLite transaction covers the provider write.
+Ship an independently running fixture website/API and a product walkthrough: enter URL → bounded public inspection → select implemented integration → connect account → non-mutating account/scope/schema/read checks → publish selected capability → authorized read → write preview with zero effect → exact approval → operation persistence → provider write → authoritative verification → receipt → replay without another effect → redacted report.
 
-Acceptance: a process crash after the provider commits and before the gateway records its result does not create a second return; the restarted gateway recovers the same operation by its stable provider reference or idempotency key. If the provider cannot establish what happened, the intent stays unresolved and visible to an operator.
+This local integration slice must work without real merchant credentials. Include page-only unsupported sites, wrong credentials/account, missing scopes, forbidden customer, malformed output, redirect-to-private-address, provider throttling and committed-write response loss. Discovery must never imply account authorization or write readiness.
 
-## Stage 2 Add production identity and data isolation
+## Company-agent slice
 
-Choose the pilot's actual identity provider. Implement authenticated merchant operators and a delegated customer session that binds an agent client to a verified customer, tenant, scopes, resource limits, expiry, and revocation. Integrate the established OAuth provider; do not implement an authorization server from scratch. Validate issuer, audience, signature, token lifetime, scopes, and delegation boundaries. Keep upstream connector credentials separate from incoming client tokens.
+An independent MCP client discovers permitted capabilities, requests a business outcome, receives grounded knowledge/clarification, and follows a typed plan through approval/execution/verification. Both MCP and REST use the same application service. The runtime persists interaction/plan revisions and handles waits, budgets, uncertainty, and partial effects. A deterministic planner fixture keeps local runs free of paid model dependencies; configure actual model-assisted planning with explicit provider access when available.
 
-Move gateway state to Postgres using migrations. Add tenant-scoped queries, database constraints, operation uniqueness, and isolation tests against the actual database. Use safe connection pooling and a secret manager. Never accept tenant or customer identity asserted in the intent body.
+Implement knowledge ingestion/review/citations, structured policy publication, safe read caching, deterministic equivalent-route selection, cross-surface observability, and a reproducible optimization proposal/evaluation/review/rollout/rollback example. Refer to the six-pillar acceptance table in the company-agent specification.
 
-Acceptance: a different customer, tenant, revoked delegation, expired token, wrong audience, or agent role can neither read the protected result nor approve a plan. Cached responses pass the same current authorization checks. A policy or approval scope change cannot expand a previously approved action.
+## Real integration and production gates
 
-## Stage 3 Add one live provider
+Implement one selected provider adapter with pinned official API/SDK versions and a documented operation contract. Repeat the flow against an actual authorized test account with independent readback; fixture tests cannot establish real support. Do not substitute refunds for return creation.
 
-Implement a direct connector for the pilot's real commerce system in a sandbox/test shop first. Pin an API version. Document the exact scopes, ownership mapping, supported operations, cost/rate limits, idempotency support, and authoritative readback method for each operation. If a particular mutation lacks adequate deduplication or reconciliation, keep it in manual execution until a safe design is validated.
+Add production identity/delegation/operator auth, Postgres migrations, durable outbox/workers and reconciliation, shared limits, secrets, TLS, backups/restore and alert ownership. Missing real accounts block their verification only; continue useful fixture and contract implementation. No mock fallback in pilot mode, arbitrary API proxy, blind uncertain-write retry, or parallel lab/MCP bypass.
 
-Do not substitute refund issuance for return creation. Preserve the customer's maximum authorized fee and make currency explicit. Handle return-line-item eligibility and quantities from the provider rather than assuming a whole-order return. Do not let the model select arbitrary provider endpoints or forward incoming bearer tokens upstream.
+## Definition of done
 
-Acceptance: a tenant operator can connect only the intended test shop; test customer A cannot access customer B's order; plan values are drawn from current provider facts; approval performs only the approved mutation; and a provider read verifies the same resource and values before success.
+Deliver exact install/run/client commands, sample configuration without secrets, named fixture resources, current examples/OpenAPI, tests, redacted reports, and an acceptance matrix mapping each requirement to actual implementation/evidence. Distinguish fixture, provider sandbox, configured model, and unverified production results. Show independent effect counts and crash recovery. Leave unresolved outcomes visible and owned.
 
-## Stage 4 Add durable execution
-
-Use a durable workflow engine or an outbox-backed worker system to separate HTTP submission from long-running work. Persist operation and approval state, implement bounded retries for classified safe failures, schedule reconciliation, and provide manual resolution for uncertain outcomes. Decide how worker deployment/versioning affects running workflows. Add backlog, retry, provider latency, and unresolved-operation alarms.
-
-Acceptance: kill the API and worker at each boundary around an external write; restart them; verify the terminal result or visible unresolved state. Test duplicate webhook delivery, worker replay, late provider responses, and overlapping approvals. Reconciliation must not manufacture authorization or retry an uncertain mutation under a new key.
-
-## Stage 5 Add the first agent transport
-
-Implement the transport your first pilot client actually uses. If MCP, use the current official SDK and authorization specification, publish the capability-discovery and intent-execution tools, and preserve all server-side checks. If A2A, implement the pinned version's Agent Card, task lifecycle, binding, and authentication requirements. Do not label the custom REST endpoints as either protocol without conformance testing.
-
-Acceptance: one independent client discovers capabilities, obtains the proper delegation, submits an intent, handles required input and approval, polls or receives updates, and verifies the final receipt. The transport cannot grant broader privileges than the HTTP service.
-
-## Stage 6 Evaluate before adding a planner
-
-Create a versioned scenario suite from consented, redacted pilot traces. Include unsupported requests, constraint violations, prompt injection in product text, identity confusion, stale policy, cross-tenant attempts, missing information, ambiguous writes, and correct refusals. Add a model only if measured input variability justifies it. It can propose typed plans and ask clarifying questions; deterministic code still owns authorization and execution.
-
-Acceptance: shadow comparisons show an improvement on agreed outcome and cost metrics, no regressions in safety cases, and an operator-approved release with rollback. Do not change policy, prompts, or routes automatically based on short-term conversion alone.
-
-## Delivery requirements
-
-For each stage, update the PRD status matrix, API schema, tests, and runbook. Report what works, how it was verified, and what remains a pilot blocker. Keep unrelated integrations, payments, refunds, autonomous negotiation, and broad marketplace functionality out of this increment.
+Bots open focused PRs and coordinate shared files through bot00. The human owner supplies actual provider accounts, customer consent, policy, budgets and launch authorization. This engineering brief does not authorize live transactions or deployment.

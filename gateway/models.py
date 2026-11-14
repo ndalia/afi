@@ -162,3 +162,22 @@ class MetricsResponse(StrictModel):
     connector_writes: int
     by_status: dict[str, int]
     by_capability: dict[str, int]
+
+
+class WorkspaceConnector(StrictModel):
+    id: str
+    kind: str
+    provider: str
+    roles: list[Literal["read", "write", "verify"]]
+    capabilities: list[str]
+    status: Literal["configured", "missing_credentials", "disabled"]
+
+
+class WorkspaceResponse(StrictModel):
+    tenant_id: str
+    display_name: str
+    environment: Literal["mock", "sandbox", "live"]
+    currency: str
+    policy_version: int
+    capabilities: list[str]
+    connectors: list[WorkspaceConnector]

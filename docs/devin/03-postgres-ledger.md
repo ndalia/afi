@@ -20,3 +20,11 @@ Own `gateway/db.py`, new `gateway/persistence/`, `migrations/`, and `tests/persi
 Run tests against actual Postgres, not a SQLite substitute: cross-tenant access, concurrent key conflicts, concurrent operation claims, stale policy edits, transaction rollback, and durable outbox acceptance. Exercise upgrade from the prior schema and document rollback limits. Preserve the cloud-free SQLite demo suite.
 
 Deliver migrations, repository contracts, test setup, migration evidence, and the atomic outbox/claim API to 04. Never claim production recovery from unit mocks alone.
+
+## Expanded platform persistence
+
+Coordinate tenant-scoped records for website inspection evidence; integration connections and immutable account/binding revisions; readiness checks; lab run/report references; knowledge sources, audience and revisions; company-agent interaction/clarification/plan steps; trace correlation; route/cache policy versions; and optimization proposals/reviews/rollouts. Reuse existing intent/operation/evidence storage for lab and MCP execution rather than creating competing ledgers.
+
+Agree minimal fields and access paths with bot 11–16 before migrations. Persist executable versions and foreign/unique constraints that prevent cross-tenant relationships, account substitution, duplicate step dispatch and stale approval reuse. Mutable latest connection health must not overwrite the identity/version pinned by accepted operations. Store secret references only.
+
+Test cross-tenant relationships, concurrent revision/publication conflicts, clarification replay, operation/outbox atomicity, rejected stale bindings and migration compatibility for existing starter records. Add indexes based on the actual connection/journey/worker queries; do not prebuild unused schemas. See `docs/company-agent-platform.md` and `docs/website-integrations.md`.
