@@ -75,6 +75,15 @@ function feedback(message, error = false) {
   $("screen-reader-message").textContent = message;
 }
 
+const PERMISSION_LABELS = { viewer: "Viewer", reviewer: "Reviewer", policy_editor: "Policy editor", connector_admin: "Connector admin" };
+
+function can(permission) { return Boolean(state.session?.operator.permissions?.includes(permission)); }
+
+function permissionSummary(permissions = []) {
+  const known = Object.keys(PERMISSION_LABELS).filter((permission) => permissions.includes(permission)).map((permission) => PERMISSION_LABELS[permission]);
+  return known.length ? known.join(" · ") : "No console permissions";
+}
+
 function apiError(body, response) {
   const detail = body?.detail ?? body?.error ?? body;
   if (typeof detail === "string") return detail;
@@ -132,19 +141,21 @@ async function loadData({ silent = false, fillPolicy = false } = {}) {
   state.loading = true;
   $("refresh-button").disabled = true;
   try {
-    const [workspace, ...results] = await Promise.allSettled([api("/v1/workspace"), api("/v1/intents"), api("/v1/metrics"), api("/v1/policies")]);
+    const [session, workspace, ...results] = await Promise.allSettled([api("/v1/session"), api("/v1/workspace"), api("/v1/intents"), api("/v1/metrics"), api("/v1/policies")]);
+    if (!state.session) return;
+    if (session.status === "fulfilled") applyOperatorSession(session.value);
     state.workspace = workspace.status === "fulfilled" ? workspace.value : null;
     state.workspaceProblem = workspace.status === "fulfilled" ? null : workspaceProblem(workspace.reason);
     state.intents = results[0].status === "fulfilled" && Array.isArray(results[0].value?.items) ? results[0].value.items : null;
     state.intentsError = state.intents === null ? "Journeys could not be loaded. Refresh the workspace to retry." : null;
     state.metrics = results[1].status === "fulfilled" ? results[1].value : null;
     state.policy = results[2].status === "fulfilled" ? results[2].value : null;
-    $("save-policy").disabled = !state.policy || state.busy;
+    renderPolicyAccess();
     if (results[2].status === "fulfilled") {
       state.policy = results[2].value;
       if (fillPolicy || !$("policy-form").dataset.loaded) fillPolicyForm();
     }
-    const failures = results.filter((result) => result.status === "rejected");
+    const failures = [session, ...results].filter((result) => result.status === "rejected");
     if (!state.session) return;
     connection(failures.length === 0 && !state.intentsError);
     renderWorkspace();
@@ -515,13 +526,16 @@ function renderDetail() {
   $("detail-status").replaceChildren(statusBadge(intent.status));
   $("detail-created").textContent = readableDate(intent.created_at, true);
   $("detail-id").textContent = intent.id;
-  const pending = intent.status === "pending_approval" && state.selectedCanManage;
-  const reconcile = intent.status === "verification_pending" && state.selectedCanManage;
-  $("detail-action-area").hidden = !pending && !reconcile;
+  const actionable = state.selectedCanManage && ["pending_approval", "verification_pending"].includes(intent.status);
+  const pending = actionable && intent.status === "pending_approval" && can("reviewer");
+  const reconcile = actionable && intent.status === "verification_pending" && can("reviewer");
+  $("detail-action-area").hidden = !actionable;
   $("approve-intent").hidden = !pending;
   $("deny-intent").hidden = !pending;
   $("reconcile-intent").hidden = !reconcile;
-  $("detail-action-copy").textContent = pending
+  $("detail-action-copy").textContent = actionable && !can("reviewer")
+    ? `${intent.status === "pending_approval" ? "Approving or denying this plan" : "Verifying the source result"} requires the reviewer permission. Your session has ${permissionSummary(state.session.operator.permissions)}.`
+    : pending
     ? `Approval authorizes this execution plan under policy v${intent.policy_version ?? "—"}. Review the request, constraints, and plan below before approving.${intent.approval?.expires_at ? ` Expires ${readableDate(intent.approval.expires_at, true)}.` : ""}`
     : "The connector response was uncertain. Query the source for this operation's result. This action does not blindly repeat the write.";
   $("detail-error").hidden = !intent.error;
@@ -546,7 +560,7 @@ function renderDetail() {
 }
 
 async function performDecision(decision) {
-  if (!state.selected || state.busy || !state.selectedCanManage) return;
+  if (!state.selected || state.busy || !state.selectedCanManage || !can("reviewer")) return;
   state.busy = true;
   const target = state.selected;
   const buttons = [$("approve-intent"), $("deny-intent"), $("reconcile-intent")];
@@ -586,9 +600,17 @@ function fillPolicyForm() {
   $("policy-form").dataset.version = String(state.policy.version);
 }
 
+function renderPolicyAccess() {
+  const editable = can("policy_editor");
+  for (const id of ["return-window", "return-fee", "require-approval"]) $(id).disabled = !editable;
+  $("save-policy").disabled = !editable || !state.policy || state.busy;
+  $("policy-access").hidden = editable;
+  $("policy-access").textContent = editable ? "" : `Changing policy requires the policy editor permission. Your session has ${permissionSummary(state.session?.operator.permissions)}.`;
+}
+
 async function savePolicy(event) {
   event.preventDefault();
-  if (state.busy || !state.policy) return;
+  if (state.busy || !state.policy || !can("policy_editor")) return;
   const windowDays = Number($("return-window").value);
   const fee = Number($("return-fee").value);
   if (!Number.isSafeInteger(windowDays) || windowDays < 1 || windowDays > 365 || !Number.isSafeInteger(fee) || fee < 0 || fee > 100000) { feedback("Use a return window from 1 to 365 days and a fee from 0 to 100,000 cents.", true); return; }
@@ -607,7 +629,7 @@ async function savePolicy(event) {
     if (error.status === 409) await loadData({ silent: true, fillPolicy: true });
   } finally {
     state.busy = false;
-    $("save-policy").disabled = !state.policy;
+    renderPolicyAccess();
     $("save-policy").textContent = "Save policy";
   }
 }
@@ -690,7 +712,8 @@ async function signInWith(credentials) {
   error.hidden = true;
   let verified = false;
   try {
-    await verify(session.operator.token, "/v1/metrics", "operator");
+    const view = await verify(session.operator.token, "/v1/session", "operator");
+    session.operator.permissions = Array.isArray(view?.permissions) ? view.permissions : [];
     for (const agent of Object.values(session.agents)) {
       await verify(agent.token, "/v1/capabilities", "agent");
       await refuseOperatorAsAgent(agent.token);
@@ -714,8 +737,11 @@ async function verify(token, path, role) {
   } catch {
     throw new Error("The gateway could not be reached. Check that the server is running, then try again.");
   }
-  if (response.ok) return;
   let data = null;
+  if (response.ok) {
+    try { data = await response.json(); } catch { /* Verified; the body is optional for this check. */ }
+    return data;
+  }
   try { data = await response.json(); } catch { /* The status still gives useful context. */ }
   const label = role === "operator" ? "Operator" : "Agent";
   if (response.status === 401) throw new Error(`${label} credential was not recognized.`);
@@ -723,11 +749,11 @@ async function verify(token, path, role) {
   throw new Error(apiError(data, response));
 }
 
-/* The gateway has no identity endpoint; an operator credential is one that may read operator metrics. */
+/* Any operator credential, whatever its permissions, may read its own operator session. */
 async function refuseOperatorAsAgent(token) {
   let response;
   try {
-    response = await fetch("/v1/metrics", { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, credentials: "omit" });
+    response = await fetch("/v1/session", { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, credentials: "omit" });
   } catch {
     throw new Error("The gateway could not be reached. Check that the server is running, then try again.");
   }
@@ -742,7 +768,7 @@ function startSession(session) {
   document.body.classList.remove("signed-out");
   $("operator-name").textContent = session.operator.label;
   $("operator-avatar").textContent = session.operator.label.split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase();
-  $("operator-mode").textContent = session.demo ? "Local demo credentials" : "Signed in";
+  renderOperatorMode();
   $("agent-profile").replaceChildren(...Object.entries(session.agents).map(([id, agent]) => {
     const option = element("option", "", agent.label);
     option.value = id;
@@ -753,6 +779,21 @@ function startSession(session) {
   profileHint();
   renderPage();
   loadData({ fillPolicy: true });
+}
+
+function renderOperatorMode() {
+  const roles = permissionSummary(state.session.operator.permissions);
+  $("operator-mode").textContent = state.session.demo ? `Local demo · ${roles}` : roles;
+}
+
+/* The gateway is the authority on permissions; refresh them on every load. */
+function applyOperatorSession(view) {
+  if (!Array.isArray(view?.permissions)) return;
+  state.session.operator.permissions = view.permissions;
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(state.session)); } catch { /* Kept in memory. */ }
+  renderOperatorMode();
+  renderPolicyAccess();
+  if (state.selected && !state.busy) renderDetail();
 }
 
 /* Reload so nothing rendered for the previous session (responses, journeys, policies) survives. */

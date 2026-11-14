@@ -63,7 +63,7 @@ class SignIn(ConsoleTestCase):
     def test_operator_without_agent_credential_cannot_submit_intents(self):
         self.sign_in("demo-operator-key")
         self.page.locator("#connection.online").wait_for()
-        self.assertEqual(self.page.locator("#operator-mode").inner_text(), "Signed in")
+        self.assertEqual(self.page.locator("#operator-mode").inner_text(), "Viewer · Reviewer · Policy editor · Connector admin")
         self.page.goto(f"{self.base}/#playground")
         self.assertTrue(self.page.locator("#submit-intent").is_disabled())
         self.assertIn("Sign in with an agent credential", self.page.locator("#agent-profile-hint").inner_text())
@@ -366,3 +366,82 @@ class CompanySetup(ConsoleTestCase):
         overflow = self.page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         self.assertLessEqual(overflow, 0)
         self.screenshot("narrow")
+
+
+class OperatorRoles(ConsoleTestCase):
+    def sign_in(self, operator: str, page: str = "overview"):
+        self.page.goto(f"{self.base}/#{page}")
+        self.page.fill("#operator-credential", operator)
+        self.page.locator("#sign-in-submit").click()
+        self.page.locator("#connection.online").wait_for()
+
+    def open_review(self):
+        self.open_page("approvals")
+        self.page.get_by_role("button", name="Review execution plan →").click()
+        self.page.locator("#journey-dialog[open]").wait_for()
+
+    def open_page(self, page: str):
+        self.page.goto(f"{self.base}/#{page}")
+        self.page.locator("#connection.online").wait_for()
+
+    def test_viewer_reads_everything_but_cannot_approve_or_edit_policy(self):
+        intent = self.submit("returns.create", RETURN, "viewer-1")
+        self.sign_in("demo-viewer-key")
+        self.assertEqual(self.page.locator("#operator-mode").inner_text(), "Viewer")
+        self.open_review()
+        self.assertTrue(self.page.locator("#approve-intent").is_hidden())
+        self.assertTrue(self.page.locator("#deny-intent").is_hidden())
+        self.assertIn("requires the reviewer permission", self.page.locator("#detail-action-copy").inner_text())
+        self.assertIn(intent["approval"]["plan_hash"], self.page.locator("#detail-plan").text_content())
+        self.screenshot("review")
+        self.page.keyboard.press("Escape")
+        self.open_page("policies")
+        self.page.wait_for_function("document.getElementById('policy-form').dataset.loaded === 'true'")
+        for field in ("#return-window", "#return-fee", "#require-approval", "#save-policy"):
+            self.assertTrue(self.page.locator(field).is_disabled(), field)
+        self.assertIn("requires the policy editor permission", self.page.locator("#policy-access").inner_text())
+        self.assertEqual(self.intent(intent["id"])["status"], "pending_approval")
+
+    def test_reviewer_approves_but_cannot_edit_policy(self):
+        intent = self.submit("returns.create", RETURN, "reviewer-1")
+        self.sign_in("demo-reviewer-key")
+        self.assertEqual(self.page.locator("#operator-mode").inner_text(), "Viewer · Reviewer")
+        self.open_review()
+        self.page.locator("#approve-intent").click()
+        self.page.locator("#detail-status .status-succeeded").wait_for()
+        self.assertEqual(self.intent(intent["id"])["status"], "succeeded")
+        self.page.keyboard.press("Escape")
+        self.open_page("policies")
+        self.page.wait_for_function("document.getElementById('policy-form').dataset.loaded === 'true'")
+        self.assertTrue(self.page.locator("#save-policy").is_disabled())
+        self.assertFalse(self.page.locator("#policy-access").is_hidden())
+
+    def test_full_operator_can_edit_policy(self):
+        self.open("policies")
+        self.page.wait_for_function("document.getElementById('policy-form').dataset.loaded === 'true'")
+        self.assertTrue(self.page.locator("#policy-access").is_hidden())
+        self.page.fill("#return-window", "40")
+        self.page.locator("#save-policy").click()
+        self.page.locator("#feedback:not(.error)").wait_for()
+        self.assertEqual(self.policy()["return_window_days"], 40)
+
+    def test_permission_revoked_mid_session_surfaces_the_403(self):
+        intent = self.submit("returns.create", RETURN, "revoked-1")
+        self.sign_in("demo-reviewer-key")
+        self.open_review()
+        self.page.route("**/v1/intents/*/approval", lambda route: route.fulfill(
+            status=403, content_type="application/json",
+            body='{"detail": {"code": "permission_required", "permission": "reviewer", '
+                 '"message": "This action requires the reviewer permission"}}'))
+        self.page.locator("#approve-intent").click()
+        self.page.locator("#detail-error:not([hidden])").wait_for()
+        self.assertIn("requires the reviewer permission", self.page.locator("#detail-error").inner_text())
+        self.assertEqual(self.intent(intent["id"])["status"], "pending_approval")
+
+    def test_viewer_credential_is_refused_as_the_agent(self):
+        self.page.goto(self.base)
+        self.page.fill("#operator-credential", "demo-viewer-key")
+        self.page.fill("#agent-credential", "demo-viewer-key")
+        self.page.locator("#sign-in-submit").click()
+        self.page.locator("#sign-in-error:not([hidden])").wait_for()
+        self.assertIn("is an operator credential", self.page.locator("#sign-in-error").inner_text())

@@ -4,7 +4,7 @@ Each engine transaction is one ledger transaction, scoped to the caller's tenant
 `app.tenant_id` setting the ledger's row-level security uses. Operations are written with their
 dispatch outbox entry, so only the durable worker sends them (`queues_dispatch`). The demo orders
 and returns live in the SQLite fixture behind the demo connectors, which this store reads for
-order ownership and the demo write count.
+the demo write count.
 """
 from contextlib import contextmanager
 import hashlib
@@ -175,11 +175,6 @@ class PostgresEngineTx:
         self._q(doc["tenant_id"], "UPDATE intents SET status = %s, document = %s, version = version + 1, "
                                   "updated_at = now() WHERE tenant_id = %s AND id = %s",
                 (doc["status"], Jsonb(doc), doc["tenant_id"], doc["id"]))
-
-    def customer_owns_order(self, tenant_id, order_id, customer_id):
-        with self.fixture.tx() as fixture:
-            return fixture.execute("SELECT 1 FROM orders WHERE tenant_id=? AND id=? AND customer_id=?",
-                                   (tenant_id, order_id, customer_id)).fetchone() is not None
 
     def insert_operation(self, operation, intent_id, now):
         pin = operation["connector_pin"]
