@@ -13,8 +13,10 @@ never secret values, and are never returned verbatim by the API.
 """
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -24,12 +26,14 @@ CAPABILITY_ROLES: dict[str, tuple[Role, ...]] = {
     "orders.track": ("read",),
     "returns.create": ("read", "write", "verify"),
 }
-SECRET_SETTING_HINTS = ("secret", "token", "password", "api_key", "apikey", "authorization", "credential")
+SECRET_KEY_PARTS = frozenset({"secret", "secrets", "token", "password", "passwd", "pwd", "key", "apikey",
+                              "bearer", "auth", "authorization", "credential", "credentials", "private",
+                              "signing", "signature", "cookie", "session"})
 IDENTIFIER = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
 
 class ConnectorConfig(_Strict):
@@ -52,8 +56,14 @@ class ConnectorConfig(_Strict):
     @classmethod
     def no_inline_secrets(cls, settings):
         for key in settings:
-            if any(hint in key.lower().replace("-", "_") for hint in SECRET_SETTING_HINTS):
+            parts = set(re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key).lower()))
+            if parts & SECRET_KEY_PARTS:
                 raise ValueError(f"setting {key!r} looks like a secret; use credential_ref")
+            value = settings[key]
+            if isinstance(value, str) and "@" in value and "://" in value:
+                split = urlsplit(value)
+                if split.username or split.password:
+                    raise ValueError(f"setting {key!r} embeds credentials in a URL; use credential_ref")
         return settings
 
 

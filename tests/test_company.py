@@ -73,6 +73,25 @@ class ProfileValidationTests(TestCase):
         with self.assertRaisesRegex(ValidationError, "use credential_ref"):
             CompanyProfile.model_validate(doc)
 
+    def test_secret_detection_covers_key_name_variants_and_url_userinfo(self):
+        for key, value in [("signing_key", "x"), ("privateKey", "x"), ("bearer", "x"), ("X-Api-Key", "x"),
+                           ("base_url", "https://user:pw@erp.example.com")]:
+            doc = profile()
+            doc["connectors"][0]["settings"] = {key: value}
+            with self.assertRaises(ValidationError, msg=key):
+                CompanyProfile.model_validate(doc)
+        doc = profile()
+        doc["connectors"][0]["settings"] = {"base_url": "https://erp.example.com/v1?email=ops@example.com",
+                                            "timeout_seconds": 5, "monkey_patch": False}
+        CompanyProfile.model_validate(doc)
+
+    def test_rejected_secret_value_never_appears_in_the_error(self):
+        doc = profile()
+        doc["connectors"][0]["settings"] = {"api_key": "sk_live_do_not_print"}
+        with self.assertRaises(ValidationError) as caught:
+            CompanyProfile.model_validate(doc)
+        self.assertNotIn("sk_live_do_not_print", str(caught.exception))
+
     def test_demo_connectors_only_in_mock_profiles(self):
         demo = DEMO_PROFILES["maison_demo"].model_dump(mode="json")
         for environment in ("sandbox", "live"):
