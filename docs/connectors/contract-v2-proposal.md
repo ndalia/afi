@@ -1,11 +1,12 @@
 # Connector contract: Shopify mapping to v1 and v2 proposal
 
 **Proposal for Bot 01 and the integration lead to ratify. Nothing here is implemented.**
-Contract v1 is Bot 01's typed commerce boundary, which is published but not yet merged. v1
+Contract v1 is Bot 01's typed commerce boundary, now on main in `gateway/commerce/contract.py`
+and documented in [`docs/commerce-connectors.md`](../commerce-connectors.md). v1
 stays as a whole-order USD contract. Neither the shared models (`gateway/models.py`,
 `gateway/connectors.py`) nor the OpenAPI schema change until v2 is ratified.
 
-## v1 as published by Bot 01 (summary)
+## v1 on main (summary)
 
 - `CommerceContext(tenant_id, customer_id)`
 - `search_products`, `get_order`, `order_evidence`
@@ -13,7 +14,7 @@ stays as a whole-order USD contract. Neither the shared models (`gateway/models.
 - `find_return(operation_key)`
 - Errors: `KnownRejection`, `SafePreDispatchFailure`, `AmbiguousOutcome`, `InvalidEvidence`,
   `VerificationUnavailable`
-- Descriptor: `idempotent_by_key`, `lookup_by_key`, `absence_authoritative_after_seconds`
+- `Guarantees`: `idempotent_by_key`, `lookup_by_key`, `absence_authoritative_after_seconds`
 
 ## Shopify candidate against v1
 
