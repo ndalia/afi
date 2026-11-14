@@ -71,6 +71,12 @@ class AgentAuthenticatorTests(TestCase):
         self.assertEqual(self.code(self.agents.recheck, context, capability="orders.track"), "invalid_token")
         self.assertEqual(self.code(self.agents.recheck, replace(context, expires_at=None)), "invalid_token")
 
+    def test_grant_expiring_before_the_token_is_reported_as_delegation_expiry(self):
+        self.grants.put(replace(GRANT, expires_at=NOW + timedelta(minutes=2)))
+        context = self.agents.authenticate(sign(claims()))
+        self.clock = NOW + timedelta(minutes=3)
+        self.assertEqual(self.code(self.agents.recheck, context), "delegation_expired")
+
     def test_recheck_never_widens_beyond_the_token(self):
         context = self.agents.authenticate(sign(claims(scope="orders.track")))
         self.assertEqual(self.code(self.agents.recheck, context, capability="products.search"), "scope_required")

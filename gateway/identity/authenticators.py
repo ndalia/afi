@@ -34,7 +34,7 @@ class AgentAuthenticator:
         return AgentContext(tenant_id=verified.tenant_id, client_id=verified.client_id,
                             customer_id=verified.subject, grant_id=grant.id,
                             scopes=verified.scopes & grant.scopes,
-                            expires_at=min(verified.expires_at, grant.expires_at))
+                            expires_at=verified.expires_at)
 
     def recheck(self, context: AgentContext, *, capability: str | None = None,
                 resource: str | None = None) -> Grant:
