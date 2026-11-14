@@ -231,13 +231,14 @@ class GatewayContractTests(TestCase):
         approved = self.approve(intent)
         self.assertEqual(approved.status_code, 200, approved.text)
         self.assertEqual(approved.json()["status"], "verification_pending", approved.text)
-        self.assertEqual(self.metrics()["connector_writes"], 1)
+        # The provider committed, but until it is verified the write counts as unresolved, not as done.
+        self.assertEqual((self.metrics()["connector_writes"], self.metrics()["operations_unresolved"]), (0, 1))
         self.assertIsNone(approved.json()["receipt"])
         response = self.client.post(f"/v1/intents/{intent['id']}/reconcile", headers=OPERATOR, json={})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["status"], "succeeded", response.text)
         self.assertEqual(response.json()["receipt"]["verification"], "verified")
-        self.assertEqual(self.metrics()["connector_writes"], 1)
+        self.assertEqual((self.metrics()["connector_writes"], self.metrics()["operations_unresolved"]), (1, 0))
 
     def test_restart_preserves_intent_and_idempotency(self):
         key = str(uuid4())

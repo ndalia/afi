@@ -176,8 +176,9 @@ function renderWorkspace() {
     $("metric-unverified").textContent = String(metrics.verification_pending ?? "—");
     $("control-cache").textContent = String(metrics.cache_hits ?? "—");
     $("control-writes").textContent = String(metrics.connector_writes ?? "—");
+    $("control-unknown").textContent = String(metrics.operations_unresolved ?? "—");
   } else {
-    for (const id of ["metric-total", "metric-successful", "metric-approvals", "metric-unverified", "control-cache", "control-writes"]) $(id).textContent = "Unavailable";
+    for (const id of ["metric-total", "metric-successful", "metric-approvals", "metric-unverified", "control-cache", "control-writes", "control-unknown"]) $(id).textContent = "Unavailable";
   }
   if (state.policy) {
     $("control-policy").textContent = `v${state.policy.version}`;
