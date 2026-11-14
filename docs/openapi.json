@@ -432,6 +432,77 @@
           }
         ]
       }
+    },
+    "/v1/controls/writes": {
+      "get": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Write Controls",
+        "operationId": "write_controls_v1_controls_writes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteControlsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Set Write Controls",
+        "description": "Switch external writes off or on for the caller's business. Reads and reconciliation keep working.",
+        "operationId": "set_write_controls_v1_controls_writes_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteControlsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteControlsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1287,6 +1358,70 @@
           "connectors"
         ],
         "title": "WorkspaceResponse"
+      },
+      "WriteControlsResponse": {
+        "properties": {
+          "writes_enabled": {
+            "type": "boolean",
+            "title": "Writes Enabled",
+            "description": "Whether external writes may be sent now: both switches are on"
+          },
+          "global_writes_enabled": {
+            "type": "boolean",
+            "title": "Global Writes Enabled",
+            "description": "GATEWAY_WRITES_ENABLED, set at startup"
+          },
+          "tenant_writes_enabled": {
+            "type": "boolean",
+            "title": "Tenant Writes Enabled"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "writes_enabled",
+          "global_writes_enabled",
+          "tenant_writes_enabled",
+          "updated_by",
+          "updated_at"
+        ],
+        "title": "WriteControlsResponse"
+      },
+      "WriteControlsUpdate": {
+        "properties": {
+          "writes_enabled": {
+            "type": "boolean",
+            "title": "Writes Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "writes_enabled"
+        ],
+        "title": "WriteControlsUpdate"
       },
       "WriteReceipt": {
         "properties": {

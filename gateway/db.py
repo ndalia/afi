@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS returns (
 CREATE TABLE IF NOT EXISTS read_cache (
  key TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, data TEXT NOT NULL, expires_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS write_controls (
+ tenant_id TEXT PRIMARY KEY, writes_enabled INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 """
 
 
@@ -132,6 +135,8 @@ class EngineTx(Protocol):
     def versions_registered(self, workflow_version: str, connector_version: str) -> bool: ...
     def publish_policy(self, tenant_id: str, policy: dict, expected_version: int, published_by: str) -> None: ...
     def invalidate_cache(self, tenant_id: str) -> None: ...
+    def write_control(self, tenant_id: str, lock: bool = False) -> dict | None: ...
+    def set_write_control(self, tenant_id: str, writes_enabled: bool, updated_by: str) -> None: ...
     def cached_read(self, tenant_id: str, key: str, now_epoch: float) -> dict | None: ...
     def cache_read(self, tenant_id: str, key: str, data: dict, expires_at: float) -> None: ...
     def append_event(self, tenant_id: str, intent_id: str, kind: str, data: dict,
@@ -201,6 +206,19 @@ class SqliteEngineTx:
 
     def invalidate_cache(self, tenant_id):
         self.conn.execute("DELETE FROM read_cache WHERE tenant_id=?", (tenant_id,))
+
+    def write_control(self, tenant_id, lock=False):
+        row = self.conn.execute("SELECT writes_enabled, updated_by, updated_at FROM write_controls WHERE tenant_id=?",
+                                (tenant_id,)).fetchone()
+        if row is None:
+            return None
+        return {"writes_enabled": bool(row["writes_enabled"]), "updated_by": row["updated_by"],
+                "updated_at": row["updated_at"]}
+
+    def set_write_control(self, tenant_id, writes_enabled, updated_by):
+        self.conn.execute("""INSERT INTO write_controls VALUES (?,?,?,?) ON CONFLICT (tenant_id) DO UPDATE SET
+                             writes_enabled=excluded.writes_enabled, updated_by=excluded.updated_by,
+                             updated_at=excluded.updated_at""", (tenant_id, int(writes_enabled), updated_by, utcnow()))
 
     def cached_read(self, tenant_id, key, now_epoch):
         self.conn.execute("DELETE FROM read_cache WHERE expires_at<=?", (now_epoch,))

@@ -35,6 +35,7 @@ If a decision or submit response is lost in transit, the console says the action
 | Decisions | `POST /v1/intents/{id}/approval`, `POST /v1/intents/{id}/reconcile` | operator |
 | Company setup | `GET /v1/workspace` | operator |
 | Policies | `GET /v1/policies`, `PATCH /v1/policies` (optimistic `version`) | operator |
+| Write kill switch | `GET /v1/controls/writes`, `PUT /v1/controls/writes` | operator |
 | Playground | `POST /v1/intents` with `Idempotency-Key` | agent |
 
 Company setup reads `GET /v1/workspace` from the company profiles ([#14](https://github.com/ndalia/afi/pull/14)). A tenant with no profile shows *No company profile yet*; any other failure shows *Company setup unavailable* and the rest of the console works as before. Pending contracts: server-side pagination, filtering and case ownership. Until those merge, the console shows a single demo workspace.

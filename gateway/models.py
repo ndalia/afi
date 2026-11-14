@@ -152,6 +152,18 @@ class PolicyResponse(StrictModel):
     require_return_approval: bool
 
 
+class WriteControlsUpdate(StrictModel):
+    writes_enabled: bool
+
+
+class WriteControlsResponse(StrictModel):
+    writes_enabled: bool = Field(description="Whether external writes may be sent now: both switches are on")
+    global_writes_enabled: bool = Field(description="GATEWAY_WRITES_ENABLED, set at startup")
+    tenant_writes_enabled: bool
+    updated_by: str | None
+    updated_at: str | None
+
+
 class MetricsResponse(StrictModel):
     total_intents: int
     successful_intents: int
