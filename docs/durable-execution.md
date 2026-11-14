@@ -123,8 +123,8 @@ Writes are on only while both switches are: `GATEWAY_WRITES_ENABLED` (global, re
 any value but `true` or `false` refuses to start) and the tenant's row in `write_controls`
 (`PUT /v1/controls/writes`, `policy_editor`, records who and when). While either is off, new
 `returns.create` intents and approvals answer `503 writes_disabled` and record nothing; a
-prepared row is held through `Engine.facts`, which reads the tenant row `FOR SHARE`, so a flip
-and a dispatch marker serialize. In SQLite mode the inline write rechecks the switch after
+prepared row is held through `Engine.facts`, which holds the tenant row `FOR SHARE`; a flip
+locks that row first, so a flip and a dispatch marker serialize, including a tenant's first pause. In SQLite mode the inline write rechecks the switch after
 approval and aborts the operation unsent. The switch route skips the write-concurrency slot, so
 it works while writes are saturated.
 

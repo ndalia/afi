@@ -1,5 +1,5 @@
 -- Each tenant's write kill switch. No row means the tenant never paused writes; the global switch is
--- GATEWAY_WRITES_ENABLED. The dispatch guard reads the row FOR SHARE, so a flip and a dispatch serialize.
+-- GATEWAY_WRITES_ENABLED. A flip locks the tenant row the dispatch guard holds FOR SHARE, so they serialize.
 
 CREATE TABLE write_controls (
   tenant_id text PRIMARY KEY REFERENCES tenants (id),

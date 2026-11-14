@@ -116,6 +116,21 @@ class PostgresEngineTests(PostgresTestCase):
         self.assertEqual(self.get(intent).json()["status"], "succeeded")
         self.assertEqual(self.provider_returns("ord_1001"), 1)
 
+    def test_a_first_pause_waits_for_a_dispatch_guard_in_flight(self):
+        # No write_controls row exists yet; the pause must still wait for the guard's tenant lock.
+        with self.owner() as guard:
+            with guard.transaction():
+                guard.execute("SELECT 1 FROM tenants WHERE id = 'maison_demo' FOR SHARE")
+                pause = threading.Thread(target=self.switch_writes, args=(False,))
+                pause.start()
+                pause.join(0.5)
+                waited = pause.is_alive()
+        self.assertTrue(waited, "the pause must wait for the in-flight dispatch guard")
+        pause.join(5)
+        self.assertFalse(pause.is_alive())
+        status = self.client.get("/v1/controls/writes", headers=OPERATOR).json()
+        self.assertFalse(status["writes_enabled"])
+
     def test_the_global_switch_holds_prepared_returns_across_a_restart(self):
         intent = self.approve(self.submit().json())
         self.client.__exit__(None, None, None)
