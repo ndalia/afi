@@ -626,6 +626,11 @@ class Engine:
             registered = conn.versions_registered(operation.workflow_version, operation.connector_version)
         approval, delegated = doc["approval"], self._delegation_valid(doc)
         eligibility = self._dispatch_eligibility(doc, policy)
+        # The evidence read takes time: judge the approval at its end, and never let a write go out
+        # under a lease that expired meanwhile, since another worker may already be verifying the row.
+        now = max(now, datetime.now(timezone.utc))
+        if operation.lease_expires_at is not None and now >= operation.lease_expires_at:
+            eligibility = "connector_unavailable"
         return DispatchFacts(
             now=now, grant_active=delegated, grant_scopes=frozenset({doc["capability"]} if delegated else ()),
             capability=doc["capability"], writes_enabled=True, approval_required=approval is not None,

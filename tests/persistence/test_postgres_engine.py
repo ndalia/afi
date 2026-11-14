@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -220,6 +221,36 @@ class PostgresEngineTests(PostgresTestCase):
         path.write_text(disabled.model_dump_json())
         self.start(company_config=str(path))
         self.assertNotIn("returns.create", self.app.state.profiles["maison_demo"].available_capabilities())
+
+    def slow_evidence(self, seconds):
+        reader = self.app.state.engine.registry.tenant("maison_demo").reader("returns.create")
+        original = reader.order_evidence
+
+        def slow(*args, **kwargs):
+            time.sleep(seconds)
+            return original(*args, **kwargs)
+        return patch.object(reader, "order_evidence", slow)
+
+    def test_an_approval_that_expires_during_preflight_does_not_authorize_the_write(self):
+        self.client.__exit__(None, None, None)
+        self.start(approval_ttl_seconds=1)
+        intent = self.approve(self.submit().json())
+        with self.slow_evidence(1.2):
+            self.worker.dispatch_once()
+        self.assertEqual(self.operation(intent)[1], "aborted")
+        self.assertEqual(self.get(intent).json()["error"]["code"], "approval_expired")
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
+
+    def test_a_preflight_that_outlasts_the_lease_holds_instead_of_sending(self):
+        intent = self.approve(self.submit().json())
+        self.worker.lease_seconds = 0.3
+        with self.slow_evidence(0.5):
+            self.worker.dispatch_once()
+        with self.owner() as conn:
+            held = conn.execute("SELECT state, last_error_class FROM operations WHERE intent_id = %s",
+                                (intent["id"],)).fetchone()
+        self.assertEqual(held, ("prepared", "connector_unavailable"))
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
 
 
 @requires_postgres
