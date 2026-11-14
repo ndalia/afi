@@ -10,3 +10,10 @@
 .schema-details{margin:-10px 0 20px}.schema-details summary{font-size:9px;color:#66835e;cursor:pointer}.schema-details .json-output{margin-top:10px;max-height:210px}
 
 .metric-note,.field-hint,.footnote,.table-time,.table-secondary,.panel-heading p:not(.eyebrow),.capability-card p,.scenario small,.scenario-note p,.response-empty small,.table-count,.review-card p,.policy-notice p,.policy-explainer>p,.principle p,.event-time,.event-data,.detail-id,.main-footer{color:#6e7d68}.page-description{color:#63735f}.control-label,.label-row>span,.optional-label,.small-badge,.role-pill{color:#6b7c62}.metric-note,.panel-heading p:not(.eyebrow),.field-hint,.footnote,.scenario-note p,.scenario small,.table-time,.table-secondary,.control-label{font-size:10px}
+.sign-in{display:none;min-height:100vh;place-items:center;padding:24px}body.signed-out .sign-in{display:grid}body.signed-out .sidebar,body.signed-out .app-shell{display:none}
+.sign-in-card{width:100%;max-width:400px;padding:32px;display:flex;flex-direction:column}.sign-in-card h1{font-size:22px;letter-spacing:-.6px}.sign-in-copy{color:var(--body);font-size:12px;margin:8px 0 22px}
+.sign-in-card label{font-size:11px;font-weight:600;color:var(--ink);margin:0 0 6px;display:flex;justify-content:space-between;gap:8px}.sign-in-card input{margin-bottom:16px}.sign-in-card .optional{font-weight:500;color:var(--muted)}
+.sign-in-error{background:var(--red-soft);color:var(--red);border-radius:7px;padding:10px 12px;font-size:12px;margin-bottom:16px}
+.demo-sign-in{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:11px;color:var(--body)}.demo-sign-in strong{display:block;color:var(--amber);font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-bottom:2px}
+.sign-out{margin:0 0 0 auto;color:#9fb9b0}.sign-out:hover{color:#fff}
+.sign-out{white-space:nowrap}.demo-sign-in .button{margin-top:10px}

@@ -1,5 +1,5 @@
 """Browser acceptance checks for the operator console (docs/devin/06-operator-console.md)."""
-from tests.ui.harness import OPERATOR, ConsoleTestCase
+from tests.ui.harness import AGENT, OPERATOR, ConsoleTestCase
 
 RETURN = {"order_id": "ord_1001", "reason": "Wrong item"}
 
@@ -14,8 +14,9 @@ class ConsoleStates(ConsoleTestCase):
         self.assertIn("No uncertain writes", self.page.locator("#recovery-list").inner_text())
 
     def test_unreachable_gateway_shows_unavailable_not_empty(self):
+        self.open("journeys")
         self.page.route("**/v1/**", lambda route: route.abort())
-        self.page.goto(f"{self.base}/#journeys")
+        self.page.reload()
         self.page.locator("#connection.offline").wait_for()
         self.assertIn("Journeys unavailable", self.page.locator("#all-journeys").inner_text())
         self.assertEqual(self.page.locator("#journey-count").inner_text(), "Unavailable")
@@ -29,6 +30,72 @@ class ConsoleStates(ConsoleTestCase):
         self.assertIn(payload, self.page.locator("#detail-plan").text_content())
         self.assertEqual(self.page.locator("#journey-dialog img").count(), 0)
         self.assertIsNone(self.page.evaluate("window.__xss"))
+
+
+class SignIn(ConsoleTestCase):
+    def sign_in(self, operator: str, agent: str = ""):
+        self.page.goto(self.base)
+        self.page.fill("#operator-credential", operator)
+        self.page.fill("#agent-credential", agent)
+        self.page.locator("#sign-in-submit").click()
+
+    def test_console_assets_embed_no_credentials(self):
+        for asset in ("/", "/static/app.js"):
+            body = self.http.get(asset).text
+            for token in ("demo-operator-key", "demo-agent-key", "demo-other-agent-key"):
+                self.assertNotIn(token, body, asset)
+
+    def test_unknown_credential_is_refused_without_loading_data(self):
+        reads = []
+        self.page.on("request", lambda request: reads.append(request.url) if "/v1/intents" in request.url else None)
+        self.sign_in("not-a-real-key")
+        self.page.locator("#sign-in-error:not([hidden])").wait_for()
+        self.assertIn("Operator credential was not recognized", self.page.locator("#sign-in-error").inner_text())
+        self.assertTrue(self.page.locator("#page-overview").is_hidden())
+        self.assertEqual(reads, [])
+
+    def test_agent_credential_cannot_sign_in_as_operator(self):
+        self.sign_in("demo-agent-key")
+        self.page.locator("#sign-in-error:not([hidden])").wait_for()
+        self.assertIn("requires a business operator credential", self.page.locator("#sign-in-error").inner_text())
+        self.assertTrue(self.page.locator("#page-overview").is_hidden())
+
+    def test_operator_without_agent_credential_cannot_submit_intents(self):
+        self.sign_in("demo-operator-key")
+        self.page.locator("#connection.online").wait_for()
+        self.assertEqual(self.page.locator("#operator-mode").inner_text(), "Signed in")
+        self.page.goto(f"{self.base}/#playground")
+        self.assertTrue(self.page.locator("#submit-intent").is_disabled())
+        self.assertIn("Sign in with an agent credential", self.page.locator("#agent-profile-hint").inner_text())
+
+    def test_expired_session_returns_to_sign_in_and_forgets_the_credential(self):
+        self.open("journeys")
+        self.page.route("**/v1/**", lambda route: route.fulfill(status=401, content_type="application/json",
+                                                               body='{"detail": {"code": "unauthorized", "message": "A valid demo credential is required"}}'))
+        self.page.locator("#refresh-button").click()
+        self.page.locator("body.signed-out").wait_for(state="attached")
+        self.assertIn("session has expired", self.page.locator("#sign-in-error").inner_text())
+        self.assertIsNone(self.page.evaluate("sessionStorage.getItem('afi.console.session')"))
+        self.assertTrue(self.page.locator("#operator-credential").evaluate("node => node === document.activeElement"))
+
+    def test_sign_out_clears_the_session(self):
+        self.open()
+        self.page.locator("#sign-out").click()
+        self.page.reload()
+        self.page.locator("#sign-in").wait_for()
+        self.assertIsNone(self.page.evaluate("sessionStorage.getItem('afi.console.session')"))
+
+    def test_without_demo_file_only_manual_sign_in_is_offered(self):
+        self.page.route("**/static/demo.js", lambda route: route.fulfill(status=404, body=""))
+        self.page.goto(self.base)
+        self.page.locator("#sign-in").wait_for()
+        self.assertTrue(self.page.locator("#demo-sign-in").is_hidden())
+        self.sign_in("demo-operator-key", "demo-agent-key")
+        self.page.locator("#connection.online").wait_for()
+        self.page.goto(f"{self.base}/#playground")
+        self.page.locator("#submit-intent").click()
+        self.page.locator("#open-latest-journey:not([hidden])").wait_for()
+        self.assertEqual(len(self.http.get("/v1/intents", headers=OPERATOR).json()["items"]), 1)
 
 
 class ApprovalWorkflow(ConsoleTestCase):
