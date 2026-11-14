@@ -10,17 +10,20 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from .auth import DEMO_PRINCIPALS, Principal
+from .company import load_profiles
 from .config import Settings
 from .db import Store
 from .engine import Engine, api_error
 from .limits import RequestLimiter
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
-                     CapabilitiesResponse, PolicyResponse, MetricsResponse)
+                     CapabilitiesResponse, PolicyResponse, MetricsResponse, WorkspaceResponse)
 from .observability import RequestContext, configure_logging
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Investigation stays available when writes are paused: reconcile only reads the provider.
 INVESTIGATION_ROUTES = {("POST", "/v1/intents/{intent_id}/reconcile")}
+
+SUPPORTED_CONNECTOR_KINDS = frozenset({"demo"})
 
 
 class BodySizeLimit:
@@ -71,6 +74,12 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         raise RuntimeError("This reference implementation only supports local demo mode. Production identity and connectors must be implemented before disabling GATEWAY_DEMO.")
     if config.cache_ttl_seconds < 0 or config.approval_ttl_seconds < 0:
         raise ValueError("TTLs cannot be negative")
+    profiles = load_profiles(config.company_config)
+    unsupported = sorted({f"{p.tenant_id}:{c.id} ({c.kind})" for p in profiles.values()
+                          for c in p.connectors if c.kind not in SUPPORTED_CONNECTOR_KINDS})
+    if unsupported:
+        raise RuntimeError("No connector implementation is registered for: " + ", ".join(unsupported)
+                           + ". The gateway will not fall back to demo commerce.")
     store = Store(config.db_path)
     engine = Engine(store, config)
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
@@ -93,6 +102,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.engine = engine
     app.state.settings = config
     app.state.limiter = limiter
+    app.state.profiles = profiles
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
@@ -135,9 +145,23 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     def health():
         return {"status": "ok", "mode": "local_demo", "version": "0.1.0"}
 
+    def enabled_capabilities(actor: Principal) -> frozenset[str]:
+        profile = profiles.get(actor.tenant_id)
+        return profile.available_capabilities() if profile else frozenset()
+
     @app.get("/v1/capabilities", response_model=CapabilitiesResponse, tags=["Discovery"])
     def capabilities(actor: Annotated[Principal, Depends(authenticated)]):
-        return engine.capabilities(actor)
+        result = engine.capabilities(actor)
+        enabled = enabled_capabilities(actor)
+        result["capabilities"] = [c for c in result["capabilities"] if c["id"] in enabled]
+        return result
+
+    @app.get("/v1/workspace", response_model=WorkspaceResponse, tags=["Operator console"])
+    def workspace(actor: Annotated[Principal, Depends(operator)]):
+        profile = profiles.get(actor.tenant_id)
+        if profile is None:
+            raise api_error(404, "workspace_not_configured", "No company profile is configured for this tenant")
+        return profile.workspace(engine.policy(actor)["version"])
 
     @app.post("/v1/intents", response_model=IntentResponse, tags=["Agent intents"])
     def create_intent(request: Request, body: IntentRequest, actor: Annotated[Principal, Depends(agent)],
@@ -146,7 +170,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             raise api_error(422, "invalid_idempotency_key", "Supply exactly one Idempotency-Key header")
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", idempotency_key):
             raise api_error(422, "invalid_idempotency_key", "Use 1–128 letters, digits, dots, colons, underscores, or hyphens")
-        return engine.create(actor, body, idempotency_key)
+        return engine.create(actor, body, idempotency_key, enabled_capabilities(actor))
 
     @app.get("/v1/intents", response_model=IntentList, tags=["Operator console"])
     def list_intents(actor: Annotated[Principal, Depends(operator)]):
@@ -158,6 +182,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     @app.post("/v1/intents/{intent_id}/approval", response_model=IntentResponse, tags=["Operator console"])
     def approval(intent_id: str, body: ApprovalRequest, actor: Annotated[Principal, Depends(operator)]):
+        intent = engine.get(actor, intent_id)
+        if (body.decision == "approve" and intent["status"] == "pending_approval"
+                and intent["capability"] not in enabled_capabilities(actor)):
+            raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
         return engine.approve(actor, intent_id, body)
 
     @app.post("/v1/intents/{intent_id}/reconcile", response_model=IntentResponse, tags=["Operator console"])
