@@ -202,6 +202,13 @@ class Engine:
         pin = operation.get("connector_pin")
         return tenant.pinned_verifier(pin) if pin else tenant.verifier("returns.create")
 
+    def _operation_provider(self, operation) -> str:
+        """The provider the company's profile declares for the connector that verified the operation."""
+        tenant = self._connectors(operation["tenant_id"])
+        pin = operation.get("connector_pin")
+        verify = pin["verify"] if pin else tenant.binding("returns.create", "verify")
+        return tenant.descriptors[verify].provider
+
     @staticmethod
     def _plan_hash(doc):
         return digest({key: doc[key] for key in (
@@ -516,7 +523,7 @@ class Engine:
             doc.update(status="succeeded", error=None, result=result,
                        receipt={"id": "rcpt_" + uuid4().hex, "operation_id": operation["id"], "verification": "verified",
                                 "verified_at": utcnow(), "resource": result,
-                                "provider": getattr(self._operation_verifier(operation), "provider", None)})
+                                "provider": self._operation_provider(operation)})
             conn.execute("UPDATE operations SET state='verified',provider_ref=?,updated_at=? WHERE id=?",
                          (result["return_id"], utcnow(), operation["id"]))
             conn.execute("DELETE FROM read_cache WHERE tenant_id=?", (actor.tenant_id,))
