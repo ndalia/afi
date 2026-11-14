@@ -81,7 +81,7 @@ found" never proves the write did not commit.
 
 `TenantConnectors.pin(capability)` returns `{"write", "verify",
 "contract_version"}` to store on the operation before dispatch;
-`pinned_verifier(pin)` resolves only that connector and raises
+`pinned_verifier(pin)` resolves only that connector (also checked against a fingerprint of its kind, provider, settings and credential_ref) and raises
 `ConnectorUnavailable` if it is gone, so a rebinding never switches provider
 for an unresolved operation.
 

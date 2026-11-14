@@ -8,6 +8,8 @@ prepared, so reconciliation never switches provider mid-mutation.
 """
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+import hashlib
+import json
 import os
 from typing import Any, Literal
 
@@ -60,7 +62,15 @@ class ConnectorDescriptor:
     roles: frozenset[Role]
     environment: str
     guarantees: Guarantees
+    fingerprint: str
     contract_version: str = CONTRACT_VERSION
+
+
+def fingerprint(spec: ConnectorSpec) -> str:
+    """Identifies what a connector id points at, so a repointed id is not mistaken for the original."""
+    identity = spec.model_dump(mode="json", exclude={"id"})
+    identity["roles"] = sorted(identity["roles"])
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:32]
 
 
 Factory = Callable[[ConnectorSpec, str | None], Any]
@@ -109,7 +119,7 @@ class TenantConnectors:
                     raise ConnectorConfigError(f"{tenant}: connector {spec.id} does not implement the {role.value} role")
             instances[spec.id] = instance
             descriptors[spec.id] = ConnectorDescriptor(spec.id, spec.kind, spec.provider, spec.roles,
-                                                       view.environment, guarantees)
+                                                       view.environment, guarantees, fingerprint(spec))
         bindings = {}
         for capability in view.capabilities:
             if capability not in CAPABILITY_ROLES:
@@ -154,21 +164,26 @@ class TenantConnectors:
 
     def pin(self, capability: str) -> dict[str, str]:
         """The connector identities to store on an operation before it is dispatched."""
-        return {"write": self.binding(capability, Role.WRITE), "verify": self.binding(capability, Role.VERIFY),
-                "contract_version": CONTRACT_VERSION}
+        write, verify = self.binding(capability, Role.WRITE), self.binding(capability, Role.VERIFY)
+        return {"write": write, "verify": verify, "contract_version": CONTRACT_VERSION,
+                "write_fingerprint": self.descriptors[write].fingerprint,
+                "verify_fingerprint": self.descriptors[verify].fingerprint}
 
     def pinned_writer(self, pin: Mapping[str, str]) -> ReturnWriter:
         return self._pinned(pin, Role.WRITE)
 
     def pinned_verifier(self, pin: Mapping[str, str]) -> ReturnVerifier:
-        """The verifier recorded on the operation, never the tenant's current binding."""
+        """The verifier recorded on the operation, never the tenant's current binding.
+
+        Fails if the pinned id now points at a different kind, provider, settings or credential.
+        """
         return self._pinned(pin, Role.VERIFY)
 
     def _pinned(self, pin: Mapping[str, str], role: Role):
         connector_id = pin.get(role.value)
         descriptor = self.descriptors.get(connector_id)
         if (pin.get("contract_version") != CONTRACT_VERSION or descriptor is None
-                or role not in descriptor.roles):
+                or role not in descriptor.roles or pin.get(f"{role.value}_fingerprint") != descriptor.fingerprint):
             raise ConnectorUnavailable(f"{self.tenant_id}: pinned {role.value} connector {connector_id} is unavailable")
         return self._instances[connector_id]
 

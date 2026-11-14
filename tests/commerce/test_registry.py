@@ -72,8 +72,10 @@ class RegistryTests(TestCase):
         self.assertIsInstance(acme.reader("returns.create"), Reader)
         self.assertEqual(acme.writer("returns.create").spec.id, "acme-zap")
         self.assertEqual(acme.writer("returns.create").credential, "test-token")
-        self.assertEqual(acme.pin("returns.create"),
+        pin = acme.pin("returns.create")
+        self.assertEqual({k: pin[k] for k in ("write", "verify", "contract_version")},
                          {"write": "acme-zap", "verify": "acme-oms", "contract_version": CONTRACT_VERSION})
+        self.assertEqual(pin["verify_fingerprint"], acme.descriptors["acme-oms"].fingerprint)
 
     def test_capability_bindings_override_tenant_defaults(self):
         acme = build(profile(capability_bindings={"returns.create": {"write": "acme-oms"}})).tenant("acme")
@@ -95,6 +97,15 @@ class RegistryTests(TestCase):
             build(without).tenant("acme").pinned_verifier(pin)
         with self.assertRaises(ConnectorUnavailable):
             build(profile()).tenant("acme").pinned_verifier({**pin, "contract_version": "0"})
+
+    def test_repointed_connector_id_does_not_serve_pinned_operations(self):
+        pin = build(profile()).tenant("acme").pin("returns.create")
+        connectors = [c for c in profile()["connectors"] if c["id"] != "acme-oms"] + [
+            {"id": "acme-oms", "kind": "system-of-record", "provider": "Other OMS", "roles": ["write", "verify"]}]
+        repointed = build(profile(connectors=connectors)).tenant("acme")
+        with self.assertRaises(ConnectorUnavailable):
+            repointed.pinned_verifier(pin)
+        self.assertEqual(repointed.pinned_writer(pin).spec.id, "acme-zap")
 
     def test_tenants_are_isolated(self):
         other = profile(tenant_id="globex", capabilities=["products.search"],
