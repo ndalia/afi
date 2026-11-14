@@ -6,6 +6,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
+**Expanded product target:** [Company agent behind MCP](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.
+
 This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
 
 ## Run locally
@@ -103,13 +105,17 @@ Approve the returned plan in the console. For a retry, reuse the original key an
 | GET | `/healthz` | Public local health | Process health and demo mode |
 | GET | `/v1/capabilities` | Authenticated | Discover business outcomes and input schemas |
 | POST | `/v1/intents` | Agent | Submit a typed request; requires `Idempotency-Key` |
-| GET | `/v1/intents/{id}` | Owning agent or tenant operator | Read current status, result, receipt, and events |
-| GET | `/v1/intents` | Tenant operator | Read the latest 200 intents |
-| POST | `/v1/intents/{id}/approval` | Tenant operator | Approve or deny the referenced plan hash |
-| POST | `/v1/intents/{id}/reconcile` | Tenant operator | Read back an ambiguous provider outcome |
-| GET | `/v1/policies` | Tenant operator | Read active business policy |
-| PATCH | `/v1/policies` | Tenant operator | Update with optimistic version checking |
-| GET | `/v1/metrics` | Tenant operator | Read persisted intent/cache/write counts |
+| GET | `/v1/intents/{id}` | Owning agent or operator with `viewer` | Read current status, result, receipt, and events |
+| GET | `/v1/intents` | Operator with `viewer` | Read the latest 200 intents |
+| POST | `/v1/intents/{id}/approval` | Operator with `reviewer` | Approve or deny the referenced plan hash |
+| POST | `/v1/intents/{id}/reconcile` | Operator with `reviewer` | Read back an ambiguous provider outcome |
+| GET | `/v1/policies` | Operator with `viewer` | Read active business policy |
+| PATCH | `/v1/policies` | Operator with `policy_editor` | Update with optimistic version checking |
+| GET | `/v1/metrics` | Operator with `viewer` | Read persisted intent/cache/write counts |
+| GET | `/v1/workspace` | Operator with `viewer` | Read the company profile without settings or credential references |
+| GET | `/v1/session` | Operator | Read the operator's tenant, id, permissions and session expiry |
+
+An operator missing the required permission gets 403 `{"detail": {"code": "permission_required", "permission": "<name>"}}`.
 
 The generated contract is in [docs/openapi.json](docs/openapi.json). Refresh it with `python scripts/export_openapi.py`.
 
@@ -120,7 +126,9 @@ The application statuses are `needs_input`, `pending_approval`, `succeeded`, `de
 | Demo bearer key | Tenant | Identity | Permission |
 | --- | --- | --- | --- |
 | `demo-agent-key` | `maison_demo` | `cus_alice` through `agent_alice` | The three capabilities for Alice's resources |
-| `demo-operator-key` | `maison_demo` | Business operator | Review, approve, reconcile, and change demo policy |
+| `demo-operator-key` | `maison_demo` | Business operator | Every operator permission: review, approve, reconcile, and change demo policy |
+| `demo-viewer-key` | `maison_demo` | Business operator | `viewer` only: read intents, metrics, policies and workspace |
+| `demo-reviewer-key` | `maison_demo` | Business operator | `viewer` and `reviewer`: also approve, deny and reconcile |
 | `demo-other-agent-key` | `other_demo` | `cus_bob` through `agent_bob` | A separate tenant used to test isolation |
 
 These deliberately public keys are fixtures, not deployable authentication. The console contains both local roles so one person can demonstrate the flow. Run it on localhost with fictional data only. The API derives tenant and customer identity from the server mapping; request JSON cannot assert or replace them.
@@ -133,9 +141,25 @@ The application reads process environment variables. `.env.example` is a referen
 | --- | --- | --- |
 | `GATEWAY_DEMO` | `true` | Local demo only; setting another value fails startup |
 | `GATEWAY_DB_PATH` | `./data/gateway.db` | SQLite file for gateway and mock commerce state |
-| `GATEWAY_RATE_LIMIT_PER_MINUTE` | `120` | Requests per tenant/principal, in this process |
+| `GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE` | `120` | Requests per authenticated principal, in this process (`GATEWAY_RATE_LIMIT_PER_MINUTE` is still read as a fallback) |
+| `GATEWAY_LIMIT_TENANT_PER_MINUTE` | `600` | Requests per tenant across all its principals, in this process |
+| `GATEWAY_LIMIT_MAX_INFLIGHT_WRITES` | `8` | Concurrent write requests per tenant before `429 write_concurrency_exceeded` |
+| `GATEWAY_LOG_LEVEL` | `INFO` | Level for the JSON logs the served app writes to stderr |
+| `GATEWAY_LOG_ACCESS` | `true` | One redacted access line per request (request id, route template, status, tenant, principal; never headers, bodies or query strings) |
 | `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
 | `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
+| `GATEWAY_DATABASE_URL` | unset | PostgreSQL URL for the application role (needs the `postgres` extra). Set, the engine keeps intents, events, policy, cache and operations in the ledger and only the outbox worker dispatches writes; the demo connectors still use the SQLite fixture at `GATEWAY_DB_PATH` |
+| `GATEWAY_MIGRATION_DATABASE_URL` | unset | Owner-role URL; with `GATEWAY_DATABASE_URL`, startup provisions the profiles' tenants and pinned versions. Unset, startup fails if they are missing |
+| `GATEWAY_WORKER_POLL_SECONDS` | `0.5` | Idle poll interval of the in-process outbox worker (PostgreSQL mode); `0` disables it |
+| `GATEWAY_COMPANY_CONFIG` | unset | A company profile JSON file or a directory of them. Unset uses the built-in mock profiles for `maison_demo` and `other_demo` |
+
+### Company profiles
+
+Each company gets one profile, a JSON file whose fields are defined in `gateway/company.py`. It sets the tenant, the environment (`mock`, `sandbox` or `live`), the enabled capabilities, and the connectors that reach the company's own systems (an existing API, a Zapier or Pipedream hook, a commerce platform). It also binds the `read`, `write` and `verify` roles to those connectors. `companies/example-http.json` reads and verifies against a company API and writes through a webhook.
+
+Profiles hold only `credential_ref` names, never secret values. `GET /v1/workspace` shows operators the profile without settings, URLs or credential references.
+
+Only the `demo` connector kind is implemented today. Startup refuses any profile that uses another kind instead of quietly falling back to mock commerce. The `http` kind arrives with the connector registry (brief 01).
 
 ## Tests
 
@@ -153,7 +177,8 @@ Tests use isolated temporary SQLite databases and FastAPI's test client. They ne
 | `gateway/models.py` | Strict capability, request, and response schemas |
 | `gateway/auth.py` | Local principal mapping and rate limiter |
 | `gateway/engine.py` | Intent state transitions, policies, approval binding, cache and verification |
-| `gateway/connectors.py` | Mutation connector contract and mock commerce implementation |
+| `gateway/commerce/` | Typed connector contract and the per-tenant connectors each capability reads, writes and verifies through |
+| `gateway/connectors.py` | Legacy aliases of the contract's outcome classes |
 | `gateway/db.py` | SQLite schema, transactional persistence, and fictional fixtures |
 | `gateway/static/` | Console HTML, CSS, and JavaScript |
 | `tests/` | Behavioral and safety regression tests |

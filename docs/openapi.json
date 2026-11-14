@@ -51,6 +51,58 @@
         ]
       }
     },
+    "/v1/session": {
+      "get": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Session",
+        "operationId": "session_v1_session_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/workspace": {
+      "get": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Workspace",
+        "operationId": "workspace_v1_workspace_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/intents": {
       "post": {
         "tags": [
@@ -880,6 +932,10 @@
             "type": "integer",
             "title": "Connector Writes"
           },
+          "operations_unresolved": {
+            "type": "integer",
+            "title": "Operations Unresolved"
+          },
           "by_status": {
             "additionalProperties": {
               "type": "integer"
@@ -907,6 +963,7 @@
           "cache_hits",
           "cache_misses",
           "connector_writes",
+          "operations_unresolved",
           "by_status",
           "by_capability"
         ],
@@ -1031,6 +1088,45 @@
         ],
         "title": "ReadReceipt"
       },
+      "SessionResponse": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "operator_id": {
+            "type": "string",
+            "title": "Operator Id"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Permissions"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "operator_id",
+          "permissions",
+          "expires_at"
+        ],
+        "title": "SessionResponse"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -1070,6 +1166,116 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorkspaceConnector": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "roles": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "write",
+                "verify"
+              ]
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "missing_credentials",
+              "disabled"
+            ],
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "provider",
+          "roles",
+          "capabilities",
+          "status"
+        ],
+        "title": "WorkspaceConnector"
+      },
+      "WorkspaceResponse": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "sandbox",
+              "live"
+            ],
+            "title": "Environment"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "policy_version": {
+            "type": "integer",
+            "title": "Policy Version"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceConnector"
+            },
+            "type": "array",
+            "title": "Connectors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "display_name",
+          "environment",
+          "currency",
+          "policy_version",
+          "capabilities",
+          "connectors"
+        ],
+        "title": "WorkspaceResponse"
       },
       "WriteReceipt": {
         "properties": {

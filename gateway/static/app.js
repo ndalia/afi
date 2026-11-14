@@ -1,11 +1,10 @@
 "use strict";
 
-/* Local sandbox credentials. These are public fixtures, never production keys. */
-const PROFILES = {
-  alice: { token: "demo-agent-key", label: "Alice · Maison Demo", operatorCanManage: true },
-  other: { token: "demo-other-agent-key", label: "Bob · Other tenant", operatorCanManage: false },
-};
-const OPERATOR_TOKEN = "demo-operator-key";
+/* Credentials are entered per tab and kept in sessionStorage; none are embedded here.
+   The optional static/demo.js (local demo only) provides public fixture credentials. */
+const SESSION_KEY = "afi.console.session";
+const SIGN_OUT_MESSAGE_KEY = "afi.console.signed-out";
+const IDENTITY_HINT = "The gateway resolves identity from the bearer token. This form cannot select a customer ID.";
 const STATUS_LABELS = {
   succeeded: "Verified",
   pending_approval: "Awaiting approval",
@@ -19,7 +18,18 @@ const CAPABILITY_LABELS = {
   "orders.track": "Track an order",
   "returns.create": "Start a return",
 };
-const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies" };
+const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies", workspace: "Company setup" };
+const ENVIRONMENTS = {
+  mock: { label: "Mock", sidebar: "Local development", detail: "Fixture data. No real orders, refunds or messages." },
+  sandbox: { label: "Sandbox", sidebar: "Sandbox", detail: "Provider test accounts. No real customers or money." },
+  live: { label: "Live", sidebar: "Live", detail: "Actions reach real customers and orders." },
+};
+const CONNECTOR_KINDS = { demo: "Local demo fixture", http: "Company HTTP API" };
+const CONNECTOR_STATUS = {
+  configured: "Configured",
+  missing_credentials: "Missing credentials",
+  disabled: "Disabled",
+};
 const PRESETS = {
   search: { capability: "products.search", input: { query: "serum" }, title: "Find a serum", note: "Submit a search, generate a new key, then submit it again to exercise the read cache. Replay preserves the original intent." },
   track: { capability: "orders.track", input: { order_id: "ord_1001" }, title: "Track an order", note: "Alice is authorized to read this order. The gateway checks ownership before returning or caching its status." },
@@ -30,7 +40,7 @@ const PRESETS = {
   timeout: { capability: "returns.create", input: { order_id: "ord_1004", reason: "Wrong item" }, title: "A write with a lost response", note: "On its first write, the mock connector commits a return and simulates a timeout. After approval, verify the source result to complete the journey without another write." },
 };
 
-const state = { intents: null, intentsError: null, metrics: null, policy: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: "alice" };
+const state = { intents: null, intentsError: null, metrics: null, policy: null, workspace: null, workspaceProblem: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: null, session: null };
 const $ = (id) => document.getElementById(id);
 
 function element(tag, className, text) {
@@ -65,6 +75,15 @@ function feedback(message, error = false) {
   $("screen-reader-message").textContent = message;
 }
 
+const PERMISSION_LABELS = { viewer: "Viewer", reviewer: "Reviewer", policy_editor: "Policy editor", connector_admin: "Connector admin" };
+
+function can(permission) { return Boolean(state.session?.operator.permissions?.includes(permission)); }
+
+function permissionSummary(permissions = []) {
+  const known = Object.keys(PERMISSION_LABELS).filter((permission) => permissions.includes(permission)).map((permission) => PERMISSION_LABELS[permission]);
+  return known.length ? known.join(" · ") : "No console permissions";
+}
+
 function apiError(body, response) {
   const detail = body?.detail ?? body?.error ?? body;
   if (typeof detail === "string") return detail;
@@ -77,7 +96,8 @@ function apiError(body, response) {
 }
 
 async function api(path, { role = "operator", profile = state.profile, method = "GET", body, key } = {}) {
-  const token = role === "operator" ? OPERATOR_TOKEN : PROFILES[profile].token;
+  const token = role === "operator" ? state.session?.operator.token : state.session?.agents[profile]?.token;
+  if (!token) throw new Error(role === "operator" ? "Sign in to continue." : "Sign in with an agent credential to use the playground.");
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (key) headers["Idempotency-Key"] = key;
@@ -85,9 +105,13 @@ async function api(path, { role = "operator", profile = state.profile, method = 
   try {
     response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit" });
   } catch {
-    throw new Error(method === "POST" && path === "/v1/intents"
-      ? "The response could not be received; the request may have been accepted. Replay the last request with its original key to check. Do not create a replacement write."
-      : "The gateway could not be reached. Check that the local server is running, then refresh.");
+    const error = new Error(method !== "POST"
+      ? "The gateway could not be reached. Check that the local server is running, then refresh."
+      : path === "/v1/intents"
+        ? "The response could not be received; the request may have been accepted. Replay the last request with its original key to check. Do not create a replacement write."
+        : "The response could not be received; the action may have been applied. Check the journey's current status before acting again.");
+    error.uncertain = method === "POST";
+    throw error;
   }
   let data = null;
   try { data = await response.json(); } catch { /* The status still gives useful context. */ }
@@ -97,6 +121,9 @@ async function api(path, { role = "operator", profile = state.profile, method = 
     const error = new Error(message);
     error.status = response.status;
     error.data = data;
+    if (response.status === 401 && role === "operator" && state.session?.operator.token === token) {
+      signOut("Your session has expired or the credential was revoked. Sign in again.");
+    }
     throw error;
   }
   if (!data || typeof data !== "object") throw new Error("The gateway returned an empty or invalid response. Refresh to retry.");
@@ -110,23 +137,29 @@ function connection(online) {
 }
 
 async function loadData({ silent = false, fillPolicy = false } = {}) {
-  if (state.loading) return;
+  if (state.loading || !state.session) return;
   state.loading = true;
   $("refresh-button").disabled = true;
   try {
-    const results = await Promise.allSettled([api("/v1/intents"), api("/v1/metrics"), api("/v1/policies")]);
+    const [session, workspace, ...results] = await Promise.allSettled([api("/v1/session"), api("/v1/workspace"), api("/v1/intents"), api("/v1/metrics"), api("/v1/policies")]);
+    if (!state.session) return;
+    if (session.status === "fulfilled") applyOperatorSession(session.value);
+    state.workspace = workspace.status === "fulfilled" ? workspace.value : null;
+    state.workspaceProblem = workspace.status === "fulfilled" ? null : workspaceProblem(workspace.reason);
     state.intents = results[0].status === "fulfilled" && Array.isArray(results[0].value?.items) ? results[0].value.items : null;
     state.intentsError = state.intents === null ? "Journeys could not be loaded. Refresh the workspace to retry." : null;
     state.metrics = results[1].status === "fulfilled" ? results[1].value : null;
     state.policy = results[2].status === "fulfilled" ? results[2].value : null;
-    $("save-policy").disabled = !state.policy || state.busy;
+    renderPolicyAccess();
     if (results[2].status === "fulfilled") {
       state.policy = results[2].value;
       if (fillPolicy || !$("policy-form").dataset.loaded) fillPolicyForm();
     }
-    const failures = results.filter((result) => result.status === "rejected");
+    const failures = [session, ...results].filter((result) => result.status === "rejected");
+    if (!state.session) return;
     connection(failures.length === 0 && !state.intentsError);
     renderWorkspace();
+    renderCompany();
     if (failures.length && !silent) feedback(failures[0].reason.message, true);
   } finally {
     state.loading = false;
@@ -143,8 +176,9 @@ function renderWorkspace() {
     $("metric-unverified").textContent = String(metrics.verification_pending ?? "—");
     $("control-cache").textContent = String(metrics.cache_hits ?? "—");
     $("control-writes").textContent = String(metrics.connector_writes ?? "—");
+    $("control-unknown").textContent = String(metrics.operations_unresolved ?? "—");
   } else {
-    for (const id of ["metric-total", "metric-successful", "metric-approvals", "metric-unverified", "control-cache", "control-writes"]) $(id).textContent = "Unavailable";
+    for (const id of ["metric-total", "metric-successful", "metric-approvals", "metric-unverified", "control-cache", "control-writes", "control-unknown"]) $(id).textContent = "Unavailable";
   }
   if (state.policy) {
     $("control-policy").textContent = `v${state.policy.version}`;
@@ -167,6 +201,110 @@ function renderWorkspace() {
   renderJourneySearch();
   renderReviewList($("approval-list"), pending, false);
   renderReviewList($("recovery-list"), recovery, true);
+}
+
+function workspaceProblem(error) {
+  if (error.status === 404 && error.data?.detail?.code === "workspace_not_configured") {
+    return { title: "No company profile yet", copy: "This tenant has no company profile. Add one to the gateway's company configuration (GATEWAY_COMPANY_CONFIG), then refresh." };
+  }
+  if (error.status === 403) return { title: "Company setup unavailable for your role", copy: error.message };
+  return { title: "Company setup unavailable", copy: `${error.message} Refresh to retry.` };
+}
+
+function renderCompany() {
+  const content = $("workspace-content");
+  const workspace = state.workspace;
+  const environment = ENVIRONMENTS[workspace?.environment];
+  const pill = $("workspace-environment-pill");
+  pill.className = `environment-pill${environment ? ` environment-${workspace.environment}` : ""}`;
+  pill.textContent = environment ? `${environment.label} environment` : "Environment unknown";
+  if (workspace) {
+    $("workspace-name").textContent = workspace.display_name;
+    $("workspace-monogram").textContent = workspace.display_name.trim().charAt(0).toUpperCase() || "·";
+  }
+  $("environment-card").className = `environment${environment ? ` environment-${workspace.environment}` : ""}`;
+  if (environment) {
+    $("environment-name").textContent = environment.sidebar;
+    $("environment-detail").textContent = environment.detail;
+  }
+  if (!workspace) {
+    content.replaceChildren(element("section", "panel", ""));
+    content.firstChild.append(emptyState(state.workspaceProblem?.title || "Loading company setup", state.workspaceProblem?.copy || "", { symbol: "◇" }));
+    return;
+  }
+
+  const profile = element("section", "panel");
+  const heading = element("div", "panel-heading");
+  const title = element("div");
+  title.append(element("p", "eyebrow", "Company profile"), element("h2", "", workspace.display_name));
+  heading.append(title, element("span", "small-badge", workspace.tenant_id));
+  const facts = element("div", "control-grid");
+  for (const [label, value] of [["Environment", environment?.label || workspace.environment], ["Currency", workspace.currency], ["Policy version", `v${workspace.policy_version}`], ["Connectors", String(workspace.connectors.length)]]) {
+    const fact = element("div");
+    fact.append(element("span", "control-label", label), element("strong", "", value));
+    facts.append(fact);
+  }
+  profile.append(heading, facts);
+  if (environment) profile.append(element("p", `environment-notice environment-${workspace.environment}`, environment.detail));
+
+  const capabilities = element("section", "panel");
+  const capabilityHeading = element("div", "panel-heading");
+  const capabilityTitle = element("div");
+  capabilityTitle.append(element("h2", "", "Capabilities"), element("p", "", "What agents can ask this company for, and the systems that serve it."));
+  capabilityHeading.append(capabilityTitle, element("span", "small-badge", `${workspace.capabilities.length} enabled`));
+  capabilities.append(capabilityHeading);
+  if (!workspace.capabilities.length) {
+    capabilities.append(emptyState("No capabilities enabled", "Agents can't request anything from this company until its profile enables a capability.", { symbol: "◇" }));
+  }
+  for (const capability of workspace.capabilities) {
+    const serving = workspace.connectors.filter((connector) => connector.capabilities.includes(capability));
+    const blocked = serving.filter((connector) => connector.status !== "configured");
+    const row = element("div", "capability-card");
+    const body = element("div");
+    body.append(element("h3", "", CAPABILITY_LABELS[capability] || capability), element("p", "table-secondary", capability));
+    const servedBy = serving.length ? `Served by ${serving.map((connector) => connector.provider).join(", ")}` : "No connector serves this capability";
+    body.append(element("p", "", servedBy));
+    const ready = serving.length > 0 && blocked.length === 0;
+    const tag = element("span", `mini-tag${ready ? "" : " amber-tag"}`, ready ? "Connectors configured" : blocked.length ? `Waiting on ${blocked.map((connector) => connector.provider).join(", ")}` : "Not connected");
+    body.append(tag);
+    row.append(body);
+    capabilities.append(row);
+  }
+
+  const connectors = element("section", "panel");
+  const connectorHeading = element("div", "panel-heading");
+  const connectorTitle = element("div");
+  connectorTitle.append(element("h2", "", "Connected systems"), element("p", "", "Credentials are held by the gateway and never shown here."));
+  connectorHeading.append(connectorTitle);
+  connectors.append(connectorHeading);
+  if (!workspace.connectors.length) {
+    connectors.append(emptyState("No systems connected", "Add a connector to the company profile to serve a capability.", { symbol: "◇" }));
+  } else {
+    const scroll = element("div", "table-scroll");
+    const table = element("table");
+    const head = element("thead");
+    const headRow = element("tr");
+    for (const text of ["System", "Kind", "Roles", "Capabilities", "Status"]) headRow.append(element("th", "", text));
+    head.append(headRow);
+    const rows = element("tbody");
+    for (const connector of workspace.connectors) {
+      const row = element("tr");
+      const system = element("td");
+      system.append(element("strong", "", connector.provider), element("span", "table-secondary", connector.id));
+      row.append(system, element("td", "", CONNECTOR_KINDS[connector.kind] || connector.kind), element("td", "", connector.roles.join(", ")),
+        element("td", "", connector.capabilities.map((id) => CAPABILITY_LABELS[id] || id).join(", ") || "—"));
+      const status = element("td");
+      status.append(element("span", `status-badge connector-${CONNECTOR_STATUS[connector.status] ? connector.status : "unknown"}`, CONNECTOR_STATUS[connector.status] || connector.status));
+      row.append(status);
+      rows.append(row);
+    }
+    table.append(head, rows);
+    scroll.append(table);
+    connectors.append(scroll);
+  }
+  const layout = element("div", "workspace-grid");
+  layout.append(profile, capabilities, connectors);
+  content.replaceChildren(layout);
 }
 
 function emptyState(title, copy, { buttonText, onClick, symbol = "↗" } = {}) {
@@ -279,8 +417,9 @@ function renderPage() {
 function setPreset(name) {
   const preset = PRESETS[name];
   if (!preset) return;
-  $("agent-profile").value = "alice";
-  state.profile = "alice";
+  const first = Object.keys(state.session?.agents || {})[0] || null;
+  if (first) $("agent-profile").value = first;
+  state.profile = first;
   $("capability").value = preset.capability;
   $("request-input").value = json(preset.input);
   $("max-fee").value = "0";
@@ -292,14 +431,15 @@ function setPreset(name) {
 }
 
 function profileHint() {
-  $("agent-profile-hint").textContent = state.profile === "alice"
-    ? "The gateway resolves identity from the bearer token. This form cannot select a customer ID."
-    : "This agent belongs to another tenant. The Maison operator cannot inspect or approve its requests. Use the order examples to test isolation.";
-  loadCapabilities();
+  const agent = state.session?.agents[state.profile];
+  $("agent-profile-hint").textContent = agent ? agent.hint || IDENTITY_HINT : "Sign in with an agent credential to submit intents from the playground.";
+  $("submit-intent").disabled = !agent || state.busy;
+  if (agent) loadCapabilities();
 }
 
 async function loadCapabilities() {
   const profile = state.profile;
+  if (!profile) return;
   try {
     if (!state.capabilities[profile]) state.capabilities[profile] = await api("/v1/capabilities", { role: "agent", profile });
     if (state.profile !== profile) return;
@@ -352,7 +492,7 @@ async function submitIntent(replay = false) {
   } finally {
     state.busy = false;
     $("new-key").disabled = false;
-    $("submit-intent").disabled = false;
+    $("submit-intent").disabled = !state.session?.agents[state.profile];
     $("submit-intent").textContent = "Submit intent →";
     $("replay-intent").disabled = !state.lastRequest;
   }
@@ -387,13 +527,16 @@ function renderDetail() {
   $("detail-status").replaceChildren(statusBadge(intent.status));
   $("detail-created").textContent = readableDate(intent.created_at, true);
   $("detail-id").textContent = intent.id;
-  const pending = intent.status === "pending_approval" && state.selectedCanManage;
-  const reconcile = intent.status === "verification_pending" && state.selectedCanManage;
-  $("detail-action-area").hidden = !pending && !reconcile;
+  const actionable = state.selectedCanManage && ["pending_approval", "verification_pending"].includes(intent.status);
+  const pending = actionable && intent.status === "pending_approval" && can("reviewer");
+  const reconcile = actionable && intent.status === "verification_pending" && can("reviewer");
+  $("detail-action-area").hidden = !actionable;
   $("approve-intent").hidden = !pending;
   $("deny-intent").hidden = !pending;
   $("reconcile-intent").hidden = !reconcile;
-  $("detail-action-copy").textContent = pending
+  $("detail-action-copy").textContent = actionable && !can("reviewer")
+    ? `${intent.status === "pending_approval" ? "Approving or denying this plan" : "Verifying the source result"} requires the reviewer permission. Your session has ${permissionSummary(state.session.operator.permissions)}.`
+    : pending
     ? `Approval authorizes this execution plan under policy v${intent.policy_version ?? "—"}. Review the request, constraints, and plan below before approving.${intent.approval?.expires_at ? ` Expires ${readableDate(intent.approval.expires_at, true)}.` : ""}`
     : "The connector response was uncertain. Query the source for this operation's result. This action does not blindly repeat the write.";
   $("detail-error").hidden = !intent.error;
@@ -418,7 +561,7 @@ function renderDetail() {
 }
 
 async function performDecision(decision) {
-  if (!state.selected || state.busy || !state.selectedCanManage) return;
+  if (!state.selected || state.busy || !state.selectedCanManage || !can("reviewer")) return;
   state.busy = true;
   const target = state.selected;
   const buttons = [$("approve-intent"), $("deny-intent"), $("reconcile-intent")];
@@ -433,6 +576,12 @@ async function performDecision(decision) {
     $("screen-reader-message").textContent = `Intent is now ${STATUS_LABELS[fresh.status] || fresh.status}.`;
     await loadData({ silent: true });
   } catch (error) {
+    if (error.uncertain || error.status === 409) {
+      try {
+        const fresh = await api(`/v1/intents/${encodeURIComponent(target.id)}`);
+        if (state.selected === target) { state.selected = fresh; renderDetail(); }
+      } catch { /* Keep the last known journey; the message below says it may be out of date. */ }
+    }
     $("detail-error").hidden = false;
     $("detail-error").textContent = error.message;
     $("screen-reader-message").textContent = error.message;
@@ -452,9 +601,17 @@ function fillPolicyForm() {
   $("policy-form").dataset.version = String(state.policy.version);
 }
 
+function renderPolicyAccess() {
+  const editable = can("policy_editor");
+  for (const id of ["return-window", "return-fee", "require-approval"]) $(id).disabled = !editable;
+  $("save-policy").disabled = !editable || !state.policy || state.busy;
+  $("policy-access").hidden = editable;
+  $("policy-access").textContent = editable ? "" : `Changing policy requires the policy editor permission. Your session has ${permissionSummary(state.session?.operator.permissions)}.`;
+}
+
 async function savePolicy(event) {
   event.preventDefault();
-  if (state.busy || !state.policy) return;
+  if (state.busy || !state.policy || !can("policy_editor")) return;
   const windowDays = Number($("return-window").value);
   const fee = Number($("return-fee").value);
   if (!Number.isSafeInteger(windowDays) || windowDays < 1 || windowDays > 365 || !Number.isSafeInteger(fee) || fee < 0 || fee > 100000) { feedback("Use a return window from 1 to 365 days and a fee from 0 to 100,000 cents.", true); return; }
@@ -473,7 +630,7 @@ async function savePolicy(event) {
     if (error.status === 409) await loadData({ silent: true, fillPolicy: true });
   } finally {
     state.busy = false;
-    $("save-policy").disabled = !state.policy;
+    renderPolicyAccess();
     $("save-policy").textContent = "Save policy";
   }
 }
@@ -500,7 +657,7 @@ function setup() {
   $("agent-profile").addEventListener("change", () => { state.profile = $("agent-profile").value; newKey(); profileHint(); });
   $("journey-search").addEventListener("input", renderJourneySearch);
   $("status-filter").addEventListener("change", renderJourneySearch);
-  $("open-latest-journey").addEventListener("click", () => { if (state.lastResult) showJourney(state.lastResult, PROFILES[state.lastRequest?.profile || "alice"].operatorCanManage); });
+  $("open-latest-journey").addEventListener("click", openLatestJourney);
   $("close-dialog").addEventListener("click", () => $("journey-dialog").close());
   $("journey-dialog").addEventListener("click", (event) => { if (event.target === $("journey-dialog")) { const rect = $("journey-dialog").getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) $("journey-dialog").close(); } });
   $("approve-intent").addEventListener("click", () => performDecision("approve"));
@@ -511,8 +668,155 @@ function setup() {
     try { await navigator.clipboard.writeText($("detail-result").textContent); $("copy-result").textContent = "Copied"; setTimeout(() => { $("copy-result").textContent = "Copy JSON"; }, 1600); }
     catch { $("copy-result").textContent = "Select JSON to copy"; }
   });
+  $("sign-in-form").addEventListener("submit", (event) => { event.preventDefault(); signInWith(manualCredentials()); });
+  $("use-demo-credentials").addEventListener("click", () => signInWith(globalThis.AFI_LOCAL_DEMO));
+  $("sign-out").addEventListener("click", () => signOut());
+  $("demo-sign-in").hidden = !globalThis.AFI_LOCAL_DEMO;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { /* Treat unreadable storage as signed out. */ }
+  if (saved?.operator?.token) startSession(saved);
+  else showSignIn();
+}
+
+/* The operator can open an agent's journey only if the gateway lets this operator read it. */
+async function openLatestJourney() {
+  const intent = state.lastResult;
+  if (!intent) return;
+  try {
+    showJourney(await api(`/v1/intents/${encodeURIComponent(intent.id)}`), true);
+  } catch (error) {
+    if (!state.session) return;
+    showJourney(intent, false);
+    if (error.status !== 404) { $("detail-error").hidden = false; $("detail-error").textContent = error.message; }
+  }
+}
+
+function manualCredentials() {
+  const operator = $("operator-credential").value.trim();
+  const agent = $("agent-credential").value.trim();
+  return { operator: { token: operator, label: "Operator" }, agents: agent ? { agent: { token: agent, label: "Signed-in agent" } } : {} };
+}
+
+async function signInWith(credentials) {
+  if (state.busy) return;
+  const error = $("sign-in-error");
+  if (!credentials?.operator?.token) {
+    error.textContent = "Enter an operator credential.";
+    error.hidden = false;
+    $("operator-credential").focus();
+    return;
+  }
+  const session = { operator: { ...credentials.operator }, agents: structuredClone(credentials.agents || {}), demo: credentials === globalThis.AFI_LOCAL_DEMO };
+  state.busy = true;
+  $("sign-in-submit").disabled = true;
+  $("use-demo-credentials").disabled = true;
+  error.hidden = true;
+  let verified = false;
+  try {
+    const view = await verify(session.operator.token, "/v1/session", "operator");
+    session.operator.permissions = Array.isArray(view?.permissions) ? view.permissions : [];
+    for (const agent of Object.values(session.agents)) {
+      await verify(agent.token, "/v1/capabilities", "agent");
+      await refuseOperatorAsAgent(agent.token);
+    }
+    verified = true;
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  } finally {
+    state.busy = false;
+    $("sign-in-submit").disabled = false;
+    $("use-demo-credentials").disabled = false;
+  }
+  if (verified) startSession(session);
+}
+
+async function verify(token, path, role) {
+  let response;
+  try {
+    response = await fetch(path, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, credentials: "omit" });
+  } catch {
+    throw new Error("The gateway could not be reached. Check that the server is running, then try again.");
+  }
+  let data = null;
+  if (response.ok) {
+    try { data = await response.json(); } catch { /* Verified; the body is optional for this check. */ }
+    return data;
+  }
+  try { data = await response.json(); } catch { /* The status still gives useful context. */ }
+  const label = role === "operator" ? "Operator" : "Agent";
+  if (response.status === 401) throw new Error(`${label} credential was not recognized.`);
+  if (response.status === 403) throw new Error(`${label} credential was refused: ${apiError(data, response)}.`);
+  throw new Error(apiError(data, response));
+}
+
+/* Any operator credential, whatever its permissions, may read its own operator session. */
+async function refuseOperatorAsAgent(token) {
+  let response;
+  try {
+    response = await fetch("/v1/session", { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, credentials: "omit" });
+  } catch {
+    throw new Error("The gateway could not be reached. Check that the server is running, then try again.");
+  }
+  if (response.ok) throw new Error("The agent credential is an operator credential. The playground submits intents as an agent.");
+}
+
+function startSession(session) {
+  state.session = session;
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* The session still works until reload. */ }
+  $("sign-in-form").reset();
+  $("sign-in-error").hidden = true;
+  document.body.classList.remove("signed-out");
+  $("operator-name").textContent = session.operator.label;
+  $("operator-avatar").textContent = session.operator.label.split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase();
+  renderOperatorMode();
+  $("agent-profile").replaceChildren(...Object.entries(session.agents).map(([id, agent]) => {
+    const option = element("option", "", agent.label);
+    option.value = id;
+    return option;
+  }));
+  $("agent-profile").disabled = !Object.keys(session.agents).length;
+  setPreset("search");
+  profileHint();
+  renderPage();
   loadData({ fillPolicy: true });
-  loadCapabilities();
+}
+
+function renderOperatorMode() {
+  const roles = permissionSummary(state.session.operator.permissions);
+  $("operator-mode").textContent = state.session.demo ? `Local demo · ${roles}` : roles;
+}
+
+/* The gateway is the authority on permissions; refresh them on every load. */
+function applyOperatorSession(view) {
+  if (!Array.isArray(view?.permissions)) return;
+  state.session.operator.permissions = view.permissions;
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(state.session)); } catch { /* Kept in memory. */ }
+  renderOperatorMode();
+  renderPolicyAccess();
+  if (state.selected && !state.busy) renderDetail();
+}
+
+/* Reload so nothing rendered for the previous session (responses, journeys, policies) survives. */
+function signOut(message) {
+  state.session = null;
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+    if (message) sessionStorage.setItem(SIGN_OUT_MESSAGE_KEY, message);
+  } catch { /* Nothing stored. */ }
+  window.location.reload();
+}
+
+function showSignIn() {
+  let message = null;
+  try {
+    message = sessionStorage.getItem(SIGN_OUT_MESSAGE_KEY);
+    sessionStorage.removeItem(SIGN_OUT_MESSAGE_KEY);
+  } catch { /* No message to show. */ }
+  document.body.classList.add("signed-out");
+  $("sign-in-error").textContent = message || "";
+  $("sign-in-error").hidden = !message;
+  $("operator-credential").focus();
 }
 
 setup();

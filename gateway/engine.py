@@ -1,16 +1,24 @@
 """Deterministic business workflows with authorization outside model control."""
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import hashlib
-import json
 import time
 from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import ValidationError
 from .auth import Principal, DEMO_PRINCIPALS
 from .config import Settings
-from .connectors import AmbiguousWrite, BusinessConflict, CommerceConnector, DemoCommerce
-from .db import Store, canonical, utcnow
+from .commerce import (AmbiguousOutcome, CommerceContext, ConnectorError, ConnectorRegistry,
+                       ConnectorUnavailable, InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest,
+                       SafePreDispatchFailure, owned, verify_return)
+from .db import EngineStore, canonical, utcnow
+from .persistence.errors import PolicyVersionConflict
+from .workflows.lifecycle import TERMINAL
+from .workflows.preflight import HOLD, DispatchFacts
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch
+
+
+# Operation states after which nothing more reaches the provider. Replace with
 
 
 def digest(value) -> str:
@@ -21,15 +29,39 @@ def api_error(status: int, code: str, message: str):
     return HTTPException(status, detail={"code": code, "message": message})
 
 
+# The workflow version operations pin; the durable worker refuses any other.
+WORKFLOW_VERSION = "returns.create@1"
+# Preflight refusals the worker records on an aborted operation; the intent reports them as a denial.
+PREFLIGHT_DENIALS = {
+    "delegation_revoked": "The original customer delegation is no longer authorized",
+    "approval_mismatch": "The approval no longer matches the plan; submit a new request",
+    "approval_expired": "Request a fresh plan with a new idempotency key",
+    "policy_changed": "Policy changed; submit a new request to review the current plan",
+    "fee_constraint_exceeded": "The return fee exceeds the customer's authorized maximum",
+    "resource_not_accessible": "Order is unavailable to this customer",
+    "order_not_delivered": "Only delivered orders are eligible for this workflow",
+    "provider_evidence_invalid": "The company's delivery evidence for this order is unusable",
+    "return_window_closed": "The order is outside the business return window",
+    "return_already_exists": "A return already exists for this order",
+}
+
+UNRESOLVED = ("order_operation_unresolved",
+              "An earlier operation on this order is not resolved yet; reconcile it before planning another")
+
+
 class Engine:
-    def __init__(self, store: Store, settings: Settings, connector: CommerceConnector | None = None):
+    def __init__(self, store: EngineStore, settings: Settings, registry: ConnectorRegistry,
+                 enabled_capabilities: Callable[[str], frozenset[str]] | None = None):
         self.store, self.settings = store, settings
-        self.connector = connector or DemoCommerce(store)
+        # The company's capabilities whose connectors are enabled and credentialed now, by tenant.
+        self.enabled_capabilities = enabled_capabilities
+        # Every read, write and verification goes through the tenant's own connectors.
+        self.registry = registry
 
     def capabilities(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            tenant = conn.execute("SELECT * FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()
-            policy = json.loads(tenant["policy"])
+            tenant = conn.tenant(actor.tenant_id)
+            policy = tenant["policy"]
         texts = {
             "products.search": ("Search products", "Find products by name or description, optionally within a price limit."),
             "orders.track": ("Track an order", "Read delivery information for an order owned by the delegated customer."),
@@ -49,75 +81,131 @@ class Engine:
 
     def policy(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            return json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            return conn.policy(actor.tenant_id)
 
     def patch_policy(self, actor: Principal, patch: PolicyPatch) -> dict:
         with self.store.tx() as conn:
-            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            policy = conn.policy(actor.tenant_id)
             if patch.version != policy["version"]:
                 raise api_error(409, "policy_version_conflict", "Reload the current policy before saving")
             updates = patch.model_dump(exclude_none=True, exclude={"version"})
             if updates:
                 policy.update(updates)
                 policy["version"] += 1
-                conn.execute("UPDATE tenants SET policy=? WHERE id=?", (canonical(policy), actor.tenant_id))
-                conn.execute("DELETE FROM read_cache WHERE tenant_id=?", (actor.tenant_id,))
+                try:
+                    conn.publish_policy(actor.tenant_id, policy, expected_version=patch.version,
+                                        published_by=actor.principal_id)
+                except PolicyVersionConflict:
+                    raise api_error(409, "policy_version_conflict", "Reload the current policy before saving") from None
             return policy
 
     @staticmethod
     def _event(conn, doc: dict, kind: str, data: dict | None = None):
-        conn.execute("INSERT INTO events(tenant_id,intent_id,type,created_at,data) VALUES (?,?,?,?,?)",
-                     (doc["tenant_id"], doc["id"], kind, utcnow(), canonical(data or {})))
+        conn.append_event(doc["tenant_id"], doc["id"], kind, data or {})
 
     @staticmethod
     def _save(conn, doc: dict):
         doc["updated_at"] = utcnow()
-        conn.execute("UPDATE intents SET status=?,document=? WHERE id=? AND tenant_id=?",
-                     (doc["status"], canonical(doc), doc["id"], doc["tenant_id"]))
+        conn.save_intent(doc)
 
     @staticmethod
     def _output(conn, doc: dict) -> dict:
         # The agent never receives credentials, other customers, or connector internals.
         public = {k: v for k, v in doc.items() if k not in {"tenant_id", "principal_id", "customer_id", "note"}}
-        rows = conn.execute("SELECT * FROM events WHERE tenant_id=? AND intent_id=? ORDER BY id",
-                            (doc["tenant_id"], doc["id"])).fetchall()
-        public["events"] = [{"id": str(r["id"]), "type": r["type"], "created_at": r["created_at"],
-                             "data": json.loads(r["data"])} for r in rows]
+        public["events"] = conn.events(doc["tenant_id"], doc["id"])
         return public
 
     @staticmethod
     def _load(conn, actor: Principal, intent_id: str) -> dict:
-        row = conn.execute("SELECT * FROM intents WHERE id=? AND tenant_id=?", (intent_id, actor.tenant_id)).fetchone()
+        row = conn.intent(actor.tenant_id, intent_id)
         if not row or (actor.role == "agent" and
                        (row["principal_id"] != actor.principal_id or row["customer_id"] != actor.customer_id)):
             raise api_error(404, "not_found", "Intent not found")
-        doc = json.loads(row["document"])
-        if actor.role == "agent":
-            if doc["capability"] not in actor.scopes:
-                raise api_error(403, "scope_required", "Credential does not authorize this capability")
-            protected_order_data = (
-                doc["capability"] in {"orders.track", "returns.create"}
-                and (doc["plan"] is not None or doc["receipt"] is not None
-                     or (doc["result"] is not None and doc["status"] != "needs_input"))
-            )
-            if protected_order_data:
-                owned = conn.execute(
-                    "SELECT 1 FROM orders WHERE tenant_id=? AND id=? AND customer_id=?",
-                    (actor.tenant_id, doc["input"].get("order_id"), actor.customer_id),
-                ).fetchone()
-                if not owned:
-                    raise api_error(404, "not_found", "Intent not found")
+        doc = row["document"]
+        if actor.role == "agent" and doc["capability"] not in actor.scopes:
+            raise api_error(403, "scope_required", "Credential does not authorize this capability")
         return doc
+
+    @staticmethod
+    def _protects_order(actor: Principal, doc) -> bool:
+        """Whether reading this stored intent would reveal order data the company may have moved."""
+        return (actor.role == "agent" and doc["capability"] in {"orders.track", "returns.create"}
+                and (doc["plan"] is not None or doc["receipt"] is not None
+                     or (doc["result"] is not None and doc["status"] != "needs_input")))
+
+    def _order_access_evidence(self, doc):
+        """Ownership evidence for a stored intent's order, from whichever connector can still answer.
+
+        A company with no usable read connector for the order cannot confirm access, so the
+        caller fails closed rather than trusting what the gateway stored earlier.
+        """
+        try:
+            tenant = self._connectors(doc["tenant_id"])
+            capability = "orders.track" if tenant.available("orders.track") else doc["capability"]
+            reader = tenant.reader(capability)
+        except ConnectorUnavailable:
+            # No configured company, or no connector that can answer: access cannot be confirmed.
+            return None
+        try:
+            return reader.order_evidence(self._ctx(doc), doc["input"]["order_id"])
+        except ConnectorError as exc:
+            raise api_error(503, "connector_unavailable",
+                            "The company's commerce connector cannot confirm access to this order") from exc
+
+    def _check_order_access(self, actor: Principal, doc) -> None:
+        """Re-check access with the company that owns the order, not with a gateway table."""
+        if self._protects_order(actor, doc) and not owned(self._ctx(doc), self._order_access_evidence(doc)):
+            raise api_error(404, "not_found", "Intent not found")
 
     def get(self, actor: Principal, intent_id: str) -> dict:
         with self.store.tx() as conn:
-            return self._output(conn, self._load(conn, actor, intent_id))
+            doc = self._load(conn, actor, intent_id)
+        self._check_order_access(actor, doc)
+        with self.store.tx() as conn:
+            doc = self._load(conn, actor, intent_id)
+            if self._settle(conn, doc) != "verified":
+                return self._output(conn, doc)
+        return self.reconcile(actor, intent_id, automatic=True)
 
     def list(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            rows = conn.execute("SELECT document FROM intents WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200",
-                                (actor.tenant_id,)).fetchall()
-            return {"items": [self._output(conn, json.loads(r[0])) for r in rows]}
+            verified = [doc["id"] for doc in conn.recent_intents(actor.tenant_id, 200)
+                        if self._settle(conn, doc) == "verified"]
+        for intent_id in verified:
+            self.reconcile(actor, intent_id, automatic=True)
+        with self.store.tx() as conn:
+            return {"items": [self._output(conn, doc) for doc in conn.recent_intents(actor.tenant_id, 200)]}
+
+    def _settle(self, conn, doc) -> str | None:
+        """Catch the intent up with an operation the durable worker settled (outbox mode only).
+
+        Applies the same client-facing status the inline path would have, and returns the worker's
+        state. A verified operation still needs `reconcile`, which reads the authoritative record.
+        """
+        if not self.store.queues_dispatch or doc["status"] != "verification_pending":
+            return None
+        found = conn.operation_state(doc["tenant_id"], doc["id"])
+        if found is None:
+            return None
+        state, error_class = found
+        if state == "failed":
+            self._fail(conn, doc, "provider_conflict", "The provider rejected this operation without committing a new return")
+        elif state == "aborted" and error_class in PREFLIGHT_DENIALS:
+            self._deny(conn, doc, error_class, PREFLIGHT_DENIALS[error_class])
+        elif state == "aborted" and error_class == "connector_unavailable":
+            self._fail(conn, doc, "connector_unavailable", "The pinned connector is no longer available; nothing was dispatched")
+        elif state == "aborted":
+            self._fail(conn, doc, "provider_unreachable", "The request never reached the provider; nothing was committed")
+        elif state == "escalated" and (doc["error"] or {}).get("code") != "verification_mismatch":
+            doc["error"] = {"code": "verification_mismatch", "message": "Provider result does not satisfy the approved plan; operator review is required"}
+            self._event(conn, doc, "verification.mismatch", {"reason": error_class})
+            self._save(conn, doc)
+        return state
+
+    def _fail(self, conn, doc, code, message):
+        doc.update(status="failed", error={"code": code, "message": message})
+        self._event(conn, doc, "operation.failed", {"code": code})
+        self._save(conn, doc)
 
     def _deny(self, conn, doc, code, message):
         doc.update(status="denied", error={"code": code, "message": message}, result=None)
@@ -125,37 +213,140 @@ class Engine:
         self._save(conn, doc)
 
     @staticmethod
-    def _owned_order(conn, doc):
-        return conn.execute("SELECT * FROM orders WHERE tenant_id=? AND id=? AND customer_id=?",
-                            (doc["tenant_id"], doc["input"]["order_id"], doc["customer_id"])).fetchone()
+    def _ctx(doc) -> CommerceContext:
+        # Tenant and customer come from the authenticated principal, never from intent text.
+        return CommerceContext(tenant_id=doc["tenant_id"], customer_id=doc["customer_id"])
+
+    def _connectors(self, tenant_id: str):
+        return self.registry.tenant(tenant_id)
+
+    def _facts(self, doc, *, read: bool, evidence: bool = True) -> dict:
+        """The connector reads this intent needs, taken outside the gateway transaction.
+
+        The company's connector, not a gateway table, is the source of ownership and
+        eligibility facts, so no database lock is held across a provider call.
+        """
+        ctx = self._ctx(doc)
+        try:
+            reader = self._connectors(doc["tenant_id"]).reader(doc["capability"])
+            if doc["capability"] == "products.search":
+                if not read:
+                    return {}
+                return {"products": reader.search_products(ctx, ProductQuery(
+                    query=doc["input"].get("query", ""), max_price_cents=doc["input"].get("max_price_cents")))}
+            facts = {"evidence": reader.order_evidence(ctx, doc["input"]["order_id"])} if evidence else {}
+            if read:
+                facts["order"] = reader.get_order(ctx, doc["input"]["order_id"])
+            return facts
+        except (ConnectorUnavailable, ConnectorError) as exc:
+            raise api_error(503, "connector_unavailable",
+                            "The company's commerce connector is unavailable; nothing was planned") from exc
+
+    def _replay(self, conn, actor: Principal, idempotency_key: str, request_hash: str, evidence) -> dict | None:
+        existing = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key)
+        if not existing:
+            return None
+        # A replay is a protected read, not an authorization shortcut.
+        existing_doc = self._load(conn, actor, existing["id"])
+        if existing["request_hash"] != request_hash:
+            raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
+        if self._protects_order(actor, existing_doc) and not owned(self._ctx(existing_doc), evidence):
+            raise api_error(404, "not_found", "Intent not found")
+        return self._output(conn, existing_doc)
+
+    def _replayed_intent(self, actor: Principal, idempotency_key: str, request_hash: str) -> dict | None:
+        """The stored intent for an already-used key, re-authorized before it is returned."""
+        with self.store.tx() as conn:
+            existing = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key)
+            if not existing:
+                return None
+            # A replay is a protected read, not an authorization shortcut.
+            doc = self._load(conn, actor, existing["id"])
+            if existing["request_hash"] != request_hash:
+                raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
+        self._check_order_access(actor, doc)
+        with self.store.tx() as conn:
+            return self._output(conn, doc)
+
+    def _cache_key(self, doc, policy) -> str:
+        # A result read from one connector must never be served after the capability is rebound.
+        tenant = self._connectors(doc["tenant_id"])
+        reader = tenant.descriptors[tenant.binding(doc["capability"], "read")]
+        return digest({"tenant": doc["tenant_id"], "customer": doc["customer_id"], "capability": doc["capability"],
+                       "input": doc["input"], "policy_version": policy["version"],
+                       "read_connector": reader.id, "read_fingerprint": reader.fingerprint})
+
+    def _cached_read(self, conn, doc, policy) -> dict | None:
+        return conn.cached_read(doc["tenant_id"], self._cache_key(doc, policy), time.time())
+
+    @staticmethod
+    def _return_request(operation) -> ReturnRequest:
+        return ReturnRequest(order_id=operation["order_id"], reason=operation["reason"],
+                             fee_cents=operation["fee_cents"], currency=operation.get("currency", "USD"),
+                             operation_key=operation["idempotency_key"])
+
+    def _operation_verifier(self, operation):
+        """The verifier the operation was prepared for; an operation older than pinning has none."""
+        tenant = self._connectors(operation["tenant_id"])
+        pin = operation.get("connector_pin")
+        return tenant.pinned_verifier(pin) if pin else tenant.verifier("returns.create")
+
+    def _operation_provider(self, operation) -> str:
+        """The provider the company's profile declares for the connector that verified the operation."""
+        tenant = self._connectors(operation["tenant_id"])
+        pin = operation.get("connector_pin")
+        verify = pin["verify"] if pin else tenant.binding("returns.create", "verify")
+        return tenant.descriptors[verify].provider
 
     @staticmethod
     def _plan_hash(doc):
         return digest({key: doc[key] for key in (
             "plan", "tenant_id", "customer_id", "principal_id", "input", "constraints")})
 
-    def _check_return(self, conn, doc, policy) -> tuple[str, str] | None:
-        delegation_valid = any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
-                               and p.customer_id == doc["customer_id"] and p.role == "agent"
-                               and doc["capability"] in p.scopes for p in DEMO_PRINCIPALS.values())
-        if not delegation_valid:
+    @staticmethod
+    def _delegation_valid(doc) -> bool:
+        return any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
+                   and p.customer_id == doc["customer_id"] and p.role == "agent"
+                   and doc["capability"] in p.scopes for p in DEMO_PRINCIPALS.values())
+
+    def _check_return(self, conn, doc, policy, evidence) -> tuple[str, str] | None:
+        violation = self._eligibility(doc, policy, evidence)
+        if violation:
+            return violation
+        if conn.unresolved_operation(doc["tenant_id"], doc["input"]["order_id"]):
+            return UNRESOLVED
+        if evidence.return_exists:
+            return ("return_already_exists", "A return already exists for this order")
+        return None
+
+    def _eligibility(self, doc, policy, evidence) -> tuple[str, str] | None:
+        if not self._delegation_valid(doc):
             return ("delegation_revoked", "The original customer delegation is no longer authorized")
-        order = self._owned_order(conn, doc)
-        if not order:
+        try:
+            if not self._connectors(doc["tenant_id"]).available(doc["capability"]):
+                raise ConnectorUnavailable(doc["capability"])
+        except ConnectorUnavailable:
+            return ("connector_unavailable", "The company has no usable write and verify connector for this capability")
+        if not owned(self._ctx(doc), evidence):
             return ("resource_not_accessible", "Order is unavailable to this customer")
-        if order["status"] != "delivered" or not order["delivered_at"]:
+        if evidence.status != "delivered" or not evidence.delivered_at:
             return ("order_not_delivered", "Only delivered orders are eligible for this workflow")
-        age = datetime.now(timezone.utc) - datetime.fromisoformat(order["delivered_at"])
+        try:
+            delivered_at = datetime.fromisoformat(evidence.delivered_at)
+        except ValueError:
+            delivered_at = None
+        if delivered_at is None or delivered_at.tzinfo is None:
+            # An unusable delivery timestamp is not evidence of eligibility.
+            return ("provider_evidence_invalid", "The company's delivery evidence for this order is unusable")
+        age = datetime.now(timezone.utc) - delivered_at
         if age > timedelta(days=policy["return_window_days"]):
             return ("return_window_closed", "The order is outside the business return window")
         if policy["return_fee_cents"] > doc["constraints"]["max_fee_cents"]:
             return ("fee_constraint_exceeded", "The return fee exceeds the customer's authorized maximum")
-        if conn.execute("SELECT 1 FROM returns WHERE tenant_id=? AND order_id=?",
-                        (doc["tenant_id"], doc["input"]["order_id"])).fetchone():
-            return ("return_already_exists", "A return already exists for this order")
         return None
 
-    def create(self, actor: Principal, req: IntentRequest, idempotency_key: str) -> dict:
+    def create(self, actor: Principal, req: IntentRequest, idempotency_key: str,
+               enabled_capabilities: frozenset[str] | None = None) -> dict:
         if req.capability not in actor.scopes:
             raise api_error(403, "scope_required", "Credential does not authorize this capability")
         try:
@@ -164,25 +355,40 @@ class Engine:
             raise HTTPException(422, detail={"code": "invalid_input", "errors": exc.errors(include_url=False, include_context=False, include_input=False)})
         request_hash = digest({**req.model_dump(), "input": validated_input})
         operation = None
+        stub = {"tenant_id": actor.tenant_id, "customer_id": actor.customer_id,
+                "capability": req.capability, "input": validated_input}
         with self.store.tx() as conn:
-            existing = conn.execute("SELECT * FROM intents WHERE tenant_id=? AND principal_id=? AND idempotency_key=?",
-                                    (actor.tenant_id, actor.principal_id, idempotency_key)).fetchone()
-            if existing:
-                # A replay is a protected read, not an authorization shortcut.
-                existing_doc = self._load(conn, actor, existing["id"])
-                if existing["request_hash"] != request_hash:
-                    raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
-                return self._output(conn, existing_doc)
-            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            replayed = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key) is not None
+            if not replayed and enabled_capabilities is not None and req.capability not in enabled_capabilities:
+                raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
+            policy = conn.policy(actor.tenant_id)
+        if replayed:
+            replay = self._replayed_intent(actor, idempotency_key, request_hash)
+            if replay is not None:
+                return replay
+        complete = all(field in validated_input for field in REQUIRED_FIELDS[req.capability])
+        reads_an_order = req.capability in {"orders.track", "returns.create"}
+        facts = self._facts(stub, read=False) if complete and reads_an_order else {}
+        cached = None
+        if complete and req.capability != "returns.create" and (not reads_an_order or owned(self._ctx(stub), facts.get("evidence"))):
+            # Ownership is established from the company's evidence before any cached read is served.
+            with self.store.tx() as conn:
+                cached = self._cached_read(conn, stub, policy)
+            if cached is None:
+                facts.update(self._facts(stub, read=True, evidence=False))
+        with self.store.tx() as conn:
+            replay = self._replay(conn, actor, idempotency_key, request_hash, facts.get("evidence"))
+            if replay is not None:
+                return replay
+            # The policy may have changed while the company was read; plan against the current one.
+            policy = conn.policy(actor.tenant_id)
             now = utcnow()
             doc = {"id": "int_" + uuid4().hex, "tenant_id": actor.tenant_id, "principal_id": actor.principal_id,
                    "customer_id": actor.customer_id, "capability": req.capability, "status": "needs_input",
                    "input": validated_input, "constraints": req.constraints.model_dump(), "note": req.note,
                    "created_at": now, "updated_at": now, "plan": None, "policy_version": policy["version"],
                    "approval": None, "result": None, "receipt": None, "error": None}
-            conn.execute("INSERT INTO intents VALUES (?,?,?,?,?,?,?,?,?,?)", (
-                doc["id"], actor.tenant_id, actor.principal_id, actor.customer_id, idempotency_key,
-                request_hash, req.capability, doc["status"], canonical(doc), now))
+            conn.insert_intent(doc, idempotency_key, request_hash)
             self._event(conn, doc, "intent.received", {"capability": req.capability})
             missing = [field for field in REQUIRED_FIELDS[req.capability] if field not in validated_input]
             if missing:
@@ -190,14 +396,14 @@ class Engine:
                 self._event(conn, doc, "input.required", {"missing_fields": missing})
                 self._save(conn, doc)
                 return self._output(conn, doc)
-            if req.capability in {"orders.track", "returns.create"} and not self._owned_order(conn, doc):
+            if req.capability in {"orders.track", "returns.create"} and not owned(self._ctx(doc), facts.get("evidence")):
                 self._deny(conn, doc, "resource_not_accessible", "Order is unavailable to this customer")
                 return self._output(conn, doc)
             self._event(conn, doc, "authorization.allowed", {"capability": req.capability})
             if req.capability != "returns.create":
-                self._read(conn, doc, policy)
+                self._read(conn, doc, policy, cached, facts)
                 return self._output(conn, doc)
-            violation = self._check_return(conn, doc, policy)
+            violation = self._check_return(conn, doc, policy, facts.get("evidence"))
             if violation:
                 self._deny(conn, doc, *violation)
                 return self._output(conn, doc)
@@ -215,52 +421,45 @@ class Engine:
             else:
                 operation = self._prepare_operation(conn, doc)
             response = self._output(conn, doc)
-        if operation:
+        if operation and not self.store.queues_dispatch:
             return self._execute(actor, doc["id"], operation)
         return response
 
-    def _read(self, conn, doc, policy):
+    def _read(self, conn, doc, policy, cached, facts):
         # Ownership and credential scopes were checked before this lookup.
-        key = digest({"tenant": doc["tenant_id"], "customer": doc["customer_id"], "capability": doc["capability"],
-                      "input": doc["input"], "policy_version": policy["version"]})
-        now_epoch = time.time()
-        conn.execute("DELETE FROM read_cache WHERE expires_at<=?", (now_epoch,))
-        hit = conn.execute("SELECT data FROM read_cache WHERE key=? AND tenant_id=? AND expires_at>?",
-                           (key, doc["tenant_id"], now_epoch)).fetchone()
-        if hit:
-            result = json.loads(hit[0])
+        if cached is not None:
+            result = cached
             self._event(conn, doc, "cache.hit", {"ttl_seconds": self.settings.cache_ttl_seconds})
         else:
             if doc["capability"] == "products.search":
-                rows = conn.execute("SELECT * FROM products WHERE tenant_id=? ORDER BY price_cents", (doc["tenant_id"],)).fetchall()
-                query = doc["input"].get("query", "").lower()
-                ceiling = doc["input"].get("max_price_cents")
-                result = {"products": [{k: r[k] for k in ("id", "name", "description", "price_cents", "currency", "inventory")}
-                                       for r in rows if query in (r["name"] + " " + r["description"]).lower()
-                                       and (ceiling is None or r["price_cents"] <= ceiling)]}
+                result = {"products": [product.model_dump() for product in facts["products"]]}
+            elif facts.get("order") is None:
+                self._deny(conn, doc, "resource_not_accessible", "Order is unavailable to this customer")
+                return
             else:
-                order = self._owned_order(conn, doc)
-                result = {"order": {k: order[k] for k in ("id", "status", "delivered_at", "total_cents", "currency", "carrier", "tracking_number")}}
+                result = {"order": {k: v for k, v in facts["order"].model_dump().items() if k != "customer_id"}}
             result["as_of"] = utcnow()
             result["freshness_ttl_seconds"] = self.settings.cache_ttl_seconds
-            conn.execute("INSERT OR REPLACE INTO read_cache VALUES (?,?,?,?)",
-                         (key, doc["tenant_id"], canonical(result), now_epoch + self.settings.cache_ttl_seconds))
+            conn.cache_read(doc["tenant_id"], self._cache_key(doc, policy), result,
+                            time.time() + self.settings.cache_ttl_seconds)
             self._event(conn, doc, "cache.miss", {})
+        tenant = self._connectors(doc["tenant_id"])
         doc.update(status="succeeded", result=result, receipt={"id": "rcpt_" + uuid4().hex,
-                   "verification": "cached_read" if hit else "authoritative_read", "verified_at": utcnow(),
-                   "provider": self.connector.provider, "as_of": result["as_of"]})
+                   "verification": "cached_read" if cached is not None else "authoritative_read", "verified_at": utcnow(),
+                   "provider": tenant.descriptors[tenant.binding(doc["capability"], "read")].provider,
+                   "as_of": result["as_of"]})
         self._event(conn, doc, "intent.succeeded", {"verification": doc["receipt"]["verification"]})
         self._save(conn, doc)
 
     def _prepare_operation(self, conn, doc) -> dict:
+        # The durable worker reads this shape, including the connector pin, straight off the operation.
         operation = {"id": "op_" + uuid4().hex, "tenant_id": doc["tenant_id"], "customer_id": doc["customer_id"],
                      "order_id": doc["input"]["order_id"], "reason": doc["input"]["reason"],
-                     "fee_cents": doc["plan"]["fee_cents"]}
+                     "fee_cents": doc["plan"]["fee_cents"], "currency": doc["plan"]["currency"],
+                     "connector_pin": self._connectors(doc["tenant_id"]).pin(doc["capability"])}
         operation["idempotency_key"] = operation["id"]
         now = utcnow()
-        conn.execute("INSERT INTO operations VALUES (?,?,?,?,?,?,?,?,?)", (
-            operation["id"], doc["tenant_id"], doc["id"], operation["idempotency_key"], "prepared",
-            canonical(operation), None, now, now))
+        conn.insert_operation(operation, doc["id"], now)
         # Persist an ambiguous status BEFORE the external side-effect boundary.
         doc["status"] = "verification_pending"
         doc["error"] = {"code": "operation_in_progress", "message": "The operation is prepared; a provider result must be verified"}
@@ -270,6 +469,12 @@ class Engine:
 
     def approve(self, actor: Principal, intent_id: str, req: ApprovalRequest) -> dict:
         operation = None
+        with self.store.tx() as conn:
+            pending = self._load(conn, actor, intent_id)
+        # A denial needs no provider call, so an outage can never hold a pending plan open.
+        evidence = (self._facts(pending, read=False).get("evidence")
+                    if req.decision == "approve" and pending["capability"] == "returns.create"
+                    and pending["status"] == "pending_approval" else None)
         with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             approval = doc.get("approval")
@@ -293,12 +498,12 @@ class Engine:
                 approval["status"] = "expired"
                 self._deny(conn, doc, "approval_expired", "Request a fresh plan with a new idempotency key")
                 return self._output(conn, doc)
-            policy = json.loads(conn.execute("SELECT policy FROM tenants WHERE id=?", (actor.tenant_id,)).fetchone()[0])
+            policy = conn.policy(actor.tenant_id)
             if policy["version"] != doc["policy_version"]:
                 approval["status"] = "stale"
                 self._deny(conn, doc, "policy_changed", "Policy changed; submit a new request to review the current plan")
                 return self._output(conn, doc)
-            violation = self._check_return(conn, doc, policy)
+            violation = self._check_return(conn, doc, policy, evidence)
             if violation:
                 approval["status"] = "invalidated"
                 self._deny(conn, doc, *violation)
@@ -306,95 +511,165 @@ class Engine:
             approval["status"] = "approved"
             self._event(conn, doc, "approval.granted", {"operator_id": actor.principal_id, "plan_hash": req.plan_hash})
             operation = self._prepare_operation(conn, doc)
+            if self.store.queues_dispatch:
+                return self._output(conn, doc)
         return self._execute(actor, intent_id, operation)
 
     def _execute(self, actor, intent_id, operation):
-        params = {k: v for k, v in operation.items() if k != "id"}
+        with self.store.tx() as conn:
+            # Another writer may have prepared an operation on this order since the plan was checked.
+            if conn.unresolved_operation(operation["tenant_id"], operation["order_id"],
+                                         prepared_before=operation["id"]):
+                conn.set_operation_state(operation["tenant_id"], operation["id"], "aborted")
+                doc = self._load(conn, actor, intent_id)
+                self._deny(conn, doc, *UNRESOLVED)
+                return self._output(conn, doc)
+        ctx, request = CommerceContext(operation["tenant_id"], operation["customer_id"]), self._return_request(operation)
         try:
+            # The pinned connector, never the tenant's current binding: no provider switch mid-mutation.
+            writer = self._connectors(operation["tenant_id"]).pinned_writer(operation["connector_pin"])
             # Provider response alone is insufficient: read the resource back.
-            self.connector.create_return(**params)
-        except AmbiguousWrite:
-            with self.store.tx() as conn:
-                doc = self._load(conn, actor, intent_id)
-                doc["error"] = {"code": "provider_outcome_unknown", "message": "Provider response was lost; reconcile before any further write"}
-                conn.execute("UPDATE operations SET state='unknown',updated_at=? WHERE id=?", (utcnow(), operation["id"]))
-                self._event(conn, doc, "verification.required", {"operation_id": operation["id"], "reason": "provider_timeout"})
-                self._save(conn, doc)
-                return self._output(conn, doc)
-        except BusinessConflict:
-            with self.store.tx() as conn:
-                doc = self._load(conn, actor, intent_id)
-                doc.update(status="failed", error={"code": "provider_conflict", "message": "The provider rejected this operation without committing a new return"})
-                conn.execute("UPDATE operations SET state='failed',updated_at=? WHERE id=?", (utcnow(), operation["id"]))
-                self._event(conn, doc, "operation.failed", {"code": "provider_conflict"})
-                self._save(conn, doc)
-                return self._output(conn, doc)
+            writer.create_return(ctx, request)
+        except ConnectorUnavailable:
+            return self._operation_failed(actor, intent_id, operation, "connector_unavailable",
+                                          "The pinned connector is no longer available; nothing was dispatched",
+                                          state="aborted")
+        except SafePreDispatchFailure:
+            return self._operation_failed(actor, intent_id, operation, "provider_unreachable",
+                                          "The request never reached the provider; nothing was committed",
+                                          state="aborted")
+        except KnownRejection:
+            return self._operation_failed(actor, intent_id, operation, "provider_conflict",
+                                          "The provider rejected this operation without committing a new return",
+                                          state="failed")
+        except AmbiguousOutcome:
+            return self._needs_verification(actor, intent_id, operation, "provider_timeout",
+                                            "Provider response was lost; reconcile before any further write")
         except Exception:
             # Unclassified transport/provider errors are ambiguous, never safe to replay.
-            with self.store.tx() as conn:
-                doc = self._load(conn, actor, intent_id)
-                doc["error"] = {"code": "provider_outcome_unknown", "message": "Provider outcome is unknown; reconcile before any further write"}
-                conn.execute("UPDATE operations SET state='unknown',updated_at=? WHERE id=?", (utcnow(), operation["id"]))
-                self._event(conn, doc, "verification.required", {"operation_id": operation["id"], "reason": "provider_error"})
-                self._save(conn, doc)
-                return self._output(conn, doc)
+            return self._needs_verification(actor, intent_id, operation, "provider_error",
+                                            "Provider outcome is unknown; reconcile before any further write")
         return self.reconcile(actor, intent_id, automatic=True)
 
+    def _needs_verification(self, actor, intent_id, operation, reason, message):
+        with self.store.tx() as conn:
+            doc = self._load(conn, actor, intent_id)
+            doc["error"] = {"code": "provider_outcome_unknown", "message": message}
+            conn.set_operation_state(operation["tenant_id"], operation["id"], "unknown")
+            self._event(conn, doc, "verification.required", {"operation_id": operation["id"], "reason": reason})
+            self._save(conn, doc)
+            return self._output(conn, doc)
+
+    def _operation_failed(self, actor, intent_id, operation, code, message, *, state):
+        with self.store.tx() as conn:
+            doc = self._load(conn, actor, intent_id)
+            doc.update(status="failed", error={"code": code, "message": message})
+            conn.set_operation_state(operation["tenant_id"], operation["id"], state)
+            self._event(conn, doc, "operation.failed", {"code": code})
+            self._save(conn, doc)
+            return self._output(conn, doc)
+
     def reconcile(self, actor: Principal, intent_id: str, automatic: bool = False) -> dict:
+        with self.store.tx() as conn:
+            self._settle(conn, self._load(conn, actor, intent_id))
         with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             if doc["status"] == "succeeded":
                 return self._output(conn, doc)
             if doc["status"] != "verification_pending":
                 raise api_error(409, "not_reconcilable", "Only ambiguous operations can be reconciled")
-            row = conn.execute("SELECT * FROM operations WHERE tenant_id=? AND intent_id=?",
-                               (actor.tenant_id, intent_id)).fetchone()
-            operation = json.loads(row["request"])
+            operation = conn.intent_operation(actor.tenant_id, intent_id)
+        # Reconciliation uses the operation's own customer, not the operator's empty one.
+        ctx, request = CommerceContext(operation["tenant_id"], operation["customer_id"]), self._return_request(operation)
+        result, mismatch = None, False
         try:
-            result = self.connector.find_return(tenant_id=actor.tenant_id, idempotency_key=operation["idempotency_key"])
+            verifier = self._operation_verifier(operation)
+            found = verifier.find_return(ctx, request.operation_key)
+            result = verify_return(ctx, request, found).model_dump(exclude_none=True) if found is not None else None
+        except InvalidEvidence:
+            mismatch = True
         except Exception:
+            # An unavailable verifier proves nothing; only an authoritative lookup can.
             result = None
         with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             if doc["status"] == "succeeded":
+                return self._output(conn, doc)
+            if mismatch:
+                doc["error"] = {"code": "verification_mismatch", "message": "Provider result does not satisfy the approved plan; operator review is required"}
+                self._event(conn, doc, "verification.mismatch", {"operation_id": operation["id"]})
+                self._save(conn, doc)
                 return self._output(conn, doc)
             if not result:
                 doc["error"] = {"code": "verification_unavailable", "message": "No authoritative result is available; no write was retried"}
                 self._event(conn, doc, "verification.pending", {"operation_id": operation["id"]})
                 self._save(conn, doc)
                 return self._output(conn, doc)
-            valid_result = (isinstance(result, dict)
-                            and isinstance(result.get("return_id"), str) and bool(result["return_id"])
-                            and result.get("order_id") == operation["order_id"]
-                            and result.get("customer_id") == operation["customer_id"]
-                            and result.get("operation_key") == operation["idempotency_key"]
-                            and type(result.get("fee_cents")) is int
-                            and result["fee_cents"] == operation["fee_cents"]
-                            and result.get("currency") == "USD" and result.get("status") == "created")
-            if not valid_result:
-                doc["error"] = {"code": "verification_mismatch", "message": "Provider result does not satisfy the approved plan; operator review is required"}
-                self._event(conn, doc, "verification.mismatch", {"operation_id": operation["id"]})
-                self._save(conn, doc)
-                return self._output(conn, doc)
             doc.update(status="succeeded", error=None, result=result,
                        receipt={"id": "rcpt_" + uuid4().hex, "operation_id": operation["id"], "verification": "verified",
-                                "verified_at": utcnow(), "provider": self.connector.provider, "resource": result})
-            conn.execute("UPDATE operations SET state='verified',provider_ref=?,updated_at=? WHERE id=?",
-                         (result["return_id"], utcnow(), operation["id"]))
-            conn.execute("DELETE FROM read_cache WHERE tenant_id=?", (actor.tenant_id,))
+                                "verified_at": utcnow(), "resource": result,
+                                "provider": self._operation_provider(operation)})
+            conn.set_operation_state(operation["tenant_id"], operation["id"], "verified", provider_ref=result["return_id"])
+            conn.invalidate_cache(actor.tenant_id)
             self._event(conn, doc, "operation.verified", {"operation_id": operation["id"], "return_id": result["return_id"], "automatic": automatic})
             self._event(conn, doc, "intent.succeeded", {"verification": "verified"})
             self._save(conn, doc)
             return self._output(conn, doc)
 
+    def facts(self, operation, now: datetime) -> DispatchFacts:
+        """The durable worker's AuthoritySource: the intent's delegation, approval and policy as they are now."""
+        # Called as the transition guard: these reads join the transition's transaction and hold the
+        # intent and policy FOR SHARE beside the grant, so an approval or policy change waits for the write.
+        with self.store.tx() as conn:
+            doc = conn.intent(operation.tenant_id, operation.intent_id, lock=True)["document"]
+            policy = conn.policy(operation.tenant_id, lock=True)
+            registered = conn.versions_registered(operation.workflow_version, operation.connector_version)
+        approval, delegated = doc["approval"], self._delegation_valid(doc)
+        eligibility = self._dispatch_eligibility(doc, policy)
+        # The evidence read takes time: judge the approval at its end, and never let a write go out
+        # under a lease that expired meanwhile, since another worker may already be verifying the row.
+        now = max(now, datetime.now(timezone.utc))
+        if ((eligibility is None or eligibility in HOLD) and operation.lease_expires_at is not None
+                and now >= operation.lease_expires_at):
+            eligibility = "connector_unavailable"
+        return DispatchFacts(
+            now=now, grant_active=delegated, grant_scopes=frozenset({doc["capability"]} if delegated else ()),
+            capability=doc["capability"], writes_enabled=True, approval_required=approval is not None,
+            approval_status=approval and approval["status"], approved_plan_hash=approval and approval["plan_hash"],
+            current_plan_hash=self._plan_hash(doc),
+            approval_expires_at=datetime.fromisoformat(approval["expires_at"]) if approval else None,
+            pinned_policy_version=doc["policy_version"], current_policy_version=policy["version"],
+            eligibility_violation=eligibility, fee_cents=doc["plan"]["fee_cents"],
+            max_fee_cents=doc["constraints"]["max_fee_cents"],
+            pinned_versions=(operation.workflow_version, operation.connector_version),
+            supported_versions=frozenset({(WORKFLOW_VERSION, operation.connector_version)} if registered else ()))
+
+    def _dispatch_eligibility(self, doc, policy) -> str | None:
+        """Re-read the company's evidence for the order: it may have changed since approval."""
+        enabled = self.enabled_capabilities(doc["tenant_id"]) if self.enabled_capabilities else None
+        if enabled is not None and doc["capability"] not in enabled:
+            # Disabled or uncredentialed connectors hold the operation; nothing is sent until they are back.
+            return "connector_unavailable"
+        try:
+            evidence = self._facts(doc, read=False)["evidence"]
+        except HTTPException:
+            return "connector_unavailable"
+        violation = self._eligibility(doc, policy, evidence)
+        if violation:
+            return violation[0]
+        return "return_already_exists" if evidence.return_exists else None
+
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
-            counts = dict(conn.execute("SELECT status,COUNT(*) FROM intents WHERE tenant_id=? GROUP BY status", (actor.tenant_id,)).fetchall())
-            caps = dict(conn.execute("SELECT capability,COUNT(*) FROM intents WHERE tenant_id=? GROUP BY capability", (actor.tenant_id,)).fetchall())
-            events = dict(conn.execute("SELECT type,COUNT(*) FROM events WHERE tenant_id=? AND type IN ('cache.hit','cache.miss') GROUP BY type", (actor.tenant_id,)).fetchall())
-            writes = conn.execute("SELECT COUNT(*) FROM returns WHERE tenant_id=?", (actor.tenant_id,)).fetchone()[0]
+            m = conn.metrics(actor.tenant_id)
+            counts, caps, events = m["by_status"], m["by_capability"], m["cache_events"]
+            # From the operations ledger, so any connector counts: writes the company has confirmed to us,
+            # and operations that may have reached it and are not resolved yet.
+            states = m["operation_states"]
             return {"total_intents": sum(counts.values()), "successful_intents": counts.get("succeeded", 0),
                     "pending_approvals": counts.get("pending_approval", 0), "verification_pending": counts.get("verification_pending", 0),
                     "denied_intents": counts.get("denied", 0), "failed_intents": counts.get("failed", 0),
                     "cache_hits": events.get("cache.hit", 0), "cache_misses": events.get("cache.miss", 0),
-                    "connector_writes": writes, "by_status": counts, "by_capability": caps}
+                    "connector_writes": states.get("verified", 0),
+                    "operations_unresolved": sum(n for state, n in states.items() if state not in TERMINAL),
+                    "by_status": counts, "by_capability": caps}
