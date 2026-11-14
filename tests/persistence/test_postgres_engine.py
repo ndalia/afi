@@ -17,7 +17,7 @@ from gateway.config import Settings
 from .support import PostgresTestCase, requires_postgres
 
 try:
-    from gateway.persistence.engine_store import PostgresEngineStore
+    from gateway.persistence.engine_store import PostgresEngineStore, demo_grants, provision
     from gateway.persistence.ledger import create_pool
     from gateway.persistence.migrate import migrate
     from gateway.persistence.operation_store import PostgresOperationStore
@@ -172,6 +172,25 @@ class PostgresEngineTests(PostgresTestCase):
                                     "ORDER BY version").fetchall()
         self.assertEqual(versions, [(1, "provisioning"), (2, "operator_demo")])
 
+    def test_the_operation_records_the_grant_that_authorized_it(self):
+        intent = self.approve(self.submit().json())
+        with self.owner() as conn:
+            row = conn.execute("SELECT grant_id, request->>'grant_id' FROM operations WHERE intent_id = %s",
+                               (intent["id"],)).fetchone()
+        self.assertEqual((row[0], row[1]), ("grant_demo_alice", "grant_demo_alice"))
+        self.assertNotIn("grant_id", intent)
+
+    def test_a_grant_revoked_before_dispatch_blocks_the_write(self):
+        intent = self.approve(self.submit().json())
+        with self.owner() as conn:
+            conn.execute("UPDATE grants SET revoked_at = now() "
+                         "WHERE tenant_id = 'maison_demo' AND id = 'grant_demo_alice'")
+        self.worker.dispatch_once()
+        self.assertEqual(self.operation(intent)[1], "aborted")
+        denied = self.get(intent).json()
+        self.assertEqual((denied["status"], denied["error"]["code"]), ("denied", "delegation_revoked"))
+        self.assertEqual(self.provider_returns("ord_1001"), 0)
+
     def test_a_policy_change_after_approval_aborts_the_dispatch(self):
         intent = self.approve(self.submit().json())
         self.client.patch("/v1/policies", headers=OPERATOR, json={"version": 1, "return_window_days": 14})
@@ -305,3 +324,15 @@ class UnprovisionedLedgerTest(PostgresTestCase):
                                 worker_poll_seconds=0)
             with self.assertRaisesRegex(RuntimeError, "not provisioned for: tenant maison_demo"):
                 create_app(settings=settings)
+
+
+@requires_postgres
+class DemoGrantProvisioningTest(PostgresTestCase):
+    def test_demo_grants_are_seeded_for_mock_tenants_only(self):
+        migrate(self.owner_url)
+        profiles = [p.model_copy(update={"environment": "sandbox"}) if p.tenant_id == "other_demo" else p
+                    for p in load_profiles(None).values()]
+        provision(self.owner_url, {p.tenant_id: p.display_name for p in profiles}, [], demo_grants(profiles))
+        with self.owner() as conn:
+            seeded = conn.execute("SELECT tenant_id, id FROM grants ORDER BY id").fetchall()
+        self.assertEqual([(r[0], r[1]) for r in seeded], [("maison_demo", "grant_demo_alice")])

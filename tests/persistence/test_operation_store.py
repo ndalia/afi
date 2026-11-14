@@ -75,7 +75,7 @@ class PostgresStoreTests(StoreDatabase):
         _, lease = self.store.claim("dispatch", START, 30, "w1")
         with self.assertRaises(PreconditionFailed) as raised:
             self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, START, guard=lambda row: [])
-        self.assertEqual(raised.exception.reasons, ["grant gr_1 is revoked, expired or missing"])
+        self.assertEqual(raised.exception.reasons, ["delegation_revoked"])
         self.assertIs(self.store.get("t1", "op_1").state, State.PREPARED)
 
     def test_a_revoke_waits_for_the_dispatch_holding_the_grant(self):
