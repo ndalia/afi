@@ -1,8 +1,6 @@
 # Identity and delegated access contracts (bot 02)
 
-Provider-neutral contracts for agent delegation and operator authentication. **Status: contracts and
-mocked-token tests only.** No identity provider is selected or integrated. The running demo still uses
-fixed local keys (`gateway/auth.py`); wiring these contracts into `engine.py`/`app.py` is a separate PR.
+Identity contracts and a configured OIDC browser-login/customer-consent implementation. See [production setup](../../docs/production-identity.md). The app now wires durable sessions, owner-provisioned account mappings and revocable customer grants into the engine and MCP path. Actual external identity-provider configuration/login has not been verified; signed fake-issuer and real PostgreSQL tests provide the current evidence. Default demo mode still uses fixture keys.
 
 ## Modules
 
@@ -69,4 +67,4 @@ When a provider is selected, configure per environment: issuer URL, JWKS/metadat
 4. Method for verifying that a delegated customer maps to a specific commerce account.
 5. Consent UX and consent-text versioning.
 
-Until these are made, the gates "verified delegated authorization", "operator login", and AUTH 04 in `docs/prd.md` remain open. All tests here use locally signed mocked tokens; no provider sandbox login or consent has been verified.
+Provider-independent login, consent and runtime enforcement are implemented and tested. The actual-provider login and consent release gate remains open until issuer/client/callback/account mappings are supplied and exercised with the real provider. The deployed flow uses opaque customer-granted agent keys and server-side browser sessions; the provider-issued bearer/audience helpers above remain available contracts, not an OAuth server or automatic client registration service.

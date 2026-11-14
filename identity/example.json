@@ -1,0 +1,8 @@
+{
+  "issuer": "https://YOUR-EXISTING-IDENTITY-PROVIDER.example",
+  "client_id": "YOUR-AFI-LOGIN-CLIENT-ID",
+  "client_secret_ref": "AFI_OIDC_CLIENT_SECRET",
+  "public_origin": "https://afi.YOUR-BUSINESS.example",
+  "session_seconds": 28800,
+  "idle_seconds": 900
+}

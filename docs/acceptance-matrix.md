@@ -159,3 +159,15 @@ These stay open until people supply them. Verification does not decide them.
 | F-02 | Secrets under unflagged or compound key names, and URLs with `user:pw@`, passed profile validation | 00 | Fixed in #14, now a passing test on `main` (#17) |
 | F-03 | A rejected inline secret was echoed in the startup error | 00 | Fixed in #14, now a passing test on `main` (#17) |
 | F-04 | The company profile counted an empty credential as configured, so `/v1/workspace` and the capability list advertised what the registry would not bind | 00 | Fixed in [#27](https://github.com/ndalia/afi/pull/27); `test_empty_credential_is_reported_missing_by_the_profile_as_well_as_the_registry` failed before it and passes now |
+
+## Configured identity and public website increment
+
+| Area | Implemented evidence | Remaining gate |
+| --- | --- | --- |
+| OIDC login | Authlib code+PKCE, signed fake issuer, nonce/audience/expiry, browser-bound state, secure session/CSRF tests | Real existing provider/client/HTTPS callback configuration and actual login |
+| Customer delegation | Explicit scopes/resources/expiry, one-time hashed key, renewal/revocation, engine+worker checks, actual PostgreSQL tests | Verified real customer-to-business account mapping and consent review |
+| Least privilege | Owner-only account/client provisioning; application role denied self-escalation | Deployment secret custody and offboarding synchronization |
+| Public website | Bounded public TLS inspection, independent fixture tests, real homepage UI read | Private provider authorization; public hints do not satisfy it |
+| Complete test action | Configured non-demo app + PostgreSQL + independent HTTP provider, approved verified effect, revoked-before-dispatch zero effects | Real merchant sandbox and operation-specific readback |
+
+This increment does not claim production OAuth/MCP discovery compliance, a live merchant transaction, or actual-provider login evidence.

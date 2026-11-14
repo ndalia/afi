@@ -193,6 +193,7 @@ class SessionResponse(StrictModel):
     operator_id: str
     permissions: list[str]
     expires_at: str | None
+    csrf_token: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class WorkspaceResponse(StrictModel):

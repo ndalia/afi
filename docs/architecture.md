@@ -144,3 +144,9 @@ An A2A adapter can publish an Agent Card and map the internal lifecycle to the s
 First extract provider reads and ownership checks into the connector contract and add sandbox tests. Next replace demo identity with verified delegated authorization and operator login. Introduce PostgreSQL migrations and durable dispatch before enabling live writes. Add reconciliation scheduling, shared limits, secret management, and operational alerts. Finally integrate the protocol surface that the first real external-agent client needs.
 
 Do not start by adding a general-purpose planning model. The difficult reusable asset is a trustworthy execution contract with observable results. A model can be evaluated against that contract once the underlying workflow is reliable.
+
+## Configured identity and public inspection
+
+`gateway/identity/oidc.py` uses Authlib code+PKCE and PyJWT/JWKS validation. `runtime.py`, `store.py` and `routes.py` provide browser-bound single-use state, PostgreSQL sessions, current local account mappings, CSRF, customer consent and hashed opaque agent credentials. The same effective stored grant reaches the engine and MCP adapter. PostgreSQL identity/grant checks share the active worker/engine transaction. Identity records use deliberate pre-authentication digest/subject lookups; no public listing or self-provisioning endpoint exists. Account/client writes are owner-only.
+
+`gateway/websites/inspection.py` provides a separate public read service with bounded DNS/TLS/redirect/body handling. It emits unverified public evidence, never authorization or executable capabilities. Website inspection does not affect the connector registry. See the new [identity setup](production-identity.md) and [public testing guide](public-website-testing.md) for current behavior and release limitations.

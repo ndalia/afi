@@ -4,11 +4,13 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Start here:** [Product requirements](docs/prd.md), [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), and [Next implementation brief](docs/next-build-prompt.md).
 
+**Sign-in and public testing:** [OIDC login and customer delegation](docs/production-identity.md), [public website inspection](docs/public-website-testing.md). Your actual identity provider still needs to be configured.
+
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
 **Expanded product target:** [Company agent behind MCP](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.
 
-This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
+This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Non-demo startup requires explicit OIDC, PostgreSQL, and a non-mock business profile; it never falls back to demo keys or connectors. The core is deterministic and does not require a model key.
 
 ## Run locally
 
@@ -138,7 +140,7 @@ In another terminal, run the independent SDK client:
 AFI_AGENT_TOKEN=demo-agent-key python examples/clients/mcp_client.py --scenario track --key first-mcp-request
 ```
 
-See [setup, schemas, retries, and current limits](docs/agent-integration.md). This implements the transport over the deterministic service; model-assisted planning and production OAuth remain separate work. MCP is disabled by default, uses the existing local demo identities, and retains the SDK's localhost Host/Origin protection.
+See [setup, schemas, retries, and current limits](docs/agent-integration.md). This implements the transport over the deterministic service. Default demo mode uses fixed fixture identities; configured identity mode accepts customer-delegated opaque agent credentials. Model-assisted planning and standards-based MCP OAuth interoperability remain separate work. MCP is disabled by default and retains the SDK's localhost Host/Origin protection.
 
 ## Local identities
 
@@ -158,7 +160,8 @@ The application reads process environment variables. `.env.example` is a referen
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GATEWAY_DEMO` | `true` | Local demo only; setting another value fails startup |
+| `GATEWAY_DEMO` | `true` | Set false only with explicit identity, PostgreSQL, and non-mock company configuration |
+| `GATEWAY_IDENTITY_CONFIG` | unset | Non-secret OIDC JSON; see the identity setup guide |
 | `GATEWAY_MCP_ENABLED` | `false` | Serve the optional MCP endpoint; requires the `mcp` extra |
 | `GATEWAY_DB_PATH` | `./data/gateway.db` | SQLite file for gateway and mock commerce state |
 | `GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE` | `120` | Requests per authenticated principal, in this process (`GATEWAY_RATE_LIMIT_PER_MINUTE` is still read as a fallback) |

@@ -5,18 +5,21 @@ policy, operation ledger, and verifier as REST. Credentials never go downstream.
 """
 import json
 from typing import Annotated
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
 from ..auth import authenticate_demo
+from ..identity.errors import IdentityError
 from ..limits import RequestLimiter
 from ..models import CapabilitiesResponse, IntentRequest, IntentResponse
 from ..observability import current_request_id
@@ -30,6 +33,7 @@ class AgentGate:
     """
     def __init__(self, mcp_app, gateway):
         self.app = mcp_app
+        self.gateway = gateway
         config = gateway.state.settings
         # Protocol metadata has its own window; a tool's internal HTTP request
         # must not spend the application's principal/tenant allowance twice.
@@ -40,7 +44,9 @@ class AgentGate:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             try:
-                actor = authenticate_demo(Headers(scope=scope))
+                headers = Headers(scope=scope)
+                identity = self.gateway.state.identity
+                actor = identity.agent(headers) if identity else authenticate_demo(headers)
                 if actor.role != "agent":
                     raise HTTPException(403, detail={"code": "agent_required",
                                                     "message": "MCP requires a customer agent credential"})
@@ -49,6 +55,10 @@ class AgentGate:
             except HTTPException as exc:
                 return await JSONResponse({"detail": exc.detail}, status_code=exc.status_code,
                                           headers=exc.headers)(scope, receive, send)
+            except IdentityError as exc:
+                return await JSONResponse({"detail": {"code": exc.code, "message": exc.message}},
+                                          status_code=exc.status,
+                                          headers={"WWW-Authenticate": "Bearer"} if exc.status == 401 else None)(scope, receive, send)
         await self.app(scope, receive, send)
 
 
@@ -59,7 +69,8 @@ def create_mcp(gateway):
                       "Reuse the exact idempotency key and payload after a timeout. "
                       "Approval belongs to an independently authenticated business operator. "
                       "verification_pending means the effect is unresolved: poll the original request, "
-                      "never create a replacement write. This environment uses local demo credentials."))
+                      "never create a replacement write. Use the configured customer-agent credential, "
+                      "never an operator or provider credential."))
 
     async def call_api(ctx, method, path, *, body=None, key=None):
         # Only these fixed application paths are callable; tool input cannot select a URL.
@@ -124,6 +135,13 @@ def create_mcp(gateway):
         """
         return IntentResponse.model_validate(await call_api(ctx, "GET", f"/v1/intents/{intent_id}"))
 
+    security = None
+    if gateway.state.identity is not None:
+        origin = gateway.state.identity.settings.public_origin.rstrip("/")
+        parsed = urlsplit(origin)
+        security = TransportSecuritySettings(allowed_hosts=[parsed.netloc, f"{parsed.hostname}:443"],
+                                              allowed_origins=[origin])
     app = server.streamable_http_app(streamable_http_path="/", stateless_http=True,
-                                      json_response=True, max_request_body_size=16_384)
+                                      json_response=True, max_request_body_size=16_384,
+                                      transport_security=security)
     return server, AgentGate(app, gateway)

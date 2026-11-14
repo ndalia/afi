@@ -155,3 +155,13 @@ The `mcp` optional extra pins official SDK 2.3.0. `GATEWAY_MCP_ENABLED=true` ena
 Validation: 465 discovered tests, 358 passed and 107 skipped in the local Python 3.14 environment with the MCP extra. New SDK/ASGI boundary tests and a separate MCP client → gateway process → HTTP provider process test cover isolation, scopes, exact replay/conflict, missing input, operator separation, write kill switch, commit-then-timeout, authoritative reconciliation and one observed provider effect. Database/browser configuration-dependent suites remain skipped. OpenAPI is unchanged for the default REST application.
 
 Next integration priorities are production identity wiring, the website/OpenAPI onboarding work in PR #46, and the bounded company-agent/knowledge services behind the typed MCP interface. Keep current provider/account selection gates for real external actions.
+
+## November 14 update — configured identity and public website testing
+
+The application now supports a configured non-demo identity path: OIDC code+PKCE with signed-token checks; owner-provisioned operator/customer mappings; durable cookie sessions and CSRF; registered agent clients; explicit customer consent and one-time opaque agent keys; and grant/account/client rechecks across REST, MCP, cache, replay, approvals and workers. This is an application delegation-key flow, not an OAuth authorization-server implementation or MCP OAuth compliance claim.
+
+Migration0007 adds identity/session/state/token records. The app role can only read account/client mappings; the owner CLI provisions them. PostgreSQL grant/identity reads join the active engine/worker transaction rather than exhausting the pool through nested leases. Plan digests now bind grant IDs; older pending approvals require fresh requests.
+
+Public website inspection is implemented in the company setup screen and `POST /v1/websites/inspect`. It performs bounded public HTTPS reads and reports evidence/readiness explicitly. It does not wire a merchant account or grant private access. A real public homepage was inspected in the UI; fixture providers remain the write-test environment.
+
+Verification:532 discovered,495 passed,37 skipped with real disposable PostgreSQL databases. The clean identity-only installation passed8 login/consent route tests. Actual identity provider name/client registration/callback/account mapping and merchant authorization remain user-supplied configuration gates. See `docs/production-identity.md` and `docs/public-website-testing.md`.
