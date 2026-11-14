@@ -127,5 +127,5 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#31](https://github.com/ndalia/afi/pull/31) per-role console | 06 | #33 | merged |
 | [#32](https://github.com/ndalia/afi/pull/32) stored-intent order access via the connector | 01 | #34 | merged |
 | [#36](https://github.com/ndalia/afi/pull/36) metrics from verified operations | 01 | #32 | merged |
-| [#35](https://github.com/ndalia/afi/pull/35) engine on the PostgreSQL ledger, worker-only dispatch | 03 | #34, #32, #36 | open |
+| [#35](https://github.com/ndalia/afi/pull/35) engine on the PostgreSQL ledger, worker-only dispatch | 03 | #34, #32, #36 | merged |
 | [#7](https://github.com/ndalia/afi/pull/7) Shopify adapter research and write gate | 05 | provider decision | open |
