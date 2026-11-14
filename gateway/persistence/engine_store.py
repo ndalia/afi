@@ -2,9 +2,8 @@
 
 Each engine transaction is one ledger transaction, scoped to the caller's tenant with the same
 `app.tenant_id` setting the ledger's row-level security uses. Operations are written with their
-dispatch outbox entry, so only the durable worker sends them (`queues_dispatch`). The demo orders
-and returns live in the SQLite fixture behind the demo connectors, which this store reads for
-the demo write count.
+dispatch outbox entry, so only the durable worker sends them (`queues_dispatch`). Demo connectors
+keep their products, orders and returns in their own SQLite fixture, which this store never reads.
 """
 from contextlib import contextmanager
 import hashlib
@@ -14,7 +13,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from gateway.commerce import ConnectorUnavailable
-from gateway.db import DEFAULT_POLICY, Store, canonical
+from gateway.db import DEFAULT_POLICY, canonical
 from gateway.engine import WORKFLOW_VERSION
 from gateway.workflows.lifecycle import TERMINAL
 
@@ -33,18 +32,18 @@ def connector_version(pin: dict) -> str:
 class PostgresEngineStore:
     queues_dispatch = True
 
-    def __init__(self, pool: ConnectionPool, fixture: Store):
-        self.pool, self.fixture = pool, fixture
+    def __init__(self, pool: ConnectionPool):
+        self.pool = pool
 
     @contextmanager
     def tx(self):
         current = CURRENT_TX.get()
         if current is not None:
             # Inside an operation transition (the worker's preflight guard): read in that transaction.
-            yield PostgresEngineTx(current, self.fixture)
+            yield PostgresEngineTx(current)
             return
         with self.pool.connection() as conn, conn.transaction():
-            yield PostgresEngineTx(conn, self.fixture)
+            yield PostgresEngineTx(conn)
 
     def unprovisioned(self, tenant_ids, pins: list[dict]) -> list[str]:
         """What startup needs that the migration role has not provisioned yet."""
@@ -81,8 +80,8 @@ def provision(owner_dsn: str, tenants: dict[str, str], pins: list[dict]) -> None
 
 
 class PostgresEngineTx:
-    def __init__(self, conn: psycopg.Connection, fixture: Store):
-        self.conn, self.fixture, self._tenant = conn, fixture, None
+    def __init__(self, conn: psycopg.Connection):
+        self.conn, self._tenant = conn, None
 
     def _q(self, tenant_id: str | None, query: str, params=()):
         if tenant_id is not None and tenant_id != self._tenant:
@@ -227,14 +226,12 @@ class PostgresEngineTx:
     def metrics(self, tenant_id):
         def counts(query):
             return {r[0]: r[1] for r in (tuple(row.values()) for row in self._q(tenant_id, query, (tenant_id,)).fetchall())}
-        with self.fixture.tx() as fixture:
-            writes = fixture.execute("SELECT COUNT(*) FROM returns WHERE tenant_id=?", (tenant_id,)).fetchone()[0]
         return {
             "by_status": counts("SELECT status, COUNT(*) FROM intents WHERE tenant_id = %s GROUP BY status"),
             "by_capability": counts("SELECT capability, COUNT(*) FROM intents WHERE tenant_id = %s GROUP BY capability"),
             "cache_events": counts("SELECT type, COUNT(*) FROM intent_events WHERE tenant_id = %s "
                                    "AND type IN ('cache.hit', 'cache.miss') GROUP BY type"),
-            "connector_writes": writes,
+            "operation_states": counts("SELECT state, COUNT(*) FROM operations WHERE tenant_id = %s GROUP BY state"),
         }
 
 
@@ -245,8 +242,8 @@ def _bound(registry, tenant_id: str, capability: str) -> bool:
         return False
 
 
-def open_engine_store(database_url: str, migration_database_url: str | None, profiles, registry,
-                      fixture: Store) -> PostgresEngineStore:
+def open_engine_store(database_url: str, migration_database_url: str | None, profiles,
+                      registry) -> PostgresEngineStore:
     """Provision (when the owner URL is given), then connect as the application role and check
     that every tenant and pinned version the company profiles need is there."""
     pins = [registry.tenant(p.tenant_id).pin("returns.create") for p in profiles
@@ -255,7 +252,7 @@ def open_engine_store(database_url: str, migration_database_url: str | None, pro
         provision(migration_database_url, {p.tenant_id: p.display_name for p in profiles}, pins)
     from .ledger import create_pool
     pool = create_pool(database_url)
-    store = PostgresEngineStore(pool, fixture)
+    store = PostgresEngineStore(pool)
     try:
         missing = store.unprovisioned([p.tenant_id for p in profiles], pins)
     except Exception:

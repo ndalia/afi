@@ -277,5 +277,5 @@ class SqliteEngineTx:
             "by_status": dict(conn.execute("SELECT status,COUNT(*) FROM intents WHERE tenant_id=? GROUP BY status", (tenant_id,)).fetchall()),
             "by_capability": dict(conn.execute("SELECT capability,COUNT(*) FROM intents WHERE tenant_id=? GROUP BY capability", (tenant_id,)).fetchall()),
             "cache_events": dict(conn.execute("SELECT type,COUNT(*) FROM events WHERE tenant_id=? AND type IN ('cache.hit','cache.miss') GROUP BY type", (tenant_id,)).fetchall()),
-            "connector_writes": conn.execute("SELECT COUNT(*) FROM returns WHERE tenant_id=?", (tenant_id,)).fetchone()[0],
+            "operation_states": dict(conn.execute("SELECT state,COUNT(*) FROM operations WHERE tenant_id=? GROUP BY state", (tenant_id,)).fetchall()),
         }

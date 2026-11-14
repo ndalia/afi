@@ -160,6 +160,7 @@ class MetricsResponse(StrictModel):
     cache_hits: int
     cache_misses: int
     connector_writes: int
+    operations_unresolved: int
     by_status: dict[str, int]
     by_capability: dict[str, int]
 

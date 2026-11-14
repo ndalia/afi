@@ -187,7 +187,7 @@ class PostgresEngineTests(PostgresTestCase):
         pool = create_pool(self.app_url, min_size=1, max_size=1)
         self.addCleanup(pool.close)
         engine, worker = self.app.state.engine, self.worker
-        engine.store = PostgresEngineStore(pool, self.app.state.store)
+        engine.store = PostgresEngineStore(pool)
         worker.store = PostgresOperationStore(pool)
         intent = self.approve(self.submit().json())
         self.assertIsNotNone(worker.dispatch_once())

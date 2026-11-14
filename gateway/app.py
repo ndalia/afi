@@ -119,7 +119,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         from .workers.worker import Worker
         try:
             engine_store = open_engine_store(config.database_url, config.migration_database_url,
-                                             list(profiles.values()), registry, store)
+                                             list(profiles.values()), registry)
         except Exception:
             store.close()
             raise
