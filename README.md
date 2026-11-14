@@ -4,6 +4,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Start here:** [Product requirements](docs/prd.md), [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), and [Next implementation brief](docs/next-build-prompt.md).
 
+**Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
+
 This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
 
 ## Run locally
