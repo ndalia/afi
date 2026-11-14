@@ -104,7 +104,7 @@ retention window for real providers is an open decision.
 | `create_return` | `POST /v1/returns`, `Idempotency-Key: <operation_key>` | 200/201 means the record is checked against the request; 4xx (except 408) is `KnownRejection` with the body's `code`; 408, 5xx and timeouts after connecting are `AmbiguousOutcome`; failing to connect is `SafePreDispatchFailure` |
 | `find_return` | `GET /v1/returns/{operation_key}` | 200 record, 404 not found; anything else is `VerificationUnavailable` |
 
-Records whose customer, order, or operation key differ from the request are `InvalidEvidence`. Guarantees come from `settings.guarantees` and default to none, which makes the registry refuse write and verify bindings. They are claims the company makes about its endpoint, so the gateway cannot verify them. Say who confirmed them in the profile review.
+Records whose customer, order, or operation key differ from the request are `InvalidEvidence`. Guarantees come from the boolean settings `idempotent_writes` and `lookup_by_operation` and the integer `absence_authoritative_after_seconds`; they default to none, which makes the registry refuse write and verify bindings. They are claims the company makes about its endpoint, so the gateway cannot verify them. Say who confirmed them in the profile review.
 
 ## Fake provider
 

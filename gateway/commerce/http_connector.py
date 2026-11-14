@@ -2,8 +2,9 @@
 
 This covers a company's existing API, or a Zapier/Pipedream flow that adapts its
 tools to these routes (documented in docs/commerce-connectors.md). What the
-endpoint guarantees is declared in the profile's ``settings.guarantees``; the
-defaults guarantee nothing, which keeps writes disabled.
+endpoint guarantees is declared in the profile settings ``idempotent_writes``,
+``lookup_by_operation`` and ``absence_authoritative_after_seconds``; the defaults
+guarantee nothing, which keeps writes disabled.
 """
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -13,7 +14,8 @@ import httpx
 from .contract import (AmbiguousOutcome, CommerceContext, Guarantees, InvalidEvidence, KnownRejection, Order,
                        OrderEvidence, Product, ProductQuery, ReturnRecord, ReturnRequest, SafePreDispatchFailure,
                        VerificationUnavailable, owned, parse, verify_return)
-from .registry import ConnectorConfigError, ConnectorSpec
+from ..company import ConnectorConfig
+from .registry import ConnectorConfigError
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 # The connection was never established, so the request cannot have been processed.
@@ -21,7 +23,7 @@ NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.U
 
 
 class HttpCommerceConnector:
-    def __init__(self, spec: ConnectorSpec, credential: str | None, *, transport: httpx.BaseTransport | None = None):
+    def __init__(self, spec: ConnectorConfig, credential: str | None, *, transport: httpx.BaseTransport | None = None):
         settings = spec.settings
         base_url = settings.get("base_url")
         if not isinstance(base_url, str):
@@ -31,11 +33,17 @@ class HttpCommerceConnector:
             raise ConnectorConfigError(f"{spec.id}: base_url must be https (plain http only for loopback)")
         if not credential:
             raise ConnectorConfigError(f"{spec.id}: an http connector needs a credential_ref")
-        try:
-            self.guarantees = Guarantees(**settings.get("guarantees", {}))
-            timeout = float(settings.get("timeout_seconds", 5.0))
-        except (TypeError, ValueError) as exc:
-            raise ConnectorConfigError(f"{spec.id}: invalid http connector settings") from exc
+        flags = {name: settings.get(name, False) for name in ("idempotent_writes", "lookup_by_operation")}
+        absence = settings.get("absence_authoritative_after_seconds")
+        timeout_ms = settings.get("timeout_ms", 5000)
+        if (any(type(flag) is not bool for flag in flags.values())
+                or not (absence is None or (type(absence) is int and absence >= 0))
+                or type(timeout_ms) is not int or timeout_ms <= 0):
+            raise ConnectorConfigError(f"{spec.id}: invalid http connector settings")
+        self.guarantees = Guarantees(idempotent_by_key=flags["idempotent_writes"],
+                                     lookup_by_key=flags["lookup_by_operation"],
+                                     absence_authoritative_after_seconds=absence)
+        timeout = timeout_ms / 1000
         self.id, self.provider = spec.id, spec.provider
         self._client = httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout, transport=transport,
                                     headers={"Authorization": f"Bearer {credential}"}, follow_redirects=False)
@@ -123,5 +131,5 @@ class HttpCommerceConnector:
         return record
 
 
-def http_factory(spec: ConnectorSpec, credential: str | None) -> HttpCommerceConnector:
+def http_factory(spec: ConnectorConfig, credential: str | None) -> HttpCommerceConnector:
     return HttpCommerceConnector(spec, credential)

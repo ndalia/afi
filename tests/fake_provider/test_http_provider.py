@@ -25,8 +25,8 @@ def free_port() -> int:
 
 
 def http_profile(tenant_id: str, base_url: str, **guarantees) -> dict:
-    settings = {"base_url": base_url, "timeout_seconds": 0.4,
-                "guarantees": {"idempotent_by_key": True, "lookup_by_key": True, **guarantees}}
+    settings = {"base_url": base_url, "timeout_ms": 400, "idempotent_writes": True, "lookup_by_operation": True,
+                **guarantees}
     return {"tenant_id": tenant_id, "display_name": tenant_id, "environment": "sandbox", "currency": "USD",
             "capabilities": ["products.search", "orders.track", "returns.create"],
             "connectors": [{"id": "oms", "kind": "http", "provider": "Fake OMS", "roles": ["read", "write", "verify"],
@@ -184,16 +184,17 @@ class FakeProviderTests(TestCase):
 
     def test_http_connector_refuses_unsafe_configuration(self):
         for settings, credential in (({"base_url": "http://oms.example"}, "t"), ({}, "t"),
-                                     ({"base_url": "https://oms.example", "guarantees": {"bogus": 1}}, "t")):
+                                     ({"base_url": "https://oms.example", "idempotent_writes": "false"}, "t"),
+                                     ({"base_url": "https://oms.example", "timeout_ms": 0}, "t")):
             spec = {"id": "oms", "kind": "http", "provider": "OMS", "roles": ["read"], "settings": settings,
                     "credential_ref": "TOKEN"}
-            profile = {"tenant_id": "acme", "environment": "live", "currency": "USD",
+            profile = {"tenant_id": "acme", "display_name": "Acme", "environment": "live", "currency": "USD",
                        "capabilities": ["orders.track"], "connectors": [spec], "bindings": {"read": "oms"}}
             with self.subTest(settings=settings), self.assertRaises(ConnectorConfigError):
                 ConnectorRegistry.from_profile(profile, {"http": http_factory}, credentials={"TOKEN": credential}.get)
         writer = {"id": "hook", "kind": "http", "provider": "Zapier", "roles": ["write", "verify"],
                   "settings": {"base_url": "https://hooks.example"}, "credential_ref": "TOKEN"}
-        profile = {"tenant_id": "acme", "environment": "live", "currency": "USD", "capabilities": ["returns.create"],
+        profile = {"tenant_id": "acme", "display_name": "Acme", "environment": "live", "currency": "USD", "capabilities": ["returns.create"],
                    "connectors": [writer], "bindings": {"read": "hook", "write": "hook", "verify": "hook"}}
         with self.assertRaises(ConnectorConfigError):
             ConnectorRegistry.from_profile(profile, {"http": http_factory}, credentials={"TOKEN": "t"}.get)
