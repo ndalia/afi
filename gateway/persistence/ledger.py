@@ -1,5 +1,6 @@
 """Tenant-scoped PostgreSQL ledger. Every method runs in one transaction with `app.tenant_id` set
 locally, so row-level security confines it to the authenticated tenant."""
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,7 +14,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from .context import TenantContext
-from .errors import (ApprovalMismatch, IdempotencyConflict, NotFound, OperationKeyConflict, PermissionDenied,
+from .errors import (PreconditionFailed, ApprovalMismatch, IdempotencyConflict, NotFound, OperationKeyConflict, PermissionDenied,
                      PolicyVersionConflict, StaleWrite)
 
 TERMINAL = frozenset({"verified", "failed", "aborted"})
@@ -299,10 +300,13 @@ class Ledger:
         return claims
 
     def transition_operation(self, ctx: TenantContext, op_id: str, expected_state: str, to_state: str,
-                             lease_token: int | None = None, **fields) -> bool:
+                             lease_token: int | None = None,
+                             guard: Callable[[dict], list[str]] | None = None, **fields) -> bool:
         """Compare-and-set the operation state. Returns False, without raising, when the state or
         the unexpired lease no longer match. Moving to awaiting_verification/unknown queues a verify
-        entry; terminal and escalated states close the outbox and release the lease."""
+        entry; terminal and escalated states close the outbox and release the lease. The row is locked first;
+        then, in the same transaction, moving to dispatching re-checks the grant and `guard(row)` runs. Any
+        reasons raise PreconditionFailed and nothing is written."""
         if expected_state in TERMINAL:
             return False
         unknown = set(fields) - OPERATION_FIELDS
@@ -320,11 +324,19 @@ class Ledger:
         if to_state != "dispatching":
             assignments += ["lease_owner = NULL", "lease_expires_at = NULL"]
         fence = " AND lease_token = %s AND lease_expires_at > now()" if lease_token is not None else ""
+        fence_params = (lease_token,) if lease_token is not None else ()
         with self._tx(ctx) as conn:
+            current = conn.execute(f"SELECT * FROM operations WHERE tenant_id = %s AND id = %s AND state = %s{fence} "
+                                   "FOR UPDATE", (ctx.tenant_id, op_id, expected_state, *fence_params)).fetchone()
+            if current is None:
+                return False
+            reasons = self._grant_reasons(conn, ctx.tenant_id, current["grant_id"]) if to_state == "dispatching" else []
+            if guard is not None:
+                reasons += guard(current)
+            if reasons:
+                raise PreconditionFailed(reasons)
             row = conn.execute(f"UPDATE operations SET {', '.join(assignments)} WHERE tenant_id = %s AND id = %s "
-                               f"AND state = %s{fence} RETURNING *",
-                               (*params, ctx.tenant_id, op_id, expected_state,
-                                *((lease_token,) if lease_token is not None else ()))).fetchone()
+                               "RETURNING *", (*params, ctx.tenant_id, op_id)).fetchone()
             if row is None:
                 return False
             if to_state != "dispatching":
@@ -340,6 +352,16 @@ class Ledger:
                              (ctx.tenant_id, op_id, row["next_attempt_at"]))
             self._append(conn, ctx, row["intent_id"], "operation." + to_state, {"operation_id": op_id})
             return True
+
+    @staticmethod
+    def _grant_reasons(conn, tenant_id: str, grant_id: str | None) -> list[str]:
+        """Hold the grant FOR SHARE until commit: a revoke (FOR UPDATE) that committed first is seen here,
+        and one that starts later waits for this dispatch decision."""
+        if grant_id is None:
+            return []
+        grant = conn.execute("SELECT revoked_at IS NULL AND expires_at > now() AS live FROM grants "
+                             "WHERE tenant_id = %s AND id = %s FOR SHARE", (tenant_id, grant_id)).fetchone()
+        return [] if grant is not None and grant["live"] else [f"grant {grant_id} is revoked, expired or missing"]
 
     def schedule(self, ctx: TenantContext, op_id: str, next_attempt_at: datetime,
                  lease_token: int | None = None) -> bool:

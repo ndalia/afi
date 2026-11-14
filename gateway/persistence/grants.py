@@ -51,11 +51,15 @@ class PostgresGrantStore:
                                   (tenant_id, grant_id)))
 
     def revoke(self, tenant_id: str, grant_id: str, at: datetime) -> "Grant | None":
-        """Set revoked_at once; an already revoked grant keeps its earlier revocation time."""
-        return _grant(self._query(
-            tenant_id,
-            f"""WITH revoked AS (UPDATE grants SET revoked_at = %s, updated_at = now()
-                    WHERE tenant_id = %s AND id = %s AND revoked_at IS NULL RETURNING {_COLUMNS})
-                SELECT * FROM revoked UNION ALL
-                SELECT {_COLUMNS} FROM grants WHERE tenant_id = %s AND id = %s AND NOT EXISTS (SELECT 1 FROM revoked)""",
-            (at, tenant_id, grant_id, tenant_id, grant_id)))
+        """Set revoked_at once; an already revoked grant keeps its earlier revocation time. The row is
+        locked FOR UPDATE, so it waits for (and then wins over) a dispatch holding it FOR SHARE."""
+        with self.pool.connection() as conn, conn.transaction():
+            conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+            cur = conn.cursor(row_factory=dict_row)
+            row = cur.execute(f"SELECT {_COLUMNS} FROM grants WHERE tenant_id = %s AND id = %s FOR UPDATE",
+                              (tenant_id, grant_id)).fetchone()
+            if row is not None and row["revoked_at"] is None:
+                row = cur.execute(f"UPDATE grants SET revoked_at = %s, updated_at = now() "
+                                  f"WHERE tenant_id = %s AND id = %s RETURNING {_COLUMNS}",
+                                  (at, tenant_id, grant_id)).fetchone()
+            return _grant(row)

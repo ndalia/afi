@@ -7,7 +7,7 @@ from tests.persistence.support import PostgresTestCase, psycopg, requires_postgr
 
 if psycopg is not None:
     from gateway.persistence import (ApprovalMismatch, IdempotencyConflict, NotFound, PermissionDenied,
-                                     PolicyVersionConflict, TenantContext)
+                                     PolicyVersionConflict, PreconditionFailed, TenantContext)
     from gateway.persistence.admin import provision_tenant, register_version
     from gateway.persistence.ledger import Ledger, create_pool
     from gateway.persistence.migrate import migrate
@@ -23,6 +23,11 @@ class LedgerTest(PostgresTestCase):
         self.grant_app_role()
         for tenant in ("t_a", "t_b"):
             provision_tenant(self.owner_url, tenant, tenant, policy={"refund_limit": 100}, published_by="setup")
+        with self.owner() as conn:
+            for tenant in ("t_a", "t_b"):
+                conn.execute("INSERT INTO grants (tenant_id, id, client_id, customer_id, scopes, consented_at, expires_at) "
+                             "VALUES (%s, 'gr_1', 'cli_1', 'cus_1', '{refund.create}', now(), now() + interval '1 day')",
+                             (tenant,))
         register_version(self.owner_url, "workflow", "refund@1", "sha256:w1")
         register_version(self.owner_url, "connector", "orders@1", "sha256:c1")
         self.pool = create_pool(self.app_url, max_size=12)
@@ -189,6 +194,35 @@ class LedgerTest(PostgresTestCase):
                                                          lease_token=second.lease_token, attempt_count=1))
         self.assertFalse(self.ledger.transition_operation(self.worker, op["id"], "prepared", "dispatching",
                                                           lease_token=second.lease_token), "stale expected state")
+
+    def test_revoke_that_commits_first_blocks_dispatch(self):
+        op = self.prepared()
+        claim = self.ledger.claim_outbox("w1", "dispatch", lease_seconds=30, limit=1)[0]
+        with self.owner() as revoker, ThreadPoolExecutor(1) as pool:
+            with revoker.transaction():
+                revoker.execute("SELECT 1 FROM grants WHERE tenant_id = 't_a' AND id = 'gr_1' FOR UPDATE")
+                revoker.execute("UPDATE grants SET revoked_at = now() WHERE tenant_id = 't_a' AND id = 'gr_1'")
+                dispatch = pool.submit(self.ledger.transition_operation, self.worker, op["id"], "prepared",
+                                       "dispatching", lease_token=claim.lease_token)
+                time.sleep(0.5)
+                self.assertFalse(dispatch.done(), "dispatch waits on the revoking transaction")
+            with self.assertRaises(PreconditionFailed):
+                dispatch.result(timeout=10)
+        self.assertEqual(self.ledger.get_operation(self.worker, op["id"])["state"], "prepared")
+
+    def test_a_failing_guard_writes_nothing(self):
+        op = self.prepared()
+        claim = self.ledger.claim_outbox("w1", "dispatch", lease_seconds=30, limit=1)[0]
+        seen = []
+        with self.assertRaises(PreconditionFailed) as failed:
+            self.ledger.transition_operation(self.worker, op["id"], "prepared", "dispatching",
+                                             lease_token=claim.lease_token, attempt_count=1,
+                                             guard=lambda row: seen.append(row["state"]) or ["budget exhausted"])
+        self.assertEqual((seen, failed.exception.reasons), (["prepared"], ["budget exhausted"]))
+        after = self.ledger.get_operation(self.worker, op["id"])
+        self.assertEqual((after["state"], after["attempt_count"], after["first_dispatched_at"]), ("prepared", 0, None))
+        self.assertTrue(self.ledger.transition_operation(self.worker, op["id"], "prepared", "dispatching",
+                                                         lease_token=claim.lease_token, guard=lambda row: []))
 
     def test_uncertain_write_queues_verification_not_redispatch(self):
         op = self.prepared()

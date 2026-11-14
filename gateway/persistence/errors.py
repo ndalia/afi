@@ -28,3 +28,11 @@ class ApprovalMismatch(LedgerError):
 
 class OperationKeyConflict(LedgerError):
     """An intent already has an operation with a different operation key."""
+
+
+class PreconditionFailed(LedgerError):
+    """A transition's in-transaction precondition (grant re-check or caller guard) failed; nothing was written."""
+
+    def __init__(self, reasons: list[str]):
+        super().__init__("; ".join(reasons))
+        self.reasons = reasons
