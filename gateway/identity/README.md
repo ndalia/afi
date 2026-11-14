@@ -10,7 +10,7 @@ fixed local keys (`gateway/auth.py`); wiring these contracts into `engine.py`/`a
 | --- | --- |
 | `tokens.py` | `TokenPolicy` + `verify_bearer`: issuer, audience, `exp`/`nbf`/`iat` with bounded leeway, maximum lifetime, subject, tenant, client, scopes. Signature/algorithm checks are a pluggable `SignatureVerifier` supplied by the selected provider's library. |
 | `grants.py` | `Grant` (tenant, client, customer, scopes, allowed resources, consent time, expiry, revocation), `check_grant`, `GrantStore` protocol, `InMemoryGrantStore`, `revalidate(store, tenant_id, grant_id, capability, now)` for workers without an HTTP request. |
-| `context.py` | `AgentContext` and `OperatorContext`, both exposing `tenant_id, principal_id, role, customer_id, scopes` (as the demo `Principal` does) plus `grant_id, client_id, permissions`. `OperatorPermission`: `viewer`, `reviewer`, `policy_editor`, `connector_admin`. |
+| `context.py` | `AgentContext` and `OperatorContext`, both exposing `tenant_id, principal_id, role, customer_id, scopes` (as the demo `Principal` does) plus `grant_id, client_id, permissions`. `OperatorPermission`: `viewer`, `reviewer`, `policy_editor`, `connector_admin`, `knowledge_publisher`, `policy_publisher`, `lab_reader`, `lab_previewer`, `lab_executor`, `trace_exporter`, `capability_admin`, `optimization_reviewer`. |
 | `authenticators.py` | `AgentAuthenticator` (token → current stored grant → context; `recheck` before protected work) and `OperatorAuthenticator` (distinct audience, provider roles → explicit permissions). |
 | `demo.py` | The demo keys expressed as revocable grants. Raises outside demo mode. |
 
@@ -52,7 +52,7 @@ Proposed defaults, to be confirmed with the selected operator login approach:
 - Idle timeout 15 minutes, absolute lifetime 8 hours; logout and operator deprovisioning set `revoked_at` and are checked on every request.
 - CSRF: unsafe methods require an exact `Origin` match to the console origin plus a per-session CSRF token header.
 - The console receives only `{tenant_id, operator_id, permissions, expires_at}`; never tokens, grant contents, or other operators.
-- Route permissions: GET intents/metrics/policies/workspace = `viewer`; approval and reconcile = `reviewer`; PATCH policies = `policy_editor`; connector configuration = `connector_admin`.
+- Route permissions: GET intents/metrics/policies/workspace = `viewer`; approval and reconcile = `reviewer`; PATCH policies = `policy_editor`; connector configuration = `connector_admin`. The other permissions are enforced when their routes land: source publish/refresh/revoke = `knowledge_publisher`; structured policy publication = `policy_publisher`; lab runs = `lab_reader` / `lab_previewer` / `lab_executor` by mode; trace and lab report export = `trace_exporter`; profile and capability enablement writes = `capability_admin`; optimization proposals = `optimization_reviewer`. None of these can be granted to an agent token.
 
 ## Setup requirements (no secrets)
 

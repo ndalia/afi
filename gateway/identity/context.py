@@ -12,6 +12,14 @@ class OperatorPermission(StrEnum):
     REVIEWER = "reviewer"
     POLICY_EDITOR = "policy_editor"
     CONNECTOR_ADMIN = "connector_admin"
+    KNOWLEDGE_PUBLISHER = "knowledge_publisher"
+    POLICY_PUBLISHER = "policy_publisher"
+    LAB_READER = "lab_reader"
+    LAB_PREVIEWER = "lab_previewer"
+    LAB_EXECUTOR = "lab_executor"
+    TRACE_EXPORTER = "trace_exporter"
+    CAPABILITY_ADMIN = "capability_admin"
+    OPTIMIZATION_REVIEWER = "optimization_reviewer"
 
 
 @dataclass(frozen=True)

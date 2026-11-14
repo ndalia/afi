@@ -102,6 +102,12 @@ class OperatorAuthenticatorTests(TestCase):
             context.require(OperatorPermission.POLICY_EDITOR)
         self.assertEqual((caught.exception.status, caught.exception.code), (403, "permission_required"))
 
+    def test_permission_names_are_the_agreed_set(self):
+        self.assertEqual({permission.value for permission in OperatorPermission}, {
+            "viewer", "reviewer", "policy_editor", "connector_admin", "knowledge_publisher",
+            "policy_publisher", "lab_reader", "lab_previewer", "lab_executor", "trace_exporter",
+            "capability_admin", "optimization_reviewer"})
+
     def test_viewer_cannot_review(self):
         context = self.operators.authenticate(sign(operator_claims(roles=["gateway-viewer"])))
         with self.assertRaises(IdentityError):
