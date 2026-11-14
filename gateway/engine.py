@@ -95,22 +95,47 @@ class Engine:
                        (row["principal_id"] != actor.principal_id or row["customer_id"] != actor.customer_id)):
             raise api_error(404, "not_found", "Intent not found")
         doc = row["document"]
-        if actor.role == "agent":
-            if doc["capability"] not in actor.scopes:
-                raise api_error(403, "scope_required", "Credential does not authorize this capability")
-            protected_order_data = (
-                doc["capability"] in {"orders.track", "returns.create"}
-                and (doc["plan"] is not None or doc["receipt"] is not None
-                     or (doc["result"] is not None and doc["status"] != "needs_input"))
-            )
-            if protected_order_data:
-                if not conn.customer_owns_order(actor.tenant_id, doc["input"].get("order_id"), actor.customer_id):
-                    raise api_error(404, "not_found", "Intent not found")
+        if actor.role == "agent" and doc["capability"] not in actor.scopes:
+            raise api_error(403, "scope_required", "Credential does not authorize this capability")
         return doc
+
+    @staticmethod
+    def _protects_order(actor: Principal, doc) -> bool:
+        """Whether reading this stored intent would reveal order data the company may have moved."""
+        return (actor.role == "agent" and doc["capability"] in {"orders.track", "returns.create"}
+                and (doc["plan"] is not None or doc["receipt"] is not None
+                     or (doc["result"] is not None and doc["status"] != "needs_input")))
+
+    def _order_access_evidence(self, doc):
+        """Ownership evidence for a stored intent's order, from whichever connector can still answer.
+
+        A company with no usable read connector for the order cannot confirm access, so the
+        caller fails closed rather than trusting what the gateway stored earlier.
+        """
+        try:
+            tenant = self._connectors(doc["tenant_id"])
+            capability = "orders.track" if tenant.available("orders.track") else doc["capability"]
+            reader = tenant.reader(capability)
+        except ConnectorUnavailable:
+            # No configured company, or no connector that can answer: access cannot be confirmed.
+            return None
+        try:
+            return reader.order_evidence(self._ctx(doc), doc["input"]["order_id"])
+        except ConnectorError as exc:
+            raise api_error(503, "connector_unavailable",
+                            "The company's commerce connector cannot confirm access to this order") from exc
+
+    def _check_order_access(self, actor: Principal, doc) -> None:
+        """Re-check access with the company that owns the order, not with a gateway table."""
+        if self._protects_order(actor, doc) and not owned(self._ctx(doc), self._order_access_evidence(doc)):
+            raise api_error(404, "not_found", "Intent not found")
 
     def get(self, actor: Principal, intent_id: str) -> dict:
         with self.store.tx() as conn:
-            return self._output(conn, self._load(conn, actor, intent_id))
+            doc = self._load(conn, actor, intent_id)
+        self._check_order_access(actor, doc)
+        with self.store.tx() as conn:
+            return self._output(conn, doc)
 
     def list(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
@@ -151,7 +176,7 @@ class Engine:
             raise api_error(503, "connector_unavailable",
                             "The company's commerce connector is unavailable; nothing was planned") from exc
 
-    def _replay(self, conn, actor: Principal, idempotency_key: str, request_hash: str) -> dict | None:
+    def _replay(self, conn, actor: Principal, idempotency_key: str, request_hash: str, evidence) -> dict | None:
         existing = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key)
         if not existing:
             return None
@@ -159,7 +184,23 @@ class Engine:
         existing_doc = self._load(conn, actor, existing["id"])
         if existing["request_hash"] != request_hash:
             raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
+        if self._protects_order(actor, existing_doc) and not owned(self._ctx(existing_doc), evidence):
+            raise api_error(404, "not_found", "Intent not found")
         return self._output(conn, existing_doc)
+
+    def _replayed_intent(self, actor: Principal, idempotency_key: str, request_hash: str) -> dict | None:
+        """The stored intent for an already-used key, re-authorized before it is returned."""
+        with self.store.tx() as conn:
+            existing = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key)
+            if not existing:
+                return None
+            # A replay is a protected read, not an authorization shortcut.
+            doc = self._load(conn, actor, existing["id"])
+            if existing["request_hash"] != request_hash:
+                raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
+        self._check_order_access(actor, doc)
+        with self.store.tx() as conn:
+            return self._output(conn, doc)
 
     def _cache_key(self, doc, policy) -> str:
         # A result read from one connector must never be served after the capability is rebound.
@@ -242,12 +283,14 @@ class Engine:
         stub = {"tenant_id": actor.tenant_id, "customer_id": actor.customer_id,
                 "capability": req.capability, "input": validated_input}
         with self.store.tx() as conn:
-            replay = self._replay(conn, actor, idempotency_key, request_hash)
-            if replay is not None:
-                return replay
-            if enabled_capabilities is not None and req.capability not in enabled_capabilities:
+            replayed = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key) is not None
+            if not replayed and enabled_capabilities is not None and req.capability not in enabled_capabilities:
                 raise api_error(403, "capability_not_enabled", "This capability is not enabled for the company")
             policy = conn.policy(actor.tenant_id)
+        if replayed:
+            replay = self._replayed_intent(actor, idempotency_key, request_hash)
+            if replay is not None:
+                return replay
         complete = all(field in validated_input for field in REQUIRED_FIELDS[req.capability])
         reads_an_order = req.capability in {"orders.track", "returns.create"}
         facts = self._facts(stub, read=False) if complete and reads_an_order else {}
@@ -259,7 +302,7 @@ class Engine:
             if cached is None:
                 facts.update(self._facts(stub, read=True, evidence=False))
         with self.store.tx() as conn:
-            replay = self._replay(conn, actor, idempotency_key, request_hash)
+            replay = self._replay(conn, actor, idempotency_key, request_hash, facts.get("evidence"))
             if replay is not None:
                 return replay
             # The policy may have changed while the company was read; plan against the current one.
