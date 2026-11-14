@@ -142,6 +142,15 @@ The application reads process environment variables. `.env.example` is a referen
 | `GATEWAY_LOG_ACCESS` | `true` | One redacted access line per request (request id, route template, status, tenant, principal; never headers, bodies or query strings) |
 | `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
 | `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
+| `GATEWAY_COMPANY_CONFIG` | unset | A company profile JSON file or a directory of them. Unset uses the built-in mock profiles for `maison_demo` and `other_demo` |
+
+### Company profiles
+
+Each company gets one profile, a JSON file whose fields are defined in `gateway/company.py`. It sets the tenant, the environment (`mock`, `sandbox` or `live`), the enabled capabilities, and the connectors that reach the company's own systems (an existing API, a Zapier or Pipedream hook, a commerce platform). It also binds the `read`, `write` and `verify` roles to those connectors. `companies/example-http.json` reads and verifies against a company API and writes through a webhook.
+
+Profiles hold only `credential_ref` names, never secret values. `GET /v1/workspace` shows operators the profile without settings, URLs or credential references.
+
+Only the `demo` connector kind is implemented today. Startup refuses any profile that uses another kind instead of quietly falling back to mock commerce. The `http` kind arrives with the connector registry (brief 01).
 
 ## Tests
 

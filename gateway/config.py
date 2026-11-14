@@ -13,6 +13,7 @@ class Settings:
     limit_max_inflight_writes: int = 8
     log_level: str = "INFO"
     log_access: bool = True
+    company_config: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -27,4 +28,5 @@ class Settings:
             limit_max_inflight_writes=int(os.getenv("GATEWAY_LIMIT_MAX_INFLIGHT_WRITES", "8")),
             log_level=os.getenv("GATEWAY_LOG_LEVEL", "INFO"),
             log_access=os.getenv("GATEWAY_LOG_ACCESS", "true").lower() == "true",
+            company_config=os.getenv("GATEWAY_COMPANY_CONFIG") or None,
         )
