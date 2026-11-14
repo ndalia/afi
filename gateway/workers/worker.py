@@ -12,7 +12,8 @@ from gateway.workflows.lifecycle import Event, State
 from gateway.workflows.preflight import HOLD, disposition, violations
 from gateway.workflows.retry import ConnectorGuarantees, Decision, Outcome, RetryPolicy, decide_dispatch, decide_verification
 
-from .ports import AuthoritySource, DispatchResult, Lease, LookupResult, Operation, OperationConnector, OperationStore, StaleLease
+from .ports import (AuthoritySource, DispatchResult, Lease, LookupResult, Operation, OperationConnector, OperationStore,
+                    PreconditionFailed, StaleLease)
 
 log = logging.getLogger(__name__)
 UNREGISTERED = ConnectorGuarantees(idempotent_by_key=False, lookup_by_key=False)
@@ -33,23 +34,18 @@ class Worker:
         now = self.clock()
         writer = self.connectors.get(operation.write_connector_id)
         verifier = self.connectors.get(operation.verify_connector_id)
-        found = violations(self.authority.facts(operation, now))
-        if writer is None or verifier is None:
-            found.append("connector_unavailable")
-        else:
-            blocker = ConnectorGuarantees(writer.guarantees.idempotent_by_key,
-                                          verifier.guarantees.lookup_by_key).autonomous_write_blocker()
-            found += [blocker] if blocker else []
-        action = disposition(found)
-        if action == "abort":
-            reason = next(reason for reason in found if reason not in HOLD)
+        try:
+            # Preflight is the guard of the marker write, so a revocation cannot land between them.
+            operation = self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, now,
+                                              guard=lambda row: self._blockers(row, now, writer, verifier),
+                                              attempt_count=operation.attempt_count + 1,
+                                              first_dispatched_at=operation.first_dispatched_at or now)
+        except PreconditionFailed as blocked:
+            if disposition(blocked.reasons) == "hold":
+                return self.store.schedule(lease, now + timedelta(seconds=self.policy.hold_delay_seconds), now,
+                                           last_error_class=blocked.reasons[0])
+            reason = next(reason for reason in blocked.reasons if reason not in HOLD)
             return self.store.transition(lease, State.PREPARED, Event.PREFLIGHT_FAILED, now, last_error_class=reason)
-        if action == "hold":
-            return self.store.schedule(lease, now + timedelta(seconds=self.policy.hold_delay_seconds), now,
-                                       last_error_class=found[0])
-        operation = self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, now,
-                                          attempt_count=operation.attempt_count + 1,
-                                          first_dispatched_at=operation.first_dispatched_at or now)
         try:
             result = writer.dispatch(operation)
         except Exception:
@@ -64,6 +60,15 @@ class Worker:
             # Nothing reached the provider, so the settle window starts at the next dispatch.
             fields["first_dispatched_at"] = None
         return self._apply(lease, operation, decision, **fields)
+
+    def _blockers(self, operation: Operation, now: datetime, writer: OperationConnector | None,
+                  verifier: OperationConnector | None) -> list[str]:
+        found = violations(self.authority.facts(operation, now))
+        if writer is None or verifier is None:
+            return found + ["connector_unavailable"]
+        blocker = ConnectorGuarantees(writer.guarantees.idempotent_by_key,
+                                      verifier.guarantees.lookup_by_key).autonomous_write_blocker()
+        return found + [blocker] if blocker else found
 
     def verify_once(self) -> Operation | None:
         claim = self.store.claim("verify", self.clock(), self.lease_seconds, self.owner)

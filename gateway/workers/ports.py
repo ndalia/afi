@@ -1,4 +1,5 @@
 """Interfaces between the worker and its durable store, connectors, and authority source."""
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -47,6 +48,14 @@ class IdempotencyConflict(ValueError):
     """The operation key is already bound to a different request."""
 
 
+class PreconditionFailed(RuntimeError):
+    """A transition guard found reasons not to proceed; nothing was written."""
+
+    def __init__(self, reasons: list[str]):
+        super().__init__(", ".join(reasons))
+        self.reasons = reasons
+
+
 class StaleLease(RuntimeError):
     """The lease expired or another worker re-claimed the operation; the write was refused."""
 
@@ -72,8 +81,12 @@ class OperationStore(Protocol):
         """Lease one possibly committed operation on operator request, including escalated ones."""
 
     def transition(self, lease: Lease, expected: State, event: Event, now: datetime, *, release: bool = False,
-                   **fields: Any) -> Operation:
-        """Compare-and-set `expected` -> advance(expected, event) under a live, current lease."""
+                   guard: Callable[[Operation], list[str]] | None = None, **fields: Any) -> Operation:
+        """Compare-and-set `expected` -> advance(expected, event) under a live, current lease.
+
+        `guard` runs in the same lock or transaction as the write (PostgreSQL: grant row `FOR SHARE`).
+        A non-empty result raises PreconditionFailed and writes nothing.
+        """
 
     def schedule(self, lease: Lease, next_attempt_at: datetime | None, now: datetime, **fields: Any) -> Operation:
         """Release the lease and record when the operation is next due (None: only on operator request)."""

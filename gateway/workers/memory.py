@@ -3,6 +3,7 @@
 It holds no data across processes, so it demonstrates the contract rather than
 durability. The PostgreSQL store must pass the same contract tests.
 """
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 import threading
@@ -10,7 +11,7 @@ from typing import Any
 
 from gateway.workflows.lifecycle import RECONCILABLE, TERMINAL, Event, State, advance
 
-from .ports import ClaimKind, IdempotencyConflict, Lease, Operation, StaleLease
+from .ports import ClaimKind, IdempotencyConflict, Lease, Operation, PreconditionFailed, StaleLease
 
 
 class InMemoryOperationStore:
@@ -56,12 +57,14 @@ class InMemoryOperationStore:
             return self._lease(row, now, lease_seconds, owner)
 
     def transition(self, lease: Lease, expected: State, event: Event, now: datetime, *, release: bool = False,
-                   **fields: Any) -> Operation:
+                   guard: Callable[[Operation], list[str]] | None = None, **fields: Any) -> Operation:
         with self._lock:
             row = self._current(lease, now)
             if row.state is not State(expected):
                 raise StaleLease(f"{row.id} is {row.state.value}, expected {State(expected).value}")
             target = advance(row.state, event)
+            if guard and (reasons := guard(row)):
+                raise PreconditionFailed(reasons)
             if release or target in TERMINAL:
                 fields.update(lease_owner=None, lease_expires_at=None)
             if target is State.ESCALATED:

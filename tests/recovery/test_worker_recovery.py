@@ -177,6 +177,21 @@ class AuthorityAndOutageTests(TestCase):
                          ("known_safe_failure", State.ABORTED, "delegation_revoked"))
         self.assertEqual(gw.provider.writes, 0)
 
+    def test_revocation_racing_the_dispatch_marker_aborts_without_writing(self):
+        gw = Gateway()
+        operation = gw.enqueue()
+        transition, facts, locked = gw.store.transition, gw.authority.facts, []
+
+        def revoke_then_transition(*args, **kwargs):
+            gw.authority.grant_active = False
+            return transition(*args, **kwargs)
+
+        gw.store.transition = revoke_then_transition
+        gw.authority.facts = lambda op, now: locked.append(gw.store._lock.locked()) or facts(op, now)
+        final = gw.worker().dispatch_once()
+        self.assertEqual((final.state, final.last_error_class), (State.ABORTED, "delegation_revoked"))
+        self.assertEqual((gw.provider.writes, locked), (0, [True]))
+
     def test_revocation_after_dispatch_does_not_stop_reconciliation(self):
         gw = Gateway({"dispatch_script": ["timeout_after_commit"]})
         operation = gw.enqueue()

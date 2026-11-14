@@ -5,7 +5,7 @@ from unittest import TestCase, main
 from gateway.workers.memory import InMemoryOperationStore
 from dataclasses import replace
 
-from gateway.workers.ports import IdempotencyConflict, Operation, StaleLease
+from gateway.workers.ports import IdempotencyConflict, Operation, PreconditionFailed, StaleLease
 from gateway.workflows.lifecycle import Event, IllegalTransition, State
 
 from tests.recovery.harness import START
@@ -61,6 +61,17 @@ class StoreContract:
             self.store.transition(lease, State.UNKNOWN, Event.VERIFIED, START)
         with self.assertRaises(IllegalTransition):
             self.store.transition(lease, State.PREPARED, Event.VERIFIED, START)
+
+    def test_a_failing_guard_writes_nothing(self):
+        self.store.enqueue(operation(), START)
+        _, lease = self.store.claim("dispatch", START, 30, "a")
+        with self.assertRaises(PreconditionFailed) as raised:
+            self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, START,
+                                  guard=lambda row: ["delegation_revoked"])
+        self.assertEqual(raised.exception.reasons, ["delegation_revoked"])
+        self.assertIs(self.store.get("t1", "op_1").state, State.PREPARED)
+        claimed = self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, START, guard=lambda row: [])
+        self.assertIs(claimed.state, State.DISPATCHING)
 
     def test_dispatching_rows_are_recovered_only_after_their_lease_expires(self):
         self.store.enqueue(operation(), START)

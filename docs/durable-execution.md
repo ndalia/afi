@@ -103,7 +103,11 @@ the writes kill switch, the pinned workflow and connector versions, an exact app
 current plan hash and not expired, an unchanged policy version, current eligibility, and the
 customer's fee constraint. The kill switch, unsupported versions and an unregistered pinned connector **hold** the row in
 `prepared`. Every other violation **aborts** it with that code. A hold never hides an abort, and an
-aborted row records the abort's reason, never a hold reason.
+aborted row records the abort's reason, never a hold reason. Preflight runs as the `guard` of the
+`prepared -> dispatching` transition, inside the store's write lock (in-memory and SQLite) or the same
+transaction (PostgreSQL, with the grant row `FOR SHARE` and revocation taking `FOR UPDATE`), so a
+revocation commits either before the marker, and aborts it, or after the marker, and reconciliation
+continues.
 
 In PostgreSQL, the preflight reads and the `dispatching` compare-and-set must run in one
 transaction. The remaining window is revocation that lands after the marker commits and before the
