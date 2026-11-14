@@ -233,6 +233,14 @@ class LedgerTest(PostgresTestCase):
         self.assertNotEqual(again["id"], plan["id"])
         self.assertEqual(again["policy_version"], 2)
 
+    def test_lease_that_expires_during_the_guard_is_refused(self):
+        op = self.prepared()
+        claim = self.ledger.claim_outbox("w1", "dispatch", lease_seconds=1, limit=1)[0]
+        self.assertFalse(self.ledger.transition_operation(self.worker, op["id"], "prepared", "dispatching",
+                                                          lease_token=claim.lease_token,
+                                                          guard=lambda row: time.sleep(1.5) or []))
+        self.assertEqual(self.ledger.get_operation(self.worker, op["id"])["state"], "prepared")
+
     def test_a_failing_guard_writes_nothing(self):
         op = self.prepared()
         claim = self.ledger.claim_outbox("w1", "dispatch", lease_seconds=30, limit=1)[0]

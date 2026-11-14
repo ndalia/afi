@@ -350,8 +350,9 @@ class Ledger:
                 reasons += guard(current)
             if reasons:
                 raise PreconditionFailed(reasons)
-            row = conn.execute(f"UPDATE operations SET {', '.join(assignments)} WHERE tenant_id = %s AND id = %s "
-                               "RETURNING *", (*params, ctx.tenant_id, op_id)).fetchone()
+            still_leased = " AND lease_expires_at > clock_timestamp()" if lease_token is not None else ""
+            row = conn.execute(f"UPDATE operations SET {', '.join(assignments)} WHERE tenant_id = %s AND id = %s"
+                               f"{still_leased} RETURNING *", (*params, ctx.tenant_id, op_id)).fetchone()
             if row is None:
                 return False
             if to_state != "dispatching":
