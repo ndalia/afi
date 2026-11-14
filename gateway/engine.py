@@ -16,6 +16,7 @@ from .persistence.errors import PolicyVersionConflict
 from .workflows.lifecycle import TERMINAL
 from .workflows.preflight import HOLD, DispatchFacts
 from .observability import current_request_id
+from .identity import GrantStore, IdentityError, check_grant
 from .models import INPUT_MODELS, REQUIRED_FIELDS, IntentRequest, ApprovalRequest, PolicyPatch, WriteControlsUpdate
 
 
@@ -54,8 +55,10 @@ UNRESOLVED = ("order_operation_unresolved",
 
 class Engine:
     def __init__(self, store: EngineStore, settings: Settings, registry: ConnectorRegistry,
-                 enabled_capabilities: Callable[[str], frozenset[str]] | None = None):
+                 enabled_capabilities: Callable[[str], frozenset[str]] | None = None,
+                 grant_store: GrantStore | None = None):
         self.store, self.settings = store, settings
+        self.grant_store = grant_store
         # The company's capabilities whose connectors are enabled and credentialed now, by tenant.
         self.enabled_capabilities = enabled_capabilities
         # Every read, write and verification goes through the tenant's own connectors.
@@ -139,8 +142,7 @@ class Engine:
         public["events"] = conn.events(doc["tenant_id"], doc["id"])
         return public
 
-    @staticmethod
-    def _load(conn, actor: Principal, intent_id: str) -> dict:
+    def _load(self, conn, actor: Principal, intent_id: str) -> dict:
         row = conn.intent(actor.tenant_id, intent_id)
         if not row or (actor.role == "agent" and
                        (row["principal_id"] != actor.principal_id or row["customer_id"] != actor.customer_id)):
@@ -148,6 +150,10 @@ class Engine:
         doc = row["document"]
         if actor.role == "agent" and doc["capability"] not in actor.scopes:
             raise api_error(403, "scope_required", "Credential does not authorize this capability")
+        if actor.role == "agent":
+            if doc.get("grant_id") != actor.grant_id:
+                raise api_error(404, "not_found", "Intent not found")
+            self._require_delegation(doc)
         return doc
 
     @staticmethod
@@ -290,7 +296,7 @@ class Engine:
                 raise api_error(409, "idempotency_conflict", "This key was already used for a different request")
         self._check_order_access(actor, doc)
         with self.store.tx() as conn:
-            return self._output(conn, doc)
+            return self._output(conn, self._load(conn, actor, doc["id"]))
 
     def _cache_key(self, doc, policy) -> str:
         # A result read from one connector must never be served after the capability is rebound.
@@ -301,6 +307,7 @@ class Engine:
                        "read_connector": reader.id, "read_fingerprint": reader.fingerprint})
 
     def _cached_read(self, conn, doc, policy) -> dict | None:
+        self._require_delegation(doc)
         return conn.cached_read(doc["tenant_id"], self._cache_key(doc, policy), time.time())
 
     @staticmethod
@@ -324,14 +331,37 @@ class Engine:
 
     @staticmethod
     def _plan_hash(doc):
-        return digest({key: doc[key] for key in (
-            "plan", "tenant_id", "customer_id", "principal_id", "input", "constraints")})
+        return digest({**{key: doc[key] for key in (
+            "plan", "tenant_id", "customer_id", "principal_id", "input", "constraints")},
+            "grant_id": doc.get("grant_id")})
 
-    @staticmethod
-    def _delegation_valid(doc) -> bool:
-        return any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
+    def _require_delegation(self, doc) -> None:
+        if self.grant_store is None:
+            if any(p.tenant_id == doc["tenant_id"] and p.principal_id == doc["principal_id"]
                    and p.customer_id == doc["customer_id"] and p.role == "agent"
-                   and doc["capability"] in p.scopes for p in DEMO_PRINCIPALS.values())
+                   and p.grant_id == doc.get("grant_id") and doc["capability"] in p.scopes
+                   for p in DEMO_PRINCIPALS.values()):
+                return
+            raise api_error(403, "delegation_revoked", "The original customer delegation is no longer authorized")
+        grant = self.grant_store.get(doc["tenant_id"], doc.get("grant_id"))
+        current = self.grant_store.find(doc["tenant_id"], doc["principal_id"], doc["customer_id"])
+        if (grant is None or current is None or grant.id != doc.get("grant_id")
+                or current.id != doc.get("grant_id")):
+            raise api_error(403, "delegation_revoked", "The original customer delegation is no longer authorized")
+        order_id = doc["input"].get("order_id") if doc["capability"] in {"orders.track", "returns.create"} else None
+        try:
+            check_grant(grant, tenant_id=doc["tenant_id"], client_id=doc["principal_id"],
+                        customer_id=doc["customer_id"], now=datetime.now(timezone.utc),
+                        capability=doc["capability"], resource=f"order:{order_id}" if order_id else None)
+        except IdentityError as exc:
+            raise api_error(exc.status, exc.code, exc.message) from None
+
+    def _delegation_valid(self, doc) -> bool:
+        try:
+            self._require_delegation(doc)
+        except HTTPException:
+            return False
+        return True
 
     def _check_return(self, conn, doc, policy, evidence) -> tuple[str, str] | None:
         violation = self._eligibility(doc, policy, evidence)
@@ -380,7 +410,9 @@ class Engine:
         request_hash = digest({**req.model_dump(), "input": validated_input})
         operation = None
         stub = {"tenant_id": actor.tenant_id, "customer_id": actor.customer_id,
+                "principal_id": actor.principal_id, "grant_id": actor.grant_id,
                 "capability": req.capability, "input": validated_input}
+        self._require_delegation(stub)
         with self.store.tx() as conn:
             replayed = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key) is not None
             if not replayed and enabled_capabilities is not None and req.capability not in enabled_capabilities:
@@ -403,6 +435,7 @@ class Engine:
             if cached is None:
                 facts.update(self._facts(stub, read=True, evidence=False))
         with self.store.tx() as conn:
+            self._require_delegation(stub)
             replay = self._replay(conn, actor, idempotency_key, request_hash, facts.get("evidence"))
             if replay is not None:
                 return replay
@@ -546,6 +579,11 @@ class Engine:
 
     def _execute(self, actor, intent_id, operation):
         with self.store.tx() as conn:
+            doc = conn.intent(operation["tenant_id"], intent_id)["document"]
+            if not self._delegation_valid(doc):
+                conn.set_operation_state(operation["tenant_id"], operation["id"], "aborted")
+                self._deny(conn, doc, "delegation_revoked", "The original customer delegation is no longer authorized")
+                return self._output(conn, doc)
             # Another writer may have prepared an operation on this order since the plan was checked.
             if conn.unresolved_operation(operation["tenant_id"], operation["order_id"],
                                          prepared_before=operation["id"]):
@@ -659,8 +697,9 @@ class Engine:
             policy = conn.policy(operation.tenant_id, lock=True)
             registered = conn.versions_registered(operation.workflow_version, operation.connector_version)
             writes_enabled = self._write_controls(conn, operation.tenant_id, lock=True)["writes_enabled"]
-        approval, delegated = doc["approval"], self._delegation_valid(doc)
+        approval = doc["approval"]
         eligibility = self._dispatch_eligibility(doc, policy, read_provider)
+        delegated = self._delegation_valid(doc)
         # The evidence read takes time: judge the approval at its end, and never let a write go out
         # under a lease that expired meanwhile, since another worker may already be verifying the row.
         now = max(now, datetime.now(timezone.utc))

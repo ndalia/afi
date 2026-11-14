@@ -20,6 +20,7 @@ from .db import SqliteEngineStore, Store
 from .engine import Engine, api_error
 from .identity import OperatorContext, OperatorPermission
 from .identity.http import permission_error, require_permission, session_view
+from .identity.errors import IdentityError
 from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
@@ -88,12 +89,14 @@ class BodySizeLimit:
 
 
 def create_app(db_path: str | None = None, *, settings: Settings | None = None,
-               configure_logs: bool = False) -> FastAPI:
+               configure_logs: bool = False, identity_runtime=None) -> FastAPI:
     config = settings or Settings.from_env()
     if db_path is not None:
         config = replace(config, db_path=db_path)
-    if not config.demo:
-        raise RuntimeError("This reference implementation only supports local demo mode. Production identity and connectors must be implemented before disabling GATEWAY_DEMO.")
+    if not config.demo and not (config.identity_config and config.company_config and config.database_url):
+        raise RuntimeError("Without explicit OIDC, company and PostgreSQL configuration, AFI only supports local demo mode.")
+    if config.demo and config.identity_config:
+        raise RuntimeError("OIDC deployment configuration requires GATEWAY_DEMO=false; demo fallback is forbidden")
     if config.cache_ttl_seconds < 0 or config.approval_ttl_seconds < 0:
         raise ValueError("TTLs cannot be negative")
     mcp_factory = None
@@ -104,7 +107,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             raise RuntimeError("MCP requires the optional dependency: pip install -e '.[mcp]'") from exc
         mcp_factory = create_mcp
     profiles = load_profiles(config.company_config)
-    store = Store(config.db_path)
+    if not config.demo and any(p.environment == "mock" or any(c.kind == "demo" for c in p.connectors)
+                               for p in profiles.values()):
+        raise RuntimeError("Production configuration cannot use mock company profiles or demo connectors")
+    store = Store(config.db_path if config.demo else ":memory:")
     factories = {**demo_factories(store), "http": http_factory}
     unsupported = sorted({f"{p.tenant_id}:{c.id} ({c.kind})" for p in profiles.values()
                           for c in p.connectors if c.kind not in factories})
@@ -132,8 +138,18 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         except Exception:
             store.close()
             raise
+    identity = identity_runtime
+    if not config.demo:
+        from .identity.runtime import IdentityRuntime, IdentitySettings
+        from .identity.oidc import OIDCClient
+        from .identity.store import SQLIdentityStore
+        from .persistence.grants import PostgresGrantStore
+        identity_settings = IdentitySettings.load(config.identity_config)
+        identity = IdentityRuntime(identity_settings, OIDCClient(identity_settings.oidc_config()),
+                                   SQLIdentityStore(engine_store.pool), PostgresGrantStore(engine_store.pool))
     engine = Engine(engine_store, config, registry, enabled_capabilities=lambda tenant_id: (
-        profiles[tenant_id].available_capabilities() if tenant_id in profiles else frozenset()))
+        profiles[tenant_id].available_capabilities() if tenant_id in profiles else frozenset()),
+        grant_store=identity.grants if identity else None)
     if config.database_url:
         # In PostgreSQL mode only the outbox worker dispatches, so no write is ever sent twice.
         budget = (ProviderBudget(writes_per_minute=config.limit_provider_writes_per_minute)
@@ -146,6 +162,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     mcp_server = None
     @asynccontextmanager
     async def lifespan(app):
+        if identity:
+            # Query-string authorization codes must not enter Uvicorn's default access log.
+            import logging
+            logging.getLogger("uvicorn.access").disabled = True
         if configure_logs:
             configure_logging(config.log_level)
         loop = (WorkerLoop(worker, config.worker_poll_seconds).start()
@@ -164,7 +184,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
         "Local reference implementation of a governed business outcome API. "
-        "All commerce data, credentials, approvals, and side effects are demo fixtures. "
+        + ("All commerce data, credentials, approvals, and side effects are demo fixtures. "
+           if config.demo else "Configured OIDC identity, PostgreSQL delegation and reviewed company connectors. ")
         + ("The optional local MCP adapter is enabled; production OAuth and A2A are not implemented."
          if config.mcp_enabled else "This is a custom REST API, not an MCP or A2A protocol implementation.")))
     app.state.store = store
@@ -174,6 +195,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.limiter = limiter
     app.state.profiles = profiles
     app.state.registry = registry
+    app.state.identity = identity
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
@@ -185,7 +207,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return JSONResponse(status_code=422, content={"detail": {"code": "invalid_request", "errors": issues}})
 
     def authenticated(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
-        principal = authenticate_demo(request.headers)
+        try:
+            principal = identity.authenticate(request) if identity else authenticate_demo(request.headers)
+        except IdentityError as exc:
+            raise api_error(exc.status, exc.code, exc.message) from None
         request.state.principal = principal
         route = request.scope.get("route")
         write = (request.method not in SAFE_METHODS
@@ -218,7 +243,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     @app.get("/healthz", tags=["Health"])
     def health():
-        return {"status": "ok", "mode": "local_demo", "version": "0.1.0"}
+        return {"status": "ok", "mode": "oidc" if identity else "local_demo", "version": "0.1.0"}
 
     def enabled_capabilities(actor: Principal) -> frozenset[str]:
         profile = profiles.get(actor.tenant_id)
@@ -232,8 +257,12 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return result
 
     @app.get("/v1/session", response_model=SessionResponse, tags=["Operator console"])
-    def session(actor: Annotated[Principal, Depends(operator)]):
-        return session_view(OperatorContext(actor.tenant_id, actor.principal_id, actor.permissions))
+    def session(request: Request, actor: Annotated[Principal, Depends(operator)]):
+        view = session_view(OperatorContext(actor.tenant_id, actor.principal_id, actor.permissions,
+                                            getattr(actor, "expires_at", None)))
+        if identity:
+            view["csrf_token"] = request.state.identity_session["csrf"]
+        return view
 
     @app.get("/v1/workspace", response_model=WorkspaceResponse, tags=["Operator console"])
     def workspace(actor: Annotated[Principal, Depends(viewer)]):
@@ -291,6 +320,19 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     def set_write_controls(body: WriteControlsUpdate, actor: Annotated[Principal, Depends(policy_editor)]):
         """Switch external writes off or on for the caller's business. Reads and reconciliation keep working."""
         return engine.set_write_controls(actor, body)
+
+    from .identity.routes import install_identity_routes
+    install_identity_routes(app, identity, profiles)
+
+    from pydantic import BaseModel, ConfigDict, Field
+    class PublicWebsiteRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid", strict=True)
+        url: str = Field(min_length=1, max_length=2048)
+
+    @app.post("/v1/websites/inspect", tags=["Website inspection"])
+    def inspect_public_website(body: PublicWebsiteRequest, actor: Annotated[Principal, Depends(viewer)]):
+        from .websites import inspect_website
+        return inspect_website(body.url)
 
     static = Path(__file__).parent / "static"
     static.mkdir(exist_ok=True)

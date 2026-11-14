@@ -34,6 +34,7 @@ class Settings:
     writes_enabled: bool = True
     # Optional local MCP transport; real production authentication is still a release gate.
     mcp_enabled: bool = False
+    identity_config: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -55,4 +56,5 @@ class Settings:
             limit_provider_writes_per_minute=int(os.getenv("GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE", "60")),
             writes_enabled=_writes_enabled(os.getenv("GATEWAY_WRITES_ENABLED")),
             mcp_enabled=os.getenv("GATEWAY_MCP_ENABLED", "false").lower() == "true",
+            identity_config=os.getenv("GATEWAY_IDENTITY_CONFIG") or None,
         )

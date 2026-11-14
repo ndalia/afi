@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Customer delegation · Agent Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/delegation.js" defer></script>
+</head>
+<body class="delegation-page">
+  <main class="delegation-main">
+    <header class="page-heading"><div><p class="eyebrow">Agent Gateway</p><h1>Control your agent's access</h1><p class="page-description">Choose a registered agent, grant specific permissions, and revoke access at any time.</p></div><a class="text-link" href="/">Operator console</a></header>
+    <p id="delegation-status" class="feedback" role="status" aria-live="polite">Checking your session…</p>
+    <section id="customer-sign-in" class="panel" hidden><div class="panel-body"><h2>Sign in as a customer</h2><p class="sign-in-copy">Your identity determines which customer account can grant access.</p><a id="customer-login" class="button primary" href="/auth/login?role=customer">Continue with identity provider</a></div></section>
+    <div id="customer-workspace" hidden>
+      <div class="customer-session"><p id="customer-identity"></p><button id="customer-logout" type="button" class="button secondary">Sign out</button></div>
+      <section class="panel"><div class="panel-heading"><div><h2>Authorize a registered agent</h2><p>Each grant is limited to your customer account and selected permissions.</p></div></div>
+        <form id="delegation-form" class="panel-body">
+          <label for="delegation-client">Agent application</label><select id="delegation-client" required></select>
+          <fieldset class="delegation-scopes"><legend>Permissions</legend><div id="delegation-scopes"></div></fieldset>
+          <label for="delegation-resources">Allowed order IDs <span class="optional-label">Optional</span></label><textarea id="delegation-resources" rows="2" placeholder="ord_1001, ord_1004"></textarea><p class="field-hint">Separate order IDs with commas or new lines. Leave empty to allow the selected permissions across your authorized customer account. This cannot grant access to another customer's order.</p>
+          <label for="delegation-duration">Access duration</label><select id="delegation-duration"><option value="3600">1 hour</option><option value="14400">4 hours</option><option value="86400">24 hours</option></select>
+          <label class="checkbox-field"><input id="delegation-confirm" type="checkbox" required><span>I authorize this agent to use the selected permissions and resources for this duration. Return creation can request a business action and remains subject to approval and policy.</span></label>
+          <button id="delegation-submit" type="submit" class="button primary">Grant selected access</button><p id="delegation-retry-hint" class="field-hint" hidden>The result is uncertain. Submit the unchanged form to check the same request; do not create a replacement grant.</p>
+        </form>
+      </section>
+      <section id="delegation-token-panel" class="panel" hidden><div class="panel-heading"><div><h2>Agent credential</h2><p>Copy this credential directly into your trusted agent's secure credential configuration. Do not paste it into a chat, support message, or source code. It is shown only for this creation response and is not stored by this page.</p></div></div><div class="panel-body"><pre id="delegation-token" class="json-output" tabindex="0" aria-label="New agent credential"></pre><button id="clear-delegation-token" type="button" class="button secondary">Clear credential from this page</button></div></section>
+      <section class="panel"><div class="panel-heading"><div><h2>Your grants</h2><p>Revocation blocks future requests and execution. It does not undo a completed operation.</p></div><button id="refresh-delegations" type="button" class="button secondary">Refresh grants</button></div><div id="delegation-grants" class="panel-body"></div></section>
+    </div>
+  </main>
+</body>
+</html>

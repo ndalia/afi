@@ -1,6 +1,6 @@
 "use strict";
 
-/* Credentials are entered per tab and kept in sessionStorage; none are embedded here.
+/* Demo credentials are entered per tab and kept in sessionStorage; OIDC uses HttpOnly cookies.
    The optional static/demo.js (local demo only) provides public fixture credentials. */
 const SESSION_KEY = "afi.console.session";
 const SIGN_OUT_MESSAGE_KEY = "afi.console.signed-out";
@@ -40,7 +40,7 @@ const PRESETS = {
   timeout: { capability: "returns.create", input: { order_id: "ord_1004", reason: "Wrong item" }, title: "A write with a lost response", note: "On its first write, the mock connector commits a return and simulates a timeout. After approval, verify the source result to complete the journey without another write." },
 };
 
-const state = { intents: null, intentsError: null, metrics: null, policy: null, workspace: null, workspaceProblem: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: null, session: null };
+const state = { intents: null, intentsError: null, metrics: null, policy: null, workspace: null, workspaceProblem: null, capabilities: {}, lastRequest: null, lastResult: null, selected: null, selectedCanManage: false, loading: false, busy: false, profile: null, session: null, authMode: null };
 const $ = (id) => document.getElementById(id);
 
 function element(tag, className, text) {
@@ -97,13 +97,17 @@ function apiError(body, response) {
 
 async function api(path, { role = "operator", profile = state.profile, method = "GET", body, key } = {}) {
   const token = role === "operator" ? state.session?.operator.token : state.session?.agents[profile]?.token;
-  if (!token) throw new Error(role === "operator" ? "Sign in to continue." : "Sign in with an agent credential to use the playground.");
-  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  const cookie = role === "operator" && state.session?.operator.cookie;
+  if (!token && !cookie) throw new Error(role === "operator" ? "Sign in to continue." : "Sign in with an agent credential to use the playground.");
+  const headers = { Accept: "application/json" };
+  if (cookie) {
+    if (!["GET", "HEAD"].includes(method)) headers["X-CSRF-Token"] = state.session.operator.csrf;
+  } else headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (key) headers["Idempotency-Key"] = key;
   let response;
   try {
-    response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit" });
+    response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: cookie ? "same-origin" : "omit" });
   } catch {
     const error = new Error(method !== "POST"
       ? "The gateway could not be reached. Check that the local server is running, then refresh."
@@ -121,8 +125,8 @@ async function api(path, { role = "operator", profile = state.profile, method = 
     const error = new Error(message);
     error.status = response.status;
     error.data = data;
-    if (response.status === 401 && role === "operator" && state.session?.operator.token === token) {
-      signOut("Your session has expired or the credential was revoked. Sign in again.");
+    if (response.status === 401 && role === "operator" && state.session && (cookie || state.session.operator.token === token)) {
+      signOut("Your session has expired or the credential was revoked. Sign in again.", false);
     }
     throw error;
   }
@@ -671,11 +675,8 @@ function setup() {
   $("sign-in-form").addEventListener("submit", (event) => { event.preventDefault(); signInWith(manualCredentials()); });
   $("use-demo-credentials").addEventListener("click", () => signInWith(globalThis.AFI_LOCAL_DEMO));
   $("sign-out").addEventListener("click", () => signOut());
-  $("demo-sign-in").hidden = !globalThis.AFI_LOCAL_DEMO;
-  let saved = null;
-  try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { /* Treat unreadable storage as signed out. */ }
-  if (saved?.operator?.token) startSession(saved);
-  else showSignIn();
+  $("website-inspect-form").addEventListener("submit", inspectWebsite);
+  initializeAuthentication();
 }
 
 /* The operator can open an agent's journey only if the gateway lets this operator read it. */
@@ -698,7 +699,7 @@ function manualCredentials() {
 }
 
 async function signInWith(credentials) {
-  if (state.busy) return;
+  if (state.busy || state.authMode === "oidc") return;
   const error = $("sign-in-error");
   if (!credentials?.operator?.token) {
     error.textContent = "Enter an operator credential.";
@@ -763,7 +764,9 @@ async function refuseOperatorAsAgent(token) {
 
 function startSession(session) {
   state.session = session;
-  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* The session still works until reload. */ }
+  if (!session.operator.cookie) {
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* The session still works until reload. */ }
+  }
   $("sign-in-form").reset();
   $("sign-in-error").hidden = true;
   document.body.classList.remove("signed-out");
@@ -791,19 +794,39 @@ function renderOperatorMode() {
 function applyOperatorSession(view) {
   if (!Array.isArray(view?.permissions)) return;
   state.session.operator.permissions = view.permissions;
-  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(state.session)); } catch { /* Kept in memory. */ }
+  if (state.session.operator.cookie) state.session.operator.csrf = view.csrf_token || state.session.operator.csrf;
+  else {
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(state.session)); } catch { /* Kept in memory. */ }
+  }
   renderOperatorMode();
   renderPolicyAccess();
   if (state.selected && !state.busy) renderDetail();
 }
 
 /* Reload so nothing rendered for the previous session (responses, journeys, policies) survives. */
-function signOut(message) {
+async function signOut(message, revoke = true) {
+  const operator = state.session?.operator;
+  if (operator?.cookie && revoke) {
+    $("sign-out").disabled = true;
+    try {
+      await api("/auth/logout", { method: "POST", body: {} });
+    } catch (error) {
+      $("sign-out").disabled = false;
+      if (state.session) feedback(`Sign out could not be confirmed: ${error.message}`, true);
+      return;
+    }
+  }
   state.session = null;
   try {
     sessionStorage.removeItem(SESSION_KEY);
-    if (message) sessionStorage.setItem(SIGN_OUT_MESSAGE_KEY, message);
+    if (message && state.authMode !== "oidc") sessionStorage.setItem(SIGN_OUT_MESSAGE_KEY, message);
   } catch { /* Nothing stored. */ }
+  if (state.authMode === "oidc" && !revoke) {
+    document.body.classList.add("signed-out");
+    $("sign-in-error").textContent = message || "Sign in again.";
+    $("sign-in-error").hidden = false;
+    return;
+  }
   window.location.reload();
 }
 
@@ -816,7 +839,61 @@ function showSignIn() {
   document.body.classList.add("signed-out");
   $("sign-in-error").textContent = message || "";
   $("sign-in-error").hidden = !message;
-  $("operator-credential").focus();
+  (state.authMode === "oidc" ? $("identity-sign-in") : $("operator-credential")).focus();
+}
+
+async function initializeAuthentication() {
+  try {
+    const response = await fetch("/v1/auth/config", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("Sign-in configuration could not be loaded. Refresh to retry.");
+    const config = await response.json();
+    if (!["demo", "oidc"].includes(config.mode)) throw new Error("Sign-in configuration is invalid.");
+    state.authMode = config.mode;
+    const oidc = config.mode === "oidc";
+    $("credential-sign-in").hidden = oidc;
+    $("identity-sign-in").hidden = !oidc;
+    $("demo-sign-in").hidden = oidc || !globalThis.AFI_LOCAL_DEMO;
+    if (oidc) {
+      try {
+        sessionStorage.removeItem(SESSION_KEY);
+        sessionStorage.removeItem(SIGN_OUT_MESSAGE_KEY);
+      } catch { /* OIDC does not depend on browser storage. */ }
+      $("sign-in-copy").textContent = "Sign in with your company identity. Your gateway session uses a secure browser cookie.";
+      if (config.operator_login_url?.startsWith("/auth/login?")) $("identity-sign-in").href = config.operator_login_url;
+      const response = await fetch("/v1/session", { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (response.status === 401) { showSignIn(); return; }
+      if (!response.ok) throw new Error("Your operator session could not be checked. Refresh to retry.");
+      const view = await response.json();
+      startSession({ operator: { cookie: true, csrf: view.csrf_token, permissions: view.permissions || [], label: "Operator" }, agents: {}, demo: false });
+    } else {
+      let saved = null;
+      try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { /* Signed out. */ }
+      if (saved?.operator?.token) startSession(saved);
+      else showSignIn();
+    }
+  } catch (error) {
+    $("credential-sign-in").hidden = true;
+    $("demo-sign-in").hidden = true;
+    $("sign-in-error").textContent = error.message;
+    $("sign-in-error").hidden = false;
+  }
+}
+
+async function inspectWebsite(event) {
+  event.preventDefault();
+  const button = $("website-inspect-submit");
+  if (button.disabled) return;
+  button.disabled = true;
+  $("website-inspect-result").hidden = true;
+  $("website-inspect-status").textContent = "Inspecting public information…";
+  try {
+    const result = await api("/v1/websites/inspect", { method: "POST", body: { url: $("website-url").value.trim() } });
+    $("website-inspect-result").textContent = json(result);
+    $("website-inspect-result").hidden = false;
+    $("website-inspect-status").textContent = "Public inspection complete. Private access: no. Write readiness: no. No integration was configured.";
+  } catch (error) {
+    $("website-inspect-status").textContent = error.message;
+  } finally { button.disabled = false; }
 }
 
 setup();

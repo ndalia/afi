@@ -45,7 +45,11 @@ class PostgresEngineStore:
             yield PostgresEngineTx(current)
             return
         with self.pool.connection() as conn, conn.transaction():
-            yield PostgresEngineTx(conn)
+            token = CURRENT_TX.set(conn)
+            try:
+                yield PostgresEngineTx(conn)
+            finally:
+                CURRENT_TX.reset(token)
 
     def unprovisioned(self, tenant_ids, pins: list[dict]) -> list[str]:
         """What startup needs that the migration role has not provisioned yet."""

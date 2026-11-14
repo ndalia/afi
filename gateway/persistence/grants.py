@@ -28,6 +28,11 @@ class PostgresGrantStore:
         self.pool = pool
 
     def _query(self, tenant_id: str, sql: str, params: tuple) -> dict | None:
+        from .operation_store import CURRENT_TX
+        current = CURRENT_TX.get()
+        if current is not None:
+            current.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+            return current.cursor(row_factory=dict_row).execute(sql, params).fetchone()
         with self.pool.connection() as conn, conn.transaction():
             conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
             return conn.cursor(row_factory=dict_row).execute(sql, params).fetchone()
@@ -49,6 +54,14 @@ class PostgresGrantStore:
     def get(self, tenant_id: str, grant_id: str) -> "Grant | None":
         return _grant(self._query(tenant_id, f"SELECT {_COLUMNS} FROM grants WHERE tenant_id = %s AND id = %s",
                                   (tenant_id, grant_id)))
+
+    def list_for_customer(self, tenant_id: str, customer_id: str):
+        with self.pool.connection() as conn, conn.transaction():
+            conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+            rows = conn.cursor(row_factory=dict_row).execute(
+                f"SELECT {_COLUMNS} FROM grants WHERE tenant_id=%s AND customer_id=%s ORDER BY consented_at DESC LIMIT 100",
+                (tenant_id, customer_id)).fetchall()
+            return [_grant(row) for row in rows]
 
     def revoke(self, tenant_id: str, grant_id: str, at: datetime) -> "Grant | None":
         """Set revoked_at once; an already revoked grant keeps its earlier revocation time. The row is
