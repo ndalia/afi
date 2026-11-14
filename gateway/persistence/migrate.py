@@ -8,7 +8,7 @@ import re
 
 import psycopg
 
-MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
+MIGRATIONS_DIR = Path(os.environ.get("GATEWAY_MIGRATIONS_DIR") or Path(__file__).resolve().parents[2] / "migrations")
 LOCK_KEY = 0x0AF1_1ED6
 _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.up\.sql$")
 
@@ -39,6 +39,8 @@ def discover(directory: Path = MIGRATIONS_DIR) -> list[Migration]:
         if not down.exists():
             raise MigrationError(f"{path.name} has no rollback file")
         migrations.append(Migration(int(match[1]), match[2], path.read_text(), down.read_text()))
+    if not migrations:
+        raise MigrationError(f"no migrations found in {directory}; set GATEWAY_MIGRATIONS_DIR to the migrations directory")
     versions = [m.version for m in migrations]
     if versions != list(range(1, len(versions) + 1)):
         raise MigrationError(f"migration versions must be contiguous from 1, found {versions}")
