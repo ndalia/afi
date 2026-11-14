@@ -200,7 +200,7 @@ class PostgresOperationStore:
         grant = conn.execute("SELECT revoked_at, expires_at FROM grants WHERE tenant_id = %s AND id = %s FOR SHARE",
                              (row["tenant_id"], row["grant_id"])).fetchone()
         if grant is None or grant["revoked_at"] is not None or grant["expires_at"] <= now:
-            return [f"grant {row['grant_id']} is revoked, expired or missing"]
+            return ["delegation_revoked"]
         return []
 
     def _update(self, conn, row: dict, **values: Any) -> dict:
