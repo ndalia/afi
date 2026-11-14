@@ -87,15 +87,16 @@ Bots 09 (transport) and 10 (model intake) stay unstarted until their start condi
 
 ## Open human decisions
 
-These block live or sandbox work. Contract and test work continues without them.
+These block live or sandbox work. Contract and test work continues without them. D-numbers refer to the provider decisions in [docs/connectors/README.md](../connectors/README.md); D3–D6 and D9 apply once D1 is made.
 
 | Decision | Blocks |
 | --- | --- |
-| Pilot merchant and its commerce provider (Shopify is only a PRD candidate) | 05 sandbox work; live `create_return` |
-| Write safety for the selected provider (05 found Shopify `returnCreate` has no idempotency key or client reference, so `idempotent_by_key=false` and `lookup_by_key=false`) | Enabling automated writes; manual execution stays the default |
+| Pilot merchant and its commerce provider (D1; Shopify is researched, not chosen) and a merchant-owned test shop (D2) | 05's read-only adapter under `gateway/providers/`; live `create_return` |
+| Write path and safety for the selected provider (D7). Shopify `returnCreate` has no idempotency key or client reference, so under v1 the pilot profile leaves `returns.create` out | Binding the write role; v2 line items and `order_diff` |
+| Manual-only writes (D10): whether a write binding under `reconcile_by="none"` is acceptable, with every ambiguous outcome going to manual review | Binding writes on a provider without key or order-diff reconciliation |
 | Identity provider, client registration, operator login, customer-to-account mapping | 02 provider integration, 06 authenticated console |
 | Database vendor and hosting, secret store, cloud host | 03 production deployment, 07 staging infrastructure |
-| Currency and fee policy beyond USD | Contract v2 |
+| Currency and fee policy beyond USD, region, line-item scope, return window (D8) | Contract v2 `Money` |
 | External agent client and protocol (MCP or A2A) | 09 |
 | Measured need, model provider, data use, spend limit | 10 |
 | Consented cohort, operating staff, live-pilot launch | Release |
@@ -103,15 +104,16 @@ These block live or sandbox work. Contract and test work continues without them.
 | Intent list pagination and filtering contract | 06 console journeys list beyond the first page |
 | Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
 | Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
+| Who may flip the write kill switch (`policy_editor` for now) and alerting when it is flipped (none for now) | Deployment |
 
 ## Cross-brief follow-ups
 
-Engineering gaps with no open PR. None of them needs a human decision.
+Engineering gaps that span briefs. None of them needs a human decision.
 
-| Gap | Waits on |
-| --- | --- |
-| Record `grant_id` on operations once delegated grants replace the demo principals | 02 grants in the engine path |
-| Write kill switch: `Engine.facts` always reports `writes_enabled=True` | An owner for a per-tenant switch (policy or connector setting) |
+| Gap | Owner | State |
+| --- | --- | --- |
+| Request ids on operation events, provider call budgets | 07 | in progress |
+| Contract v2 in `contract.py`/`registry.py`, as ratified in [#7](https://github.com/ndalia/afi/pull/7) | 01 | waits on D1, D7, D8 |
 
 ## PR tracker
 
@@ -138,4 +140,7 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#36](https://github.com/ndalia/afi/pull/36) metrics from verified operations | 01 | #32 | merged |
 | [#35](https://github.com/ndalia/afi/pull/35) engine on the PostgreSQL ledger, worker-only dispatch | 03 | #34, #32, #36 | merged |
 | [#37](https://github.com/ndalia/afi/pull/37) deny an ineligible order even when the preflight read outlasts the lease | 03 | #35 | merged |
-| [#7](https://github.com/ndalia/afi/pull/7) Shopify adapter research and write gate | 05 | provider decision | open |
+| [#38](https://github.com/ndalia/afi/pull/38) CP 06 and CP 01 through the running gateway | 08 | #19, #30 | merged |
+| [#7](https://github.com/ndalia/afi/pull/7) Shopify research and contract v2 proposal (ratified by 01) | 05 | #12 | merged |
+| [#40](https://github.com/ndalia/afi/pull/40) `grant_id` on operations; a revoked grant ends `denied`/`delegation_revoked` | 02 | #35 | merged |
+| [#39](https://github.com/ndalia/afi/pull/39) per-tenant and global `writes_enabled` kill switch | kill-switch session | #35 | merged |
