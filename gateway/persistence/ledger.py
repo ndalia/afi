@@ -293,6 +293,11 @@ class Ledger:
                 (kind, limit, worker_id, lease_seconds)).fetchall()
             for entry in picked:
                 conn.execute("SELECT set_config('app.tenant_id', %s, true)", (entry["tenant_id"],))
+                if conn.execute("SELECT 1 FROM operations WHERE tenant_id = %s AND id = %s FOR UPDATE SKIP LOCKED",
+                                (entry["tenant_id"], entry["operation_id"])).fetchone() is None:
+                    conn.execute("UPDATE outbox SET lease_owner = NULL, lease_expires_at = NULL, attempts = attempts - 1 "
+                                 "WHERE id = %s", (entry["id"],))
+                    continue
                 op = conn.execute(
                     """UPDATE operations SET lease_owner = %s, lease_token = lease_token + 1, lease_expires_at = %s,
                            updated_at = now()
