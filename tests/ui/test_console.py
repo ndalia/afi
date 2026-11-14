@@ -294,21 +294,20 @@ WORKSPACE = {
 
 
 class CompanySetup(ConsoleTestCase):
-    """Builds against the GET /v1/workspace contract in PR #14; responses are stubbed until it merges."""
+    """GET /v1/workspace: the real demo profile, plus stubbed sandbox, live and error responses."""
 
     def serve_workspace(self, status=200, body=None):
         import json
         self.page.route("**/v1/workspace", lambda route: route.fulfill(
             status=status, content_type="application/json", body=json.dumps(WORKSPACE if body is None else body)))
 
-    def test_gateway_without_workspace_endpoint_shows_pending(self):
-        self.serve_workspace(404, {"detail": "Not Found"})
+    def test_real_demo_profile_renders(self):
         self.open("workspace")
         content = self.page.locator("#workspace-content")
-        content.get_by_text("Company setup pending").wait_for()
-        self.assertEqual(self.page.locator("#workspace-environment-pill").inner_text(), "Environment unknown")
-        self.assertEqual(self.page.locator("#workspace-name").inner_text(), "Maison Demo")
-        self.assertTrue(self.page.locator("#page-workspace").is_visible())
+        content.get_by_text("Connected systems").wait_for()
+        self.assertEqual(self.page.locator("#workspace-environment-pill").inner_text(), "Mock environment")
+        self.assertIn("Local demo commerce", content.inner_text())
+        self.assertIn("Fixture data", content.inner_text())
 
     def test_tenant_without_profile_says_so(self):
         self.serve_workspace(404, {"detail": {"code": "workspace_not_configured", "message": "No company profile"}})
@@ -352,7 +351,6 @@ class CompanySetup(ConsoleTestCase):
         self.open("workspace")
         content = self.page.locator("#workspace-content")
         content.get_by_text("Company setup unavailable").wait_for()
-        self.assertNotIn("pending", content.inner_text())
 
     def test_live_environment_is_labelled_as_real(self):
         self.serve_workspace(body={**WORKSPACE, "environment": "live"})

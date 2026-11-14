@@ -195,9 +195,6 @@ function workspaceProblem(error) {
   if (error.status === 404 && error.data?.detail?.code === "workspace_not_configured") {
     return { title: "No company profile yet", copy: "This tenant has no company profile. Add one to the gateway's company configuration (GATEWAY_COMPANY_CONFIG), then refresh." };
   }
-  if (error.status === 404) {
-    return { title: "Company setup pending", copy: "This gateway version does not provide company profiles yet (GET /v1/workspace). Journeys, approvals and policies work as before." };
-  }
   if (error.status === 403) return { title: "Company setup unavailable for your role", copy: error.message };
   return { title: "Company setup unavailable", copy: `${error.message} Refresh to retry.` };
 }
