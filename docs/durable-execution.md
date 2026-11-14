@@ -138,8 +138,11 @@ cancellation, with its own plan and approval.
 
 1. 03: the PostgreSQL store implements `gateway.workers.ports.OperationStore` with the columns in
    `Operation` and passes `tests/recovery/test_memory_store.StoreContract`.
-2. 01: an adapter turns the connector's errors and descriptor into `OperationConnector`
-   (`DispatchResult` / `LookupResult` and `ConnectorGuarantees`).
+2. 01 (done): `gateway/workers/commerce.CommerceConnectors` is the one adapter from 01's
+   `ReturnWriter` / `ReturnVerifier` to the worker's `OperationConnector`. It resolves the connectors
+   through `pinned_writer` / `pinned_verifier` using the pin in `request["connector_pin"]`, takes
+   guarantees from the pinned descriptor, and maps 01's typed errors to `Outcome`. Every call passes
+   the operation's own customer in `CommerceContext`, so a verifier never runs without one.
 3. 02: an `AuthoritySource` builds `DispatchFacts` from `revalidate` plus the policy and approval
    rows.
 4. Engine slot (integration lead): approval and auto-approval `enqueue` instead of calling the

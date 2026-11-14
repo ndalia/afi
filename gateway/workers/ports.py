@@ -6,7 +6,8 @@ from typing import Any, Literal, Protocol
 
 from gateway.workflows.lifecycle import Event, State
 from gateway.workflows.preflight import DispatchFacts
-from gateway.workflows.retry import ConnectorGuarantees, Outcome
+from gateway.commerce.contract import Guarantees
+from gateway.workflows.retry import Outcome
 
 ClaimKind = Literal["dispatch", "verify"]
 
@@ -109,13 +110,33 @@ class LookupResult:
 
 
 class OperationConnector(Protocol):
-    guarantees: ConnectorGuarantees
+    """The worker's internal port. Only gateway.workers.commerce implements it over real connectors."""
+
+    guarantees: Guarantees
 
     def dispatch(self, operation: Operation) -> DispatchResult:
         """Send the write under `operation.operation_key`. Raising anything means the outcome is unknown."""
 
     def lookup(self, operation: Operation) -> LookupResult:
         """Read the provider's record for `operation.operation_key` and check it against the request."""
+
+
+class ConnectorSource(Protocol):
+    def writer(self, operation: Operation) -> OperationConnector | None:
+        """The write connector pinned on the operation, or None when it is no longer available."""
+
+    def verifier(self, operation: Operation) -> OperationConnector | None:
+        """The verify connector pinned on the operation, never the tenant's current binding."""
+
+
+class ConnectorsById(dict):
+    """A fixed ConnectorSource keyed by the pinned connector ids."""
+
+    def writer(self, operation: Operation) -> OperationConnector | None:
+        return self.get(operation.write_connector_id)
+
+    def verifier(self, operation: Operation) -> OperationConnector | None:
+        return self.get(operation.verify_connector_id)
 
 
 class AuthoritySource(Protocol):

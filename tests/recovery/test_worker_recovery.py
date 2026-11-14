@@ -9,7 +9,9 @@ from unittest import TestCase, main
 from gateway.workers.ports import StaleLease
 from gateway.workers.worker import Worker
 from gateway.workflows.lifecycle import State
-from gateway.workflows.retry import ConnectorGuarantees, RetryPolicy
+from gateway.commerce.contract import Guarantees
+from gateway.workers.ports import ConnectorsById
+from gateway.workflows.retry import RetryPolicy
 
 from tests.recovery.harness import Gateway, SimulatedCrash, resolution
 
@@ -48,7 +50,7 @@ class CrashRecoveryTests(TestCase):
 
     def test_kill_during_dispatch_without_an_absence_guarantee_stays_visible(self):
         gw = Gateway({"dispatch_script": ["crash_before_send"],
-                      "guarantees": ConnectorGuarantees(True, True, absence_authoritative_after_seconds=None)})
+                      "guarantees": Guarantees(True, True, absence_authoritative_after_seconds=None)})
         operation = gw.enqueue()
         with self.assertRaises(SimulatedCrash):
             gw.worker("w1").dispatch_once()
@@ -293,7 +295,7 @@ class AuthorityAndOutageTests(TestCase):
     def test_unregistered_pinned_connector_holds_and_verification_waits(self):
         gw = Gateway({"dispatch_script": ["timeout_after_commit"]})
         held = gw.enqueue()
-        worker = Worker(gw.store, {}, gw.authority, gw.clock, owner="w1")
+        worker = Worker(gw.store, ConnectorsById(), gw.authority, gw.clock, owner="w1")
         self.assertEqual((worker.dispatch_once().state, gw.get(held).last_error_class),
                          (State.PREPARED, "connector_unavailable"))
         gw.clock.advance(60)
@@ -304,14 +306,14 @@ class AuthorityAndOutageTests(TestCase):
         self.assertEqual(gw.provider.writes, 1)
 
     def test_abort_reports_the_permanent_reason_not_a_hold(self):
-        gw = Gateway({"guarantees": ConnectorGuarantees(False, True, 60)})
+        gw = Gateway({"guarantees": Guarantees(False, True, 60)})
         operation = gw.enqueue()
         gw.authority.writes_enabled = False
         aborted = gw.worker().dispatch_once()
         self.assertEqual((aborted.state, aborted.last_error_class), (State.ABORTED, "connector_not_idempotent"))
 
     def test_connector_without_idempotency_cannot_dispatch_autonomously(self):
-        gw = Gateway({"guarantees": ConnectorGuarantees(False, True, 60)})
+        gw = Gateway({"guarantees": Guarantees(False, True, 60)})
         operation = gw.enqueue()
         gw.drain()
         self.assertEqual(gw.get(operation).last_error_class, "connector_not_idempotent")

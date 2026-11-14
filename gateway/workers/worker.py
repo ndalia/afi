@@ -4,23 +4,25 @@ The `dispatching` transition is the commit boundary: it is written before the
 connector is called, so a crash at any later point leaves a row that verification
 will reconcile instead of a row that could be dispatched again.
 """
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
 
 from gateway.workflows.lifecycle import Event, State
 from gateway.workflows.preflight import HOLD, disposition, violations
-from gateway.workflows.retry import ConnectorGuarantees, Decision, Outcome, RetryPolicy, decide_dispatch, decide_verification
+from gateway.commerce.contract import Guarantees
+from gateway.workflows.retry import (Decision, Outcome, RetryPolicy, autonomous_write_blocker, decide_dispatch,
+                                     decide_verification)
 
-from .ports import (AuthoritySource, DispatchResult, Lease, LookupResult, Operation, OperationConnector, OperationStore,
+from .ports import (AuthoritySource, ConnectorSource, DispatchResult, Lease, LookupResult, Operation, OperationConnector, OperationStore,
                     PreconditionFailed, StaleLease)
 
 log = logging.getLogger(__name__)
-UNREGISTERED = ConnectorGuarantees(idempotent_by_key=False, lookup_by_key=False)
+UNREGISTERED = Guarantees()
 
 
 class Worker:
-    def __init__(self, store: OperationStore, connectors: Mapping[str, OperationConnector],
+    def __init__(self, store: OperationStore, connectors: ConnectorSource,
                  authority: AuthoritySource, clock: Callable[[], datetime], *, owner: str,
                  policy: RetryPolicy = RetryPolicy(), lease_seconds: float = 30):
         self.store, self.connectors, self.authority, self.clock = store, connectors, authority, clock
@@ -32,8 +34,7 @@ class Worker:
             return None
         operation, lease = claim
         now = self.clock()
-        writer = self.connectors.get(operation.write_connector_id)
-        verifier = self.connectors.get(operation.verify_connector_id)
+        writer, verifier = self.connectors.writer(operation), self.connectors.verifier(operation)
         try:
             # Preflight is the guard of the marker write, so a revocation cannot land between them.
             operation = self.store.transition(lease, State.PREPARED, Event.DISPATCH_CLAIMED, now,
@@ -66,8 +67,7 @@ class Worker:
         found = violations(self.authority.facts(operation, now))
         if writer is None or verifier is None:
             return found + ["connector_unavailable"]
-        blocker = ConnectorGuarantees(writer.guarantees.idempotent_by_key,
-                                      verifier.guarantees.lookup_by_key).autonomous_write_blocker()
+        blocker = autonomous_write_blocker(writer.guarantees, verifier.guarantees)
         return found + [blocker] if blocker else found
 
     def verify_once(self) -> Operation | None:
@@ -95,7 +95,7 @@ class Worker:
         if operation.state is State.DISPATCHING:
             operation = self.store.transition(lease, State.DISPATCHING, Event.LEASE_EXPIRED, self.clock(),
                                               last_error_class="lease_expired")
-        verifier = self.connectors.get(operation.verify_connector_id)
+        verifier = self.connectors.verifier(operation)
         try:
             if verifier is None:
                 raise LookupError(f"verify connector {operation.verify_connector_id} is not registered")

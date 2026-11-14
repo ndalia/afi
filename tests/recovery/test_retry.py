@@ -2,11 +2,12 @@
 from unittest import TestCase, main
 
 from gateway.workflows.lifecycle import Event, State, advance
-from gateway.workflows.retry import ConnectorGuarantees, Outcome, RetryPolicy, decide_dispatch, decide_verification
+from gateway.commerce.contract import Guarantees
+from gateway.workflows.retry import Outcome, RetryPolicy, autonomous_write_blocker, decide_dispatch, decide_verification
 
 POLICY = RetryPolicy()
-SAFE = ConnectorGuarantees(idempotent_by_key=True, lookup_by_key=True, absence_authoritative_after_seconds=60)
-UNCERTAIN = ConnectorGuarantees(idempotent_by_key=True, lookup_by_key=True)
+SAFE = Guarantees(idempotent_by_key=True, lookup_by_key=True, absence_authoritative_after_seconds=60)
+UNCERTAIN = Guarantees(idempotent_by_key=True, lookup_by_key=True)
 
 
 def verify(outcome, *, state=State.UNKNOWN, attempt=1, elapsed=10.0, guarantees=SAFE):
@@ -71,9 +72,9 @@ class VerificationClassificationTests(TestCase):
             self.assertLessEqual(POLICY.delay(attempt, "op_x"), POLICY.max_delay_seconds * 1.2)
 
     def test_connectors_without_idempotency_or_lookup_cannot_write_autonomously(self):
-        self.assertIsNone(SAFE.autonomous_write_blocker())
-        self.assertEqual(ConnectorGuarantees(False, True).autonomous_write_blocker(), "connector_not_idempotent")
-        self.assertEqual(ConnectorGuarantees(True, False).autonomous_write_blocker(), "connector_cannot_reconcile")
+        self.assertIsNone(autonomous_write_blocker(SAFE, SAFE))
+        self.assertEqual(autonomous_write_blocker(Guarantees(False, True), SAFE), "connector_not_idempotent")
+        self.assertEqual(autonomous_write_blocker(SAFE, Guarantees(True, False)), "connector_cannot_reconcile")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
 
+from gateway.commerce.contract import Guarantees
+
 from .lifecycle import Event, State
 
 
@@ -22,19 +24,13 @@ class Outcome(StrEnum):
     ABSENT = "absent"
 
 
-@dataclass(frozen=True)
-class ConnectorGuarantees:
-    idempotent_by_key: bool
-    lookup_by_key: bool
-    # None means a missing record never proves the write did not commit.
-    absence_authoritative_after_seconds: int | None = None
-
-    def autonomous_write_blocker(self) -> str | None:
-        if not self.idempotent_by_key:
-            return "connector_not_idempotent"
-        if not self.lookup_by_key:
-            return "connector_cannot_reconcile"
-        return None
+def autonomous_write_blocker(writer: Guarantees, verifier: Guarantees) -> str | None:
+    """Why the worker may not write through this pair on its own, if it may not."""
+    if not writer.idempotent_by_key:
+        return "connector_not_idempotent"
+    if not verifier.lookup_by_key:
+        return "connector_cannot_reconcile"
+    return None
 
 
 @dataclass(frozen=True)
@@ -82,7 +78,7 @@ def decide_dispatch(outcome: Outcome, *, operation_id: str, attempt: int, policy
 
 
 def decide_verification(outcome: Outcome, *, state: State, operation_id: str, attempt: int,
-                        seconds_since_dispatch: float, guarantees: ConnectorGuarantees,
+                        seconds_since_dispatch: float, guarantees: Guarantees,
                         policy: RetryPolicy) -> Decision:
     """Map verification attempt number `attempt` (1-based) for a possibly committed operation."""
     outcome, state = Outcome(outcome), State(state)

@@ -4,11 +4,12 @@ from datetime import datetime, timedelta, timezone
 from itertools import count
 
 from gateway.workers.memory import InMemoryOperationStore
-from gateway.workers.ports import DispatchResult, LookupResult, Operation
+from gateway.commerce.contract import Guarantees
+from gateway.workers.ports import ConnectorsById, DispatchResult, LookupResult, Operation
 from gateway.workers.worker import Worker
 from gateway.workflows.lifecycle import TERMINAL, State
 from gateway.workflows.preflight import DispatchFacts
-from gateway.workflows.retry import ConnectorGuarantees, Outcome, RetryPolicy
+from gateway.workflows.retry import Outcome, RetryPolicy
 
 START = datetime(2026, 11, 13, 12, tzinfo=timezone.utc)
 VERSIONS = ("returns.create/1", "fake-commerce/1")
@@ -38,7 +39,7 @@ class FakeProvider:
     """
 
     def __init__(self, clock: Clock, *, dispatch_script=(), lookup_script=(),
-                 guarantees=ConnectorGuarantees(True, True, absence_authoritative_after_seconds=60)):
+                 guarantees=Guarantees(True, True, absence_authoritative_after_seconds=60)):
         self.clock, self.guarantees = clock, guarantees
         self.dispatch_script, self.lookup_script = list(dispatch_script), list(lookup_script)
         self.records: dict[str, dict] = {}
@@ -107,10 +108,11 @@ class Gateway:
         self.store = InMemoryOperationStore()
         self.provider = FakeProvider(self.clock, **(provider_kwargs or {}))
         self.authority = Authority()
+        self.connectors = ConnectorsById(fake=self.provider)
         self.policy = policy
 
     def worker(self, owner: str = "w1") -> Worker:
-        return Worker(self.store, {"fake": self.provider}, self.authority, self.clock, owner=owner,
+        return Worker(self.store, self.connectors, self.authority, self.clock, owner=owner,
                       policy=self.policy, lease_seconds=30)
 
     def enqueue(self, *, key: str | None = None, order_id: str = "ord_1001") -> Operation:
