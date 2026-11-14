@@ -1,4 +1,6 @@
--- Refused while it would drop undispatched work, evidence, or grants.
+-- Refused while it would drop undispatched work, evidence, or grants. The lock makes the checks see every
+-- committed row and blocks new writes until the drop.
+LOCK TABLE outbox, verification_evidence, grants IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM outbox WHERE completed_at IS NULL) THEN

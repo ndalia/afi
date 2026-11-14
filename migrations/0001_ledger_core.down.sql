@@ -1,5 +1,7 @@
 -- Rolling back the core ledger destroys accepted work, so it is refused once any
--- intent exists. The afi_app role is cluster-wide and is intentionally kept.
+-- intent exists. The afi_app role is cluster-wide and is intentionally kept. The lock blocks concurrent
+-- intake between the check and the drop.
+LOCK TABLE intents IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM intents) THEN
