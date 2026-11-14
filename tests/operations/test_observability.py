@@ -35,6 +35,21 @@ class ObservabilityTests(TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertIn("X-Request-ID", response.headers)
 
+    def test_unhandled_errors_return_a_correlatable_500(self):
+        app = create_app(settings=Settings(db_path=":memory:"))
+
+        @app.get("/boom")
+        def boom():
+            raise RuntimeError("unexpected")
+
+        with TestClient(app, raise_server_exceptions=False) as client, \
+                self.assertLogs("gateway.access", "INFO") as captured:
+            response = client.get("/boom")
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json()["detail"]["code"], "internal_error")
+        self.assertEqual(captured.records[-1].request_id, response.headers["X-Request-ID"])
+        self.assertEqual(captured.records[-1].status, 500)
+
     def test_access_log_is_structured_correlated_and_redacted(self):
         with self.assertLogs("gateway.access", "INFO") as captured:
             response = self.client.post(

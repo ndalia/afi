@@ -6,6 +6,8 @@ import logging
 import re
 import time
 
+from starlette.responses import JSONResponse
+
 REQUEST_ID_HEADER = "x-request-id"
 _VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 _SENSITIVE = re.compile(r"authorization|token|secret|password|credential|cookie|api[_-]?key", re.I)
@@ -63,17 +65,24 @@ class RequestContext:
         rid = inbound[0] if len(inbound) == 1 and _VALID_REQUEST_ID.fullmatch(inbound[0]) else "req_" + uuid4().hex
         state = scope.setdefault("state", {})
         state["request_id"] = rid
-        status, started = 500, time.perf_counter()
+        status, started, response_started = 500, time.perf_counter(), False
 
         async def send_with_id(message):
-            nonlocal status
+            nonlocal status, response_started
             if message["type"] == "http.response.start":
-                status = message["status"]
+                status, response_started = message["status"], True
                 message["headers"] = [*message.get("headers", []), (REQUEST_ID_HEADER.encode(), rid.encode())]
             await send(message)
 
         try:
             await self.app(scope, receive, send_with_id)
+        except Exception:
+            # Answer here so the 500 still carries the request id; the outer server-error
+            # middleware sees the response started and only re-raises for logging.
+            if not response_started:
+                await JSONResponse({"detail": {"code": "internal_error", "message": "Internal server error"}},
+                                   500)(scope, receive, send_with_id)
+            raise
         finally:
             if self.access_log_enabled:
                 route = scope.get("route")
