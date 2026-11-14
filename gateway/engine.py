@@ -358,8 +358,10 @@ class Engine:
         operation = None
         with self.store.tx() as conn:
             pending = self._load(conn, actor, intent_id)
+        # A denial needs no provider call, so an outage can never hold a pending plan open.
         evidence = (self._facts(pending, read=False).get("evidence")
-                    if pending["capability"] == "returns.create" and pending["status"] == "pending_approval" else None)
+                    if req.decision == "approve" and pending["capability"] == "returns.create"
+                    and pending["status"] == "pending_approval" else None)
         with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             approval = doc.get("approval")
