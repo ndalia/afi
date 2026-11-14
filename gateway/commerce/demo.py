@@ -84,8 +84,8 @@ class DemoConnector:
 
     def find_return(self, ctx: CommerceContext, operation_key: str) -> ReturnRecord | None:
         with self.store.tx() as conn:
-            row = conn.execute("SELECT * FROM returns WHERE tenant_id=? AND connector_key=?",
-                               (ctx.tenant_id, operation_key)).fetchone()
+            row = conn.execute("SELECT * FROM returns WHERE tenant_id=? AND customer_id=? AND connector_key=?",
+                               (ctx.tenant_id, ctx.customer_id, operation_key)).fetchone()
         return self._return(row) if row else None
 
 

@@ -53,6 +53,7 @@ class DemoConnectorTests(TestCase):
             self.writer.create_return(ALICE, request("ord_1004", "op_t"))
         self.assertEqual(self.verifier.find_return(ALICE, "op_t").order_id, "ord_1004")
         self.assertIsNone(self.verifier.find_return(CommerceContext("other_demo", "cus_alice"), "op_t"))
+        self.assertIsNone(self.verifier.find_return(BOB, "op_t"))
 
     def test_another_customers_order_is_rejected_without_a_write(self):
         with self.assertRaises(KnownRejection):
