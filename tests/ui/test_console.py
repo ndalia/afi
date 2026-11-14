@@ -268,3 +268,14 @@ class Accessibility(ConsoleTestCase):
             self.open(page)
             overflow = self.page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
             self.assertLessEqual(overflow, 0, page)
+
+    def test_narrow_sidebar_keeps_sign_out_inside_it(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.open()
+        sidebar = self.page.locator(".sidebar").bounding_box()
+        sign_out = self.page.locator("#sign-out")
+        self.assertTrue(sign_out.is_visible())
+        box = sign_out.bounding_box()
+        self.assertGreaterEqual(box["x"], sidebar["x"])
+        self.assertLessEqual(box["x"] + box["width"], sidebar["x"] + sidebar["width"])
+        self.assertTrue(self.page.locator("#operator-name").is_hidden())
