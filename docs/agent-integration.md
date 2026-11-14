@@ -1,0 +1,100 @@
+# Connect an external agent to AFI
+
+AFI now provides an optional inbound MCP company gateway alongside the HTTP API. The first implementation exposes the existing typed capability service through the official Python MCP SDK 2.3.0 over Streamable HTTP. It uses the same request validation, authentication, policy, idempotency ledger, event traces, and verifier as REST through an in-process ASGI bridge.
+
+This is a working local transport for the demo service. Authentication still uses the fixed server-mapped demo agent keys; non-demo mode still refuses to start. The transport does not implement production OAuth/delegated consent, a model-driven company agent, live website integrations, or downstream MCP tool connectivity. Enabling MCP does not change those limits.
+
+## Start the gateway
+
+Use the repository virtual environment and install the optional dependency:
+
+```bash
+python -m pip install -e '.[mcp]'
+GATEWAY_MCP_ENABLED=true python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000
+```
+
+The endpoint is `http://127.0.0.1:8000/mcp/`, including the trailing slash. MCP is disabled by default. If port 8000 is occupied, select another loopback port in the server command and pass the corresponding URL to the client.
+
+Every MCP protocol request requires the customer agent's `Authorization: Bearer …` header. Operator credentials cannot access this transport, and the tool catalog does not contain approval, policy-editing, connection-administration, or reconciliation tools. An agent cannot grant itself operator authority.
+
+## Tools
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `afi_capabilities` | `{}` | Permitted business identity, capabilities, input schemas, versions, and approval metadata |
+| `afi_request` | `{"request": <IntentRequest>, "idempotency_key": "<stable-key>"}` | Current intent state, result/error, events, plan/approval metadata, and receipt |
+| `afi_request_status` | `{"intent_id": "<existing-intent-id>"}` | The caller's current authorized intent state; never retries a provider write |
+
+Read `structured_content` from successful tool results. Check the SDK's `is_error` flag before treating a result as an intent. Protocol/validation/authorization failures are tool or transport errors; business denials and waiting states remain inspectable intent results.
+
+The request uses the same envelope as `POST /v1/intents`:
+
+```json
+{
+  "request": {
+    "capability": "orders.track",
+    "input": {"order_id": "ord_1001"},
+    "constraints": {"max_fee_cents": 0}
+  },
+  "idempotency_key": "mcp-track-example-001"
+}
+```
+
+An external agent supplies neither tenant/customer identity nor operator approval. The gateway derives authority from authenticated server-side context and rechecks private-resource ownership. Do not forward the incoming bearer token to a commerce provider.
+
+## Run the independent MCP client
+
+The supplied client uses the official SDK's `Client` with `streamable_http_client` and a configured `httpx2.AsyncClient` for bearer headers. It does not import gateway internals or possess operator credentials. It lists the actual tools, calls capability discovery, submits a read, retrieves the same intent by ID, and prints complete structured results.
+
+```bash
+export AFI_AGENT_TOKEN=demo-agent-key
+python examples/clients/mcp_client.py --scenario search --query serum --key mcp-search-example-001
+python examples/clients/mcp_client.py --scenario track --order ord_1001 --key mcp-track-example-001
+```
+
+Repeat the exact command with the same key to recover the same logical request. Change the key for an intentional new request. Keep the original key and payload after an uncertain transport failure; do not assume that a failed connection means the server did not accept the request.
+
+Retrieve a previously printed intent ID without submitting more work:
+
+```bash
+python examples/clients/mcp_client.py --intent int_REPLACE_WITH_RETURNED_ID
+```
+
+For another local port, add `--url http://127.0.0.1:8017/mcp/`. This example deliberately accepts only explicit localhost HTTP endpoints and reads its bearer token from `AFI_AGENT_TOKEN`, never from a command-line secret argument. It disables environment proxy use; the SDK prevents credential forwarding through cross-origin redirects. Do not use the published demo keys for a hosted deployment.
+
+## Submit a return through another MCP client
+
+After listing tools and reading capability schemas, call `afi_request` with:
+
+```json
+{
+  "request": {
+    "capability": "returns.create",
+    "input": {"order_id": "ord_1001", "reason": "Wrong item received"},
+    "constraints": {"max_fee_cents": 0}
+  },
+  "idempotency_key": "mcp-return-example-001"
+}
+```
+
+On a fresh demo database this produces `pending_approval`, with no provider write yet. An independently authenticated operator reviews the exact plan in the console. The agent then calls `afi_request_status` for the same intent; it cannot approve its own request. Existing fixture returns can cause a policy denial instead. The `ord_1004` fixture demonstrates a committed write followed by a lost response, requiring operator reconciliation.
+
+## State handling
+
+- `needs_input`: show named missing fields; submit corrected input as a new logical request/key.
+- `pending_approval`: keep the intent ID and poll with backoff; do not resubmit a replacement write.
+- `verification_pending`: the write outcome is uncertain. Poll the original intent while the operator investigates/reconciles; do not invoke another create.
+- `succeeded`: inspect the receipt. Read receipts distinguish freshness/cache semantics; a verified return means the return record exists, not that a refund or shipment occurred.
+- `denied` or `failed`: present the stable reason and permitted next step; never reinterpret a denial as permission to use another connector.
+
+Separate rate-limit windows bound authenticated protocol traffic and application requests. Each tool operation consumes the shared REST/application allowance once; protocol discovery and metadata do not consume that allowance. Follow any `Retry-After` guidance rather than polling continuously. A lost response, protocol acknowledgement, or model claim is not proof of a completed business action.
+
+## Verification and next business-ready gates
+
+Run the transport tests supplied with this implementation and the existing invariant suite using `python -m unittest discover -s tests -v`. The independent client above is the socket-based interoperability check; report its actual results separately from in-process tests.
+
+Before selling a hosted connection, implement and verify production identity/delegation and operator login, secure per-tenant connector credentials, one actual website/provider integration with authoritative readback, durable dispatch/reconciliation, tenant-isolated production persistence, shared limits, and deployment/restore/runbook evidence. The planned company-agent reasoning, knowledge, routing/cache, and optimization work must continue to use this same authorized execution service. See [the company-agent platform specification](company-agent-platform.md), [website integrations](website-integrations.md), and [bot assignments](devin/README.md).
+
+The automated interoperability suite is `python -m unittest discover -s tests -p 'test_mcp*.py' -v` after installing the extra. It includes actual SDK protocol messages over ASGI and a separate gateway/provider socket test with a committed write followed by timeout. The standalone example client was also exercised against a running localhost gateway. See [verification evidence](verification.md). The ten fixture questions in `evals/mcp/read-only.xml` are a manual usability-evaluation set; no model accuracy is claimed.
+
+SDK references: [Python SDK](https://github.com/modelcontextprotocol/python-sdk), [ASGI lifecycle/mounting](https://py.sdk.modelcontextprotocol.io/run/asgi/), [client transport](https://py.sdk.modelcontextprotocol.io/client/). Versions and concrete behavior are pinned/tested here; production OAuth compliance has not been established.

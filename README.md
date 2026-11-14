@@ -121,7 +121,24 @@ An operator missing the required permission gets 403 `{"detail": {"code": "permi
 
 The generated contract is in [docs/openapi.json](docs/openapi.json). Refresh it with `python scripts/export_openapi.py`.
 
-The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. These are custom application semantics. This repository does **not** implement MCP or A2A wire protocols.
+The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. An optional [MCP interface](docs/agent-integration.md) exposes the same typed service; A2A is not implemented.
+
+## Connect an external MCP agent
+
+```bash
+python -m pip install -e '.[mcp]'
+GATEWAY_MCP_ENABLED=true python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000
+```
+
+Connect an MCP client to `http://127.0.0.1:8000/mcp/` using a local customer-agent bearer key. The three tools discover company capabilities, submit an idempotent typed request, and retrieve its current result/receipt. Operator powers stay in the separately authenticated console/HTTP routes.
+
+In another terminal, run the independent SDK client:
+
+```bash
+AFI_AGENT_TOKEN=demo-agent-key python examples/clients/mcp_client.py --scenario track --key first-mcp-request
+```
+
+See [setup, schemas, retries, and current limits](docs/agent-integration.md). This implements the transport over the deterministic service; model-assisted planning and production OAuth remain separate work. MCP is disabled by default, uses the existing local demo identities, and retains the SDK's localhost Host/Origin protection.
 
 ## Local identities
 
@@ -142,6 +159,7 @@ The application reads process environment variables. `.env.example` is a referen
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `GATEWAY_DEMO` | `true` | Local demo only; setting another value fails startup |
+| `GATEWAY_MCP_ENABLED` | `false` | Serve the optional MCP endpoint; requires the `mcp` extra |
 | `GATEWAY_DB_PATH` | `./data/gateway.db` | SQLite file for gateway and mock commerce state |
 | `GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE` | `120` | Requests per authenticated principal, in this process (`GATEWAY_RATE_LIMIT_PER_MINUTE` is still read as a fallback) |
 | `GATEWAY_LIMIT_TENANT_PER_MINUTE` | `600` | Requests per tenant across all its principals, in this process |
@@ -196,6 +214,6 @@ The next milestone is a controlled pilot with one merchant, one agent client, an
 
 The current mock keeps gateway records and commerce fixtures in the same SQLite database. It demonstrates control flow, not cross-system transactions or production recovery guarantees. Reads and eligibility checks still use the local store; adding a real connector requires adapting those paths as well as the mutation interface. Rate limiting is process-local, events are not tamper-evident, and no background recovery worker is present. An accepted operation interrupted before execution remains pending for review; reconciliation does not automatically resubmit it.
 
-MCP and A2A can be added as adapters to the same governed service. OAuth/delegation, production keys and secret management, signed webhooks, worker orchestration, automated telemetry export, richer data retention controls, a model-assisted planner, and an eval-gated optimization loop are specified future work. Creating a return does not issue a refund or buy a shipping label.
+The optional MCP adapter calls the same governed service; A2A remains future work. OAuth/delegation, production keys and secret management, signed webhooks, automated telemetry export, richer data retention controls, a model-assisted planner, and an eval-gated optimization loop remain release work. Creating a return does not issue a refund or buy a shipping label.
 
 See [docs/next-build-prompt.md](docs/next-build-prompt.md) for the next concrete implementation brief and acceptance gates.

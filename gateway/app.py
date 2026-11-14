@@ -1,17 +1,17 @@
 """Run locally: python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000."""
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
 import re
 from uuid import uuid4
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from .auth import DEMO_PRINCIPALS, Principal
+from .auth import Principal, authenticate_demo
 from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory
 from .commerce.demo import demo_factories
 from .company import load_profiles
@@ -96,6 +96,13 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         raise RuntimeError("This reference implementation only supports local demo mode. Production identity and connectors must be implemented before disabling GATEWAY_DEMO.")
     if config.cache_ttl_seconds < 0 or config.approval_ttl_seconds < 0:
         raise ValueError("TTLs cannot be negative")
+    mcp_factory = None
+    if config.mcp_enabled:
+        try:
+            from .transports.mcp import create_mcp
+        except ModuleNotFoundError as exc:
+            raise RuntimeError("MCP requires the optional dependency: pip install -e '.[mcp]'") from exc
+        mcp_factory = create_mcp
     profiles = load_profiles(config.company_config)
     store = Store(config.db_path)
     factories = {**demo_factories(store), "http": http_factory}
@@ -136,6 +143,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
+    mcp_server = None
     @asynccontextmanager
     async def lifespan(app):
         if configure_logs:
@@ -143,7 +151,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         loop = (WorkerLoop(worker, config.worker_poll_seconds).start()
                 if worker is not None and config.worker_poll_seconds > 0 else None)
         try:
-            yield
+            async with AsyncExitStack() as stack:
+                if mcp_server is not None:
+                    await stack.enter_async_context(mcp_server.session_manager.run())
+                yield
         finally:
             if loop is not None:
                 loop.stop()
@@ -154,7 +165,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
         "Local reference implementation of a governed business outcome API. "
         "All commerce data, credentials, approvals, and side effects are demo fixtures. "
-        "This is a custom REST API, not an MCP or A2A protocol implementation."))
+        + ("The optional local MCP adapter is enabled; production OAuth and A2A are not implemented."
+         if config.mcp_enabled else "This is a custom REST API, not an MCP or A2A protocol implementation.")))
     app.state.store = store
     app.state.engine = engine
     app.state.worker = worker
@@ -173,12 +185,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return JSONResponse(status_code=422, content={"detail": {"code": "invalid_request", "errors": issues}})
 
     def authenticated(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
-        principal = (DEMO_PRINCIPALS.get(credentials.credentials)
-                     if len(request.headers.getlist("authorization")) == 1
-                     and credentials and credentials.scheme.lower() == "bearer" else None)
-        if principal is None:
-            raise HTTPException(401, detail={"code": "unauthorized", "message": "A valid demo credential is required"},
-                                headers={"WWW-Authenticate": "Bearer"})
+        principal = authenticate_demo(request.headers)
         request.state.principal = principal
         route = request.scope.get("route")
         write = (request.method not in SAFE_METHODS
@@ -295,6 +302,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         if path.exists():
             return FileResponse(path)
         return JSONResponse({"name": "Agent Gateway", "docs": "/docs", "message": "Console assets are not installed"})
+
+    if mcp_factory is not None:
+        mcp_server, mcp_app = mcp_factory(app)
+        app.mount("/mcp", mcp_app, name="mcp")
 
     return app
 

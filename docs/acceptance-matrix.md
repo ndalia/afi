@@ -70,7 +70,7 @@ Test names are unittest method names. `gw` is `tests/test_gateway.py`, `bd` is `
 | OBS 02 | Counters reconcile with stored work | 07 | unit | ops `test_metrics_match_stored_records_for_a_mixed_workload` | Dashboard equals the ledger | Metrics match stored records | main run (#16) | pass | Independent counter check by verification |
 | OPS 01 | Recover across restart and deployment | 04 | independent-local | cr `test_restart_between_plan_and_approval_executes_once` and the other `cr` cases | No unsafe duplicate | One effect | #8 | pass (local, one process killed) | Worker recovery is unit-tested in `tests/recovery/` (#15); deploy recovery (07), Postgres (03) |
 | OPS 02 | Disable a connector or capability | 00 | independent-local | cp `test_disabled_capability_is_hidden_and_refused_before_any_record_or_write`, `test_capability_bound_to_a_disabled_connector_is_hidden_and_refused`, `test_operator_can_still_deny_a_plan_whose_capability_was_disabled`, `test_replayed_approval_after_a_disable_returns_the_recorded_outcome_without_another_write` | New writes stop, investigation continues | 403 `capability_not_enabled`, deny and replay still work | #17 | pass | Live toggle without restart; reconcile after disable is untested |
-| PRO 01 | Protocol adapter conformance | 09 | — | — | Protocol tests | — | — | blocked | No MCP or A2A adapter on `main` |
+| PRO 01 | Protocol adapter conformance | 09 | `gateway/transports/mcp.py` | `tests/transports/` | SDK client + ASGI and independent gateway/provider processes | Local MCP | — | partial | Streamable HTTP typed tools implemented; production OAuth and A2A remain unverified/unimplemented |
 | OPT 01 | Proposed change evaluated before publication | 16 | — | — | Gated publication | — | — | blocked | No optimizer on `main` |
 
 ## Company profiles (brief 00 extension, merged in [#14](https://github.com/ndalia/afi/pull/14))
@@ -117,7 +117,7 @@ None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, an
 
 | Pillar | Owner | Result | Remaining gate |
 | --- | --- | --- | --- |
-| Intent engine | 14, 10 | blocked | No MCP surface or runtime on `main` (09, 14); the agent tool-catalog guard (#24) is unit-tested only |
+| Intent engine | 14, 10 | partial | MCP now exposes the typed deterministic service with SDK interoperability tests; model-assisted planning and the full company-agent runtime remain unimplemented |
 | Business knowledge | 13 | blocked | No knowledge service (13) |
 | Trust and execution | 02, 03, 04, 01 | partial: local pass for the starter boundary; the HTTP connector (#19) passes through the running gateway against the fake provider (CP 06); identity contracts (#10) and the outbox worker (#15, PostgreSQL mode only) pass their owners' tests | Identity wiring, real client, Postgres, provider sandbox |
 | Observability | 07, 06 | partial: request-ID logs on `main` | Cross-surface journey and cost accounting (07) |

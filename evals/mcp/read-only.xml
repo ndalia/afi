@@ -1,0 +1,46 @@
+<!-- Manual model-usability evaluation for default Maison Demo fixtures.
+     Use afi_capabilities and only read business capabilities through afi_request/status.
+     Reads persist journey records but cause no commerce/provider mutations.
+     Each question is independent. Model accuracy has not yet been measured. -->
+<evaluation>
+  <qa_pair>
+    <question>Discover the business catalog and use the read-only product capability. Which product costs no more than 5000 cents, and how much does it cost? Answer product name followed by integer cents.</question>
+    <answer>Gentle Cleanser 3200</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover the product search capability and inspect the catalog. How many cents more does Renewal Serum cost than Barrier Cream? Use the structured prices rather than guessing from names.</question>
+    <answer>1400</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover the company and capability schemas, then track the delegated customer's ord_1001. Retrieve its persisted status using the returned intent ID. What is its delivery status?</question>
+    <answer>delivered</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover capabilities and inspect the product catalog using only read operations. What is the integer price of the product with the greatest inventory?</question>
+    <answer>3200</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover the capability schemas and track the delegated customer's ord_1001. Compare the order currency with the returned catalog's currency. What common currency do they use?</question>
+    <answer>USD</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover the company and capability schemas. Search products and compare the order total of ord_1001 with catalog prices. Which product's price matches that order total?</question>
+    <answer>Renewal Serum</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover the permitted order-read capability. Attempt to read ord_1003 using the current customer credential, then retrieve that intent by ID. What intent status prevents disclosure of the other customer's order?</question>
+    <answer>denied</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover capabilities, search for serum and fetch that returned intent by ID. With a fresh default database, what receipt verification classification identifies the first uncached read? Do not create a return.</question>
+    <answer>authoritative_read</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover the business catalog and retrieve products costing at most 6000 cents. What is the sum in cents of those product prices?</question>
+    <answer>8600</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Discover capabilities and track ord_1001. Repeat the exact request using the same idempotency key and payload, then compare status responses. How many distinct intent IDs identify these two submissions?</question>
+    <answer>1</answer>
+  </qa_pair>
+</evaluation>
