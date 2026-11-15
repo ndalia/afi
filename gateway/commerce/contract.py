@@ -76,7 +76,7 @@ class Product(Record):
     description: str
     price_cents: int = Field(ge=0)
     currency: str
-    inventory: int = Field(ge=0)
+    inventory: int | None = Field(ge=0, description="Published stock quantity; null when the source does not disclose it")
 
 
 class Order(Record):

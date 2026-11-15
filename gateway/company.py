@@ -107,6 +107,8 @@ class CompanyProfile(_Strict):
             for role in CAPABILITY_ROLES[capability]:
                 if self.binding(capability, role) is None:
                     raise ValueError(f"{capability} needs a {role} binding")
+                if by_id[self.binding(capability, role)].kind == "allbirds_public" and capability != "products.search":
+                    raise ValueError("The Allbirds public connector supports product search only")
         demo = [c.id for c in self.connectors if c.kind == "demo"]
         if self.environment == "mock" and len(demo) != len(self.connectors):
             raise ValueError("mock profiles may only use demo connectors")
@@ -125,7 +127,7 @@ class CompanyProfile(_Strict):
     def connector_status(self, connector: ConnectorConfig, environ=os.environ) -> str:
         if not connector.enabled:
             return "disabled"
-        if connector.kind != "demo" and not (connector.credential_ref and environ.get(connector.credential_ref)):
+        if connector.kind not in {"demo", "allbirds_public"} and not (connector.credential_ref and environ.get(connector.credential_ref)):
             return "missing_credentials"
         return "configured"
 

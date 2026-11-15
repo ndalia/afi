@@ -80,9 +80,13 @@ def create_app():
     original_lifespan = app.router.lifespan_context
     from .lab_routes import ScenarioRuns, install_lab_routes
     runs = ScenarioRuns(scenario_owner, database, "data/login-lab/scenarios/latest.json") if scenario_owner else None
+    public_runs = None
+    if scenario_owner:
+        from .public_scenario import run_public_catalog
+        public_runs = ScenarioRuns(scenario_owner, database, "data/login-lab/scenarios/latest-public.json", run_public_catalog)
     profile = profiles.get("maison_demo")
     business_url = str(profile.connectors[0].settings["base_url"]) if profile and profile.connectors else None
-    install_lab_routes(app, identity, runs, business_url, os.environ.get("AFI_LAB_PROVIDER_ADMIN_TOKEN"))
+    install_lab_routes(app, identity, runs, business_url, os.environ.get("AFI_LAB_PROVIDER_ADMIN_TOKEN"), public_runs)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -92,6 +96,8 @@ def create_app():
         finally:
             if runs:
                 runs.close()
+            if public_runs:
+                public_runs.close()
             pool.close()
 
     app.router.lifespan_context = lifespan

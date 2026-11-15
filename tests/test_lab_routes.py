@@ -44,7 +44,8 @@ class LabRouteTests(TestCase):
         @app.exception_handler(IdentityError)
         async def identity_error(request, exc):
             return JSONResponse({'detail': exc.code}, status_code=exc.status)
-        install_lab_routes(app, FixtureIdentity(), self.runs, None, None)
+        self.public_runs = ScenarioRuns('owner-secret', 'application-secret', Path(self.temp.name) / 'public.json', runner)
+        install_lab_routes(app, FixtureIdentity(), self.runs, None, None, self.public_runs)
         self.client = TestClient(app, base_url='http://localhost:8040')
         self.addCleanup(self.client.close)
         self.headers = {'x-test-session': 'operator', 'x-test-reviewer': 'true',
@@ -93,3 +94,21 @@ class LabRouteTests(TestCase):
             self.assertEqual(client.get('/lab').status_code, 404)
             self.assertEqual(client.post('/lab/api/runs', json={}).status_code, 404)
             self.assertEqual(client.get('/lab/api/business').status_code, 404)
+            self.assertEqual(client.get('/lab/api/public-state').status_code, 404)
+            self.assertEqual(client.post('/lab/api/public-runs', json={}).status_code, 404)
+
+    def test_live_public_runs_require_csrf_and_enforce_a_cooldown(self):
+        self.assertEqual(self.client.get('/lab/api/public-state').status_code, 401)
+        headers = dict(self.headers); headers.pop('X-CSRF-Token')
+        self.assertEqual(self.client.post('/lab/api/public-runs', headers=headers, json={}).status_code, 403)
+        self.assertEqual(self.client.post('/lab/api/public-runs', headers=self.headers,
+                                          json={'url': 'https://another-site.example'}).status_code, 422)
+        self.release.set()
+        started = self.client.post('/lab/api/public-runs', headers=self.headers, json={})
+        self.assertEqual(started.status_code, 202)
+        self.public_runs.close()
+        state = self.client.get('/lab/api/public-state', headers=self.headers).json()
+        self.assertEqual(state['run']['id'], started.json()['id'])
+        repeated = self.client.post('/lab/api/public-runs', headers=self.headers, json={})
+        self.assertEqual(repeated.status_code, 429)
+        self.assertEqual(repeated.headers['Retry-After'], '30')

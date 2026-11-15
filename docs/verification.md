@@ -1,5 +1,13 @@
 # Verification report
 
+## Live public Allbirds catalog — 2026-11-15
+
+On `codex/afi-public-allbirds-read`, the full regression suite passed: **561 tests, 524 passed, 37 skipped**. Unit tests inject public-response payloads; no live website is contacted by the default suite. They cover fixed-source request restrictions, no cookies/auth/redirects, public DNS/TLS pinning, response limits, malformed data, currency/decimal-price validation, nullable unpublished inventory, role/credential refusal, private-capability profile rejection, mocked source failure and database cleanup. Local route tests verify authentication, CSRF, arbitrary-input refusal and the30-second live-test cooldown.
+
+The real browser test signed the operator into local Keycloak and ran **Test Allbirds public catalog**. All three public checks passed: the MCP request returned five live products from the public US storefront; a distinct second intent returned a cached receipt with zero additional network reads; private-order and return requests were blocked with403 and no source calls. The report measured **two public GETs, one cache miss, one cache hit and zero writes**. Source links, observed USD prices, the test timestamp and unknown stock quantities were visible. No fixture catalog was substituted.
+
+The public reader resolves only its fixed hostname to validated public addresses, pins TLS with hostname verification, and permits only anonymous currency verification and predictive product search. It captures no customer account data or cart identifiers. This is an unaffiliated public-data test, not an authorized Allbirds merchant/customer integration. Automated reader identity/consent uses local fixture sessions; the operator browser login is real Keycloak. Each run uses and removes its own PostgreSQL database and preserves a safe public result snapshot locally. No hosting, purchase, checkout, private-order read or return mutation was performed.
+
 ## Local mock business and scenario dashboard — 2026-11-15
 
 On `codex/afi-local-scenario-lab`, the full suite passed: **549 tests, 512 passed, 37 skipped**. The scenario acceptance test uses a fresh PostgreSQL database and an independently running HTTP merchant. It verifies cleanup of its own database rather than comparing cluster-wide database lists, which would race with concurrent local runs.

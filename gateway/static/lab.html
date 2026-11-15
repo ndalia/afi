@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Scenario lab · AFI</title>
-  <link rel="stylesheet" href="/static/lab.css">
-  <script src="/static/lab.js" defer></script>
+  <link rel="stylesheet" href="/static/lab.css?v=public-catalog-1">
+  <script src="/static/lab.js?v=public-catalog-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to scenarios</a>
@@ -15,9 +15,17 @@
     <nav aria-label="Workspace"><a href="/mock-business">Mock business</a><a href="/">Operator console <span aria-hidden="true">↗</span></a></nav>
   </header>
   <main id="main">
-    <div class="page-heading"><div><p class="eyebrow"><span class="local-dot" aria-hidden="true"></span> LOCAL TEST ENVIRONMENT</p><h1>Integration scenarios</h1><p class="intro">Run AFI against an isolated fictional merchant. Inspect the evidence at every step.</p></div><div class="run-controls"><button id="run-all" type="button" disabled><span id="run-button-label">Run all scenarios</span><span aria-hidden="true">↗</span></button><p>Fresh fixture data on every run.</p></div></div>
+    <div class="page-heading"><div><p class="eyebrow"><span class="local-dot" aria-hidden="true"></span> LOCAL TEST ENVIRONMENT</p><h1>Integration scenarios</h1><p class="intro">Test a public catalog, or exercise the full AFI flow with an isolated fictional merchant.</p></div><div class="run-controls"><button id="run-all" type="button" disabled><span id="run-button-label">Run all scenarios</span><span aria-hidden="true">↗</span></button><p>Fresh fixture data on every run.</p></div></div>
     <div id="feedback" class="feedback" role="status" aria-live="polite">Connecting to the local lab…</div>
     <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title" hidden><div><h2 id="sign-in-title">Sign in as the operator</h2><p>Use your local Keycloak operator account, then open Scenario lab again.</p></div><a class="button" href="/auth/login?role=operator">Continue with Keycloak</a></section>
+    <section class="public-website" aria-labelledby="public-heading">
+      <div class="public-heading"><div><p class="eyebrow">LIVE PUBLIC WEBSITE</p><h2 id="public-heading">Allbirds public catalog</h2><p>Live public data · Unaffiliated read-only test. No Allbirds account access or actions.</p></div><button id="test-public" class="public-button" type="button" disabled>Test Allbirds public catalog <span aria-hidden="true">↗</span></button></div>
+      <p id="public-feedback" class="public-feedback" role="status" aria-live="polite">Sign in to test the public US catalog for “runner”.</p>
+      <div id="public-run-info" class="public-run-info" hidden><span id="public-status" class="status"></span><span id="public-time"></span></div>
+      <dl id="public-metrics" class="public-metrics" aria-label="Public website test measurements" hidden></dl>
+      <div id="public-products" class="public-products" aria-label="Products from the Allbirds public catalog" hidden></div>
+      <div id="public-cases" class="public-cases" aria-label="Public website test evidence" hidden></div>
+    </section>
     <section class="run-overview" aria-label="Run overview"><div class="run-state"><span id="run-state" class="status state-idle">No run yet</span><span id="run-time">Ready when you are</span><button id="refresh-state" type="button" class="refresh-button">Refresh</button></div><div class="counts"><div><span>Passed</span><strong id="passed-count">—</strong></div><div><span>Failed</span><strong id="failed-count">—</strong></div><div><span>Remaining</span><strong id="remaining-count">—</strong></div></div></section>
     <div class="progress-track" aria-hidden="true"><div id="progress-fill"></div></div>
     <div class="workspace">

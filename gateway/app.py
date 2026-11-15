@@ -111,7 +111,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
                                for p in profiles.values()):
         raise RuntimeError("Production configuration cannot use mock company profiles or demo connectors")
     store = Store(config.db_path if config.demo else ":memory:")
-    factories = {**demo_factories(store), "http": http_factory}
+    from .commerce.allbirds_public import allbirds_public_factory
+    factories = {**demo_factories(store), "http": http_factory, "allbirds_public": allbirds_public_factory}
     unsupported = sorted({f"{p.tenant_id}:{c.id} ({c.kind})" for p in profiles.values()
                           for c in p.connectors if c.kind not in factories})
     try:

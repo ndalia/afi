@@ -3,8 +3,14 @@
 Implemented in `gateway/commerce/`. This is the boundary between the gateway's
 authorization/execution service and a company's own systems. It is local
 reference code: the connectors that exist today are the local mock fixture and
-the generic `http` kind, and nothing here proves the guarantees of a real
-provider.
+the generic `http` kind, and the fixed `allbirds_public` catalog reader. The latter
+has been tested against the live public website but supplies no private account or
+mutation authority; no live-provider write guarantee is established.
+
+The `allbirds_public` kind is credential-free and restricted to `products.search`.
+It does not accept custom URLs, credentials or write roles. `Product.inventory` is
+nullable when the source does not publish a stock quantity; existing providers
+continue to return a quantity when known. See the [public test guide](local-login-lab.md#test-a-real-public-company).
 
 ## Roles and per-tenant bindings
 

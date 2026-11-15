@@ -88,7 +88,7 @@ class ScenarioRuns:
             with self.lock:
                 if not result.get('cases') or not all(c.get('status') in {'passed', 'failed', 'skipped'} for c in result['cases']):
                     raise ValueError('The scenario runner did not finish its checks')
-                for key in ('cases', 'summary', 'metrics', 'business', 'auth_mode'):
+                for key in ('cases', 'summary', 'metrics', 'business', 'auth_mode', 'source'):
                     if key in result:
                         self.run[key] = result[key]
                 cases = self.run['cases']
@@ -109,7 +109,7 @@ class ScenarioRuns:
             self.thread.join(timeout=20)
 
 
-def install_lab_routes(app, identity, runs, business_url, admin_token):
+def install_lab_routes(app, identity, runs, business_url, admin_token, public_runs=None):
     def operator(request, permission=OperatorPermission.VIEWER):
         peer = request.client.host if request.client else ''
         host = request.url.hostname
@@ -177,3 +177,21 @@ def install_lab_routes(app, identity, runs, business_url, admin_token):
             return response({**data, 'source': 'Current local fixture merchant', 'run_id': None})
         except (httpx.HTTPError, ValueError):
             raise HTTPException(503, detail='The fictional merchant is unavailable; restart the local lab') from None
+
+    @app.get('/lab/api/public-state', include_in_schema=False)
+    def public_state(request: Request):
+        operator(request)
+        run = public_runs.view() if public_runs else None
+        return response({'available': public_runs is not None, 'running': bool(run and run['status'] == 'running'), 'run': run})
+
+    @app.post('/lab/api/public-runs', include_in_schema=False)
+    def public_start(request: Request, body: EmptyRequest):
+        operator(request, OperatorPermission.REVIEWER)
+        if public_runs is None:
+            raise HTTPException(503, detail='Restart with scripts/login_lab.py to enable public catalog testing')
+        last = public_runs.view()
+        if last and last.get('finished_at'):
+            finished = datetime.fromisoformat(last['finished_at'])
+            if (datetime.now(timezone.utc) - finished).total_seconds() < 30:
+                raise HTTPException(429, detail='Wait 30 seconds between live public catalog tests', headers={'Retry-After': '30'})
+        return response(public_runs.start(), 202)

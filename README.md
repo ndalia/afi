@@ -8,6 +8,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **One-click local testing:** Open [Scenario lab](http://localhost:8040/lab) after `python scripts/login_lab.py`, sign in as the test operator, and select **Run all scenarios**. Inspect the [mock business website](http://localhost:8040/mock-business) and each scenario’s receipts, cache counters and failure evidence.
 
+**Real public-data test:** In the same dashboard, choose **Test Allbirds public catalog** for live product results through MCP and a measured cache check. This is an unaffiliated, read-only public website test with no customer account access or actions.
+
 **Try the complete local login flow:** [Keycloak login and delegation lab](docs/local-login-lab.md) starts a dedicated provider, PostgreSQL ledger, AFI and a separate fixture merchant.
 
 **Hosted staging:** [Keycloak, HTTPS and AFI deployment](deploy/hosted/README.md). The bundle is prepared; cloud hosting and DNS selection are still pending.

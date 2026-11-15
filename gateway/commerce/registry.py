@@ -86,7 +86,7 @@ class TenantConnectors:
             if not connector.enabled:
                 status[connector.id] = "disabled"
                 continue
-            if connector.kind != "demo" and not credential:
+            if connector.kind not in {"demo", "allbirds_public"} and not credential:
                 status[connector.id] = "missing_credentials"
                 continue
             instance = factories[connector.kind](connector, credential)

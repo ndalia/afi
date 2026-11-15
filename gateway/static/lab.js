@@ -2,6 +2,7 @@
 
 const lab = { session: null, available: false, run: null, running: false, selected: null,
   rows: new Map(), timer: null, fetching: false, submitting: false, stopped: false };
+const publicLab = { available: false, run: null, running: false, fetching: false, submitting: false, timer: null };
 const el = (id) => document.getElementById(id);
 const states = new Set(["running", "passed", "failed", "skipped", "completed", "pending", "idle"]);
 const labels = { running: "Running", passed: "Passed", failed: "Failed", skipped: "Skipped", completed: "Completed", pending: "Pending", idle: "No run yet" };
@@ -47,12 +48,14 @@ async function request(path, options = {}) {
 function signedOut() {
   lab.session = null;
   lab.available = false;
+  publicLab.available = false;
   el("sign-in").hidden = false;
   updateControl();
 }
 
 function updateControl() {
   el("run-all").disabled = !lab.session || !lab.available || lab.running || lab.submitting;
+  updatePublicControl();
   el("run-button-label").textContent = lab.submitting ? "Starting run…" : lab.running ? "Scenarios running…" : lab.run ? "Run scenarios again" : "Run all scenarios";
 }
 
@@ -220,11 +223,153 @@ async function startRun() {
 }
 
 el("run-all").addEventListener("click", startRun);
-el("refresh-state").addEventListener("click", refresh);
+el("refresh-state").addEventListener("click", refreshAll);
 document.addEventListener("visibilitychange", () => {
   clearTimeout(lab.timer);
-  if (!document.hidden) refresh();
+  clearTimeout(publicLab.timer);
+  if (!document.hidden) refreshAll();
 });
-window.addEventListener("pagehide", () => { lab.stopped = true; clearTimeout(lab.timer); });
-window.addEventListener("pageshow", () => { if (lab.stopped) { lab.stopped = false; refresh(); } });
-refresh();
+window.addEventListener("pagehide", () => { lab.stopped = true; clearTimeout(lab.timer); clearTimeout(publicLab.timer); });
+window.addEventListener("pageshow", () => { if (lab.stopped) { lab.stopped = false; refreshAll(); } });
+
+function publicMessage(text, error = false) {
+  el("public-feedback").textContent = text;
+  el("public-feedback").classList.toggle("error", error);
+}
+
+function updatePublicControl() {
+  el("test-public").disabled = !lab.session || !publicLab.available || publicLab.running || publicLab.submitting;
+}
+
+function publicFailed(run) {
+  return run?.status === "failed" || Number(run?.summary?.failed) > 0 || (run?.cases || []).some((item) => item.status === "failed");
+}
+
+function publicSourceLink(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "www.allbirds.com" && !url.port && !url.username && !url.password && !url.search && !url.hash && /^\/products\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname) ? url.href : null;
+  } catch { return null; }
+}
+
+function publicPrice(product) {
+  if (!Number.isFinite(product.price_cents) || product.price_cents < 0 || typeof product.currency !== "string") return "Price not published";
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency: product.currency }).format(product.price_cents / 100); }
+  catch { return "Price not published"; }
+}
+
+function textNode(tag, text, className) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function renderPublic() {
+  const run = publicLab.run;
+  el("public-run-info").hidden = !run;
+  status(el("public-status"), publicFailed(run) ? "failed" : run?.status || "idle");
+  el("public-time").textContent = run ? `${publicLab.running ? "Started" : "Tested"} ${time(run.finished_at || run.started_at)}` : "";
+  el("public-products").replaceChildren();
+  const products = !publicLab.running && !publicFailed(run) && run?.source?.real_public_data === true && Array.isArray(run?.business?.products) ? run.business.products.slice(0, 5) : [];
+  el("public-products").hidden = !products.length;
+  for (const product of products) {
+    const article = document.createElement("article"); article.className = "public-product";
+    const description = document.createElement("div");
+    description.append(textNode("h3", product.name || "Unnamed public product"));
+    if (product.description) description.append(textNode("p", String(product.description).slice(0, 220)));
+    const href = publicSourceLink(run.source.source_links?.[product.id]);
+    if (href) {
+      const link = textNode("a", "View source on Allbirds ↗");
+      link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
+      description.append(link);
+    }
+    const price = document.createElement("div");
+    price.append(textNode("p", publicPrice(product), "public-price"), textNode("p", "Stock quantity not published", "public-inventory"));
+    article.append(description, price); el("public-products").append(article);
+  }
+  el("public-metrics").replaceChildren();
+  const metrics = Object.entries(run?.metrics || {}).filter(([key, value]) => ["network_reads", "cache_hits", "cache_misses", "provider_writes"].includes(key) && Number.isFinite(value));
+  el("public-metrics").hidden = !metrics.length;
+  for (const [key, value] of metrics) {
+    const group = document.createElement("div");
+    group.append(textNode("dt", humanize(key)), textNode("dd", value.toLocaleString()));
+    el("public-metrics").append(group);
+  }
+  const cases = Array.isArray(run?.cases) ? run.cases : [];
+  el("public-cases").hidden = !cases.length;
+  // Preserve open evidence sections across polling updates.
+  const open = new Set([...el("public-cases").querySelectorAll("details[open]")].map((node) => node.dataset.caseId));
+  el("public-cases").replaceChildren();
+  for (const item of cases) {
+    const detail = document.createElement("details"); detail.className = "public-case";
+    detail.dataset.caseId = String(item.id); detail.open = open.has(String(item.id));
+    const heading = document.createElement("summary");
+    const badge = document.createElement("span"); status(badge, item.status);
+    heading.append(badge, textNode("span", item.label || item.id));
+    detail.append(heading, textNode("p", item.summary || "Collecting evidence…"));
+    const evidence = textNode("pre", JSON.stringify(item.evidence || {}, null, 2)); evidence.tabIndex = 0;
+    detail.append(evidence); el("public-cases").append(detail);
+  }
+  updateControl();
+}
+
+function schedulePublic() {
+  clearTimeout(publicLab.timer);
+  if (lab.session && publicLab.running && !document.hidden && !lab.stopped) publicLab.timer = setTimeout(refreshPublic, 800);
+}
+
+async function refreshPublic() {
+  if (publicLab.fetching || lab.stopped || !lab.session) return;
+  publicLab.fetching = true;
+  try {
+    const result = await request("/lab/api/public-state");
+    if (!result || typeof result.available !== "boolean") throw new Error("The public test returned an invalid state.");
+    publicLab.available = result.available;
+    publicLab.run = result.run || null;
+    publicLab.running = Boolean(result.running || publicLab.run?.status === "running");
+    renderPublic();
+    if (!result.available) publicMessage("The public catalog test is unavailable. Refresh after checking the local setup.", true);
+    else if (publicLab.run?.error) publicMessage(publicLab.run.error, true);
+    else if (publicLab.running) publicMessage("Reading the public US catalog and checking AFI’s cache. No account or write request is sent.");
+    else if (publicFailed(publicLab.run)) publicMessage("The live test failed. Inspect its evidence below; no mock products are substituted.", true);
+    else if (publicLab.run) publicMessage("Public catalog test complete. Results are from the test timestamp below; no private access or actions are enabled.");
+    else publicMessage("Ready to test the live public US catalog for “runner”. No API key is needed.");
+  } catch (error) {
+    if (error.status === 401) signedOut();
+    publicMessage(`${error.message || "The live catalog test could not be reached."} Use Refresh to reconnect.`, true);
+  } finally { publicLab.fetching = false; updateControl(); schedulePublic(); }
+}
+
+async function startPublic() {
+  if (!lab.session || !publicLab.available || publicLab.running || publicLab.submitting) return;
+  publicLab.submitting = true;
+  publicLab.run = null;
+  renderPublic();
+  publicMessage("Starting the read-only public catalog test…");
+  let failure = null;
+  try {
+    const result = await request("/lab/api/public-runs", { method: "POST", headers: {
+      "Content-Type": "application/json", "X-CSRF-Token": lab.session.csrf_token || "" }, body: "{}" });
+    publicLab.run = result?.run || result;
+    publicLab.running = true;
+    renderPublic();
+  } catch (error) {
+    if (error.status === 401) signedOut();
+    failure = error.status === 409 ? "Another test run is active. Wait for it to finish, then test the public catalog." : error.message || "The response was lost. Refresh to check whether the test started.";
+  } finally {
+    publicLab.submitting = false;
+    await refreshPublic();
+    if (failure && !publicLab.running) { publicLab.run = null; renderPublic(); publicMessage(failure, true); }
+    updateControl();
+  }
+}
+
+async function refreshAll() {
+  await refresh();
+  await refreshPublic();
+}
+
+el("test-public").addEventListener("click", startPublic);
+refreshAll();

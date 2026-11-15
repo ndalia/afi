@@ -18,7 +18,19 @@ Only the latest run is retained in ignored `data/login-lab/scenarios/latest.json
 
 The dashboard requires a local operator cookie, viewer permission to read and reviewer permission plus CSRF for starting work. Parallel runs, remote Host/client addresses, bearer credentials and arbitrary request fields are refused. The controls are installed only by `gateway.lab:create_app`; they do not exist in the default or hosted production app. The local lab server receives the owner connection through its launcher environment to create/migrate/drop isolated scenario databases; it is never sent to the browser. This extra authority belongs only to the explicit local lab entry point, not the configured production runtime.
 
-Operator login traverses real Keycloak. Automated customer consent steps start from seeded fixture sessions and use the actual delegation endpoints; the dashboard explicitly labels that distinction. Use `/delegate` for the separate manual browser customer-login test. No website-to-MCP compiler, real business integration or cloud hosting is added by this lab.
+Operator login traverses real Keycloak. Automated customer consent steps start from seeded fixture sessions and use the actual delegation endpoints; the dashboard explicitly labels that distinction. Use `/delegate` for the separate manual browser customer-login test. The public catalog test below uses live data, but no website compiler, private business account integration or cloud hosting is added.
+
+## Test a real public company
+
+Open [Scenario lab](http://localhost:8040/lab), sign in as the local operator, and choose **Test Allbirds public catalog**. This independent test retrieves up to five live US storefront results for “runner” through AFI's actual MCP/delegation/cache service. It then sends an equivalent request with a distinct idempotency key and verifies a cached receipt with zero additional website reads. Private-order and return requests must be denied with no source call or write.
+
+This is an **unaffiliated public-data demonstration**, not an Allbirds integration partnership or customer-account connection. The local test identity does not represent an Allbirds customer. Links take you to canonical public product pages. Prices and USD currency are observed from the anonymous storefront; unpublished stock quantity remains null. Results carry their test timestamp and should not be treated as continuously current availability or a checkout quote.
+
+The fixed `allbirds_public` connector permits only public product search. It uses GET `/cart.js` solely to verify anonymous storefront currency and GET `/search/suggest.json` for products, with no credentials, cookies, redirect following or writes. DNS destinations must be public and TLS is pinned to the validated address with hostname verification. Response size and total time are bounded. Live errors are reported as failures; mock data is never substituted.
+
+Each test uses a fresh local PostgreSQL ledger with a 60-second read-cache TTL, captures the public products and receipts, and cleans up its database. Its separate last result lives in ignored `data/login-lab/scenarios/latest-public.json`. The server enforces a 30-second pause between completed live tests. The fictional ten-scenario suite remains separate and does not contact Allbirds. Arbitrary websites, private orders, carts/checkout mutations, purchases and returns are not supported by this public connector.
+
+The source API format follows Shopify's [Predictive Search API](https://shopify.dev/docs/api/ajax/reference/predictive-search). Public website inspection remains a different, read-only evidence tool and does not automatically create this connector for other domains.
 
 ## Start
 

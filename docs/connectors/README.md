@@ -3,10 +3,16 @@
 Provider research and preparation for the single-merchant pilot adapter described in
 [`docs/devin/05-pilot-commerce-adapter.md`](../devin/05-pilot-commerce-adapter.md).
 
-**Status: research only. No provider is selected, no adapter code exists, and nothing here
-was run against a live store or sandbox.** Every provider fact below comes from official
+**Status: the authenticated merchant pilot remains research only. No private Admin API
+adapter is implemented or verified against an authorized store or sandbox.** Every provider fact below comes from official
 documentation and cites the page it came from. None of it has been observed in an actual
 response.
+
+That status concerns the authenticated merchant/Admin API pilot described here.
+There is now a separate [live public Allbirds catalog test](../local-login-lab.md#test-a-real-public-company)
+using the fixed `allbirds_public` read-only connector. It is unaffiliated, requires no
+merchant account, and enables no private orders or writes. It does not satisfy the
+write-enablement gates below.
 
 | Document | Contents |
 | - | - |
