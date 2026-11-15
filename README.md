@@ -8,6 +8,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Try the complete local login flow:** [Keycloak login and delegation lab](docs/local-login-lab.md) starts a dedicated provider, PostgreSQL ledger, AFI and a separate fixture merchant.
 
+**Hosted staging:** [Keycloak, HTTPS and AFI deployment](deploy/hosted/README.md). The bundle is prepared; cloud hosting and DNS selection are still pending.
+
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
 **Expanded product target:** [Company agent behind MCP](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.

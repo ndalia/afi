@@ -1,0 +1,139 @@
+name: afi-hosted
+
+x-afi-image: &afi-image
+  image: afi-hosted:${AFI_IMAGE_TAG:-local}
+  build:
+    context: ../..
+    dockerfile: deploy/hosted/Dockerfile
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: afi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate private deployment configuration first}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d afi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    restart: unless-stopped
+
+  bootstrap:
+    <<: *afi-image
+    profiles: [setup]
+    command: ["python", "scripts/hosted_setup.py", "initialize"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate private deployment configuration first}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Generate private deployment configuration first}
+      AFI_APP_DB_PASSWORD: ${AFI_APP_DB_PASSWORD:?Generate private deployment configuration first}
+      LOGIN_DOMAIN: ${LOGIN_DOMAIN:?Set the login hostname}
+      GATEWAY_DATABASE_URL: postgresql://afi_app_login:${AFI_APP_DB_PASSWORD:?Generate private deployment configuration first}@postgres:5432/afi
+      MAISON_DEMO_OMS_TOKEN: ${FIXTURE_PROVIDER_TOKEN:?Generate private deployment configuration first}
+    volumes:
+      - ./generated/identity.json:/config/identity.json:ro
+      - ./generated/realm.json:/config/realm.json:ro
+      - ./generated/companies:/config/companies:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    restart: "no"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    mem_limit: 1536m
+    command: ["start", "--import-realm", "--http-enabled=true", "--proxy-headers=xforwarded"]
+    environment:
+      KC_HOSTNAME: https://${LOGIN_DOMAIN:?Set the login hostname}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Generate private deployment configuration first}
+      KC_BOOTSTRAP_ADMIN_USERNAME: afi-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Generate private deployment configuration first}
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx768m
+    volumes:
+      - ./generated/realm.json:/opt/keycloak/data/import/afi-realm.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend, frontend]
+    restart: unless-stopped
+
+  merchant:
+    <<: *afi-image
+    command: ["python", "scripts/hosted_setup.py", "provider"]
+    environment:
+      FIXTURE_PROVIDER_TOKEN: ${FIXTURE_PROVIDER_TOKEN:?Generate private deployment configuration first}
+      FIXTURE_ADMIN_TOKEN: ${FIXTURE_ADMIN_TOKEN:?Generate private deployment configuration first}
+    volumes:
+      - merchant_data:/app/data
+    networks: [backend]
+    restart: unless-stopped
+
+  gateway:
+    <<: *afi-image
+    environment:
+      GATEWAY_DEMO: "false"
+      GATEWAY_MCP_ENABLED: "true"
+      GATEWAY_DATABASE_URL: postgresql://afi_app_login:${AFI_APP_DB_PASSWORD:?Generate private deployment configuration first}@postgres:5432/afi
+      GATEWAY_IDENTITY_CONFIG: /config/identity.json
+      GATEWAY_COMPANY_CONFIG: /config/companies
+      AFI_OIDC_CLIENT_SECRET: ${AFI_OIDC_CLIENT_SECRET:?Generate private deployment configuration first}
+      MAISON_DEMO_OMS_TOKEN: ${FIXTURE_PROVIDER_TOKEN:?Generate private deployment configuration first}
+    volumes:
+      - ./generated/identity.json:/config/identity.json:ro
+      - ./generated/companies:/config/companies:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      merchant:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [backend, frontend]
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2.11.9
+    environment:
+      AFI_DOMAIN: ${AFI_DOMAIN:?Set the AFI hostname}
+      LOGIN_DOMAIN: ${LOGIN_DOMAIN:?Set the login hostname}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      gateway:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    networks:
+      frontend:
+        aliases:
+          - ${AFI_DOMAIN:?Set the AFI hostname}
+          - ${LOGIN_DOMAIN:?Set the login hostname}
+      backend:
+    restart: unless-stopped
+
+networks:
+  backend:
+    internal: true
+  frontend:
+
+volumes:
+  postgres_data:
+  merchant_data:
+  caddy_data:
+  caddy_config:

@@ -1,8 +1,10 @@
 # Deploy, roll back and restore
 
-Only the local container exists. No hosting, managed database, secret store, TLS terminator or
-registry is selected, so no staging or production procedure is written here; see
-[launch-blockers.md](launch-blockers.md). Nothing in this repository deploys anything.
+The [hosted staging bundle](../../deploy/hosted/README.md) now prepares AFI, Keycloak,
+PostgreSQL and TLS on one Docker host. Cloud hosting, spending budget and DNS names are
+not selected, so no hosted environment has been deployed. Its runbook covers the online
+acceptance journey, private administration and first-business onboarding. The older local
+SQLite procedure below remains specific to the local demo.
 
 ## Local container (exists, CI-checked)
 

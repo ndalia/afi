@@ -10,6 +10,8 @@ These mechanisms have been tested with signed fake-issuer responses, real dispos
 
 Keycloak is the selected provider. The running lab uses a separate `afi-test` realm with published test accounts. Keep that realm local. For hosted AFI, create a separate realm and web client with these settings:
 
+The [hosted staging bundle](../deploy/hosted/README.md) generates this separate realm, unique credentials, a private fixture merchant and TLS routing. Its image, bootstrap and production-mode services have been checked locally; online deployment is pending cloud and DNS selection.
+
 | Setting | Hosted value |
 | --- | --- |
 | Issuer | `https://YOUR-LOGIN-HOST/realms/afi` |
