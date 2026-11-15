@@ -4,7 +4,25 @@
 
 AFI now implements OIDC authorization-code login with PKCE, verified RS256 ID tokens, browser-bound single-use state/nonce, durable server-side sessions, local account mappings, registered agent clients, customer consent, scoped opaque agent credentials, and revocation checks across reads, cache, replay, approval and worker dispatch. PostgreSQL stores deployed identity/session/grant state. The default fixture demo remains available.
 
-These mechanisms have been tested with signed fake-issuer responses and real disposable PostgreSQL databases. No existing customer identity provider has been configured or logged into yet. They do not by themselves establish that AFI is production-ready or authorized to access a merchant account.
+These mechanisms have been tested with signed fake-issuer responses, real disposable PostgreSQL databases, and an actual local Keycloak browser login. The [repeatable login lab](local-login-lab.md) verifies consent, MCP requests, operator approval, a separate fixture merchant's verified result, and revocation. Hosted login and a real merchant account remain unconfigured.
+
+## Selected provider: Keycloak
+
+Keycloak is the selected provider. The running lab uses a separate `afi-test` realm with published test accounts. Keep that realm local. For hosted AFI, create a separate realm and web client with these settings:
+
+| Setting | Hosted value |
+| --- | --- |
+| Issuer | `https://YOUR-LOGIN-HOST/realms/afi` |
+| Client ID | `afi-web` |
+| Client authentication | On; store the secret using `AFI_OIDC_CLIENT_SECRET` |
+| Standard authorization-code flow | On |
+| PKCE method | S256 |
+| Implicit flow / direct access grants | Off |
+| Valid redirect URI | Exact `https://YOUR-AFI-HOST/auth/callback` |
+| Web origin | Exact `https://YOUR-AFI-HOST` |
+| ID-token signing algorithm | RS256 |
+
+Use the JSON example below with these values and provision verified Keycloak user IDs as subjects. AFI membership remains in its own account mappings. Configure Keycloak with HTTPS, a fixed hostname and durable database, following the [official production guide](https://www.keycloak.org/server/configuration-production) and [client administration guide](https://www.keycloak.org/docs/latest/server_admin/index.html#_oidc_clients). Hosting and domain selection are still needed before this can be deployed.
 
 Customer agent credentials are application-specific opaque bearer keys, issued once after explicit consent and stored only as digests. They are **not** an OAuth authorization-server implementation. The MCP transport accepts them through the same service, but standards-based MCP OAuth discovery/authorization interoperability remains a separate integration gate. Incoming identity-provider tokens are never forwarded to business connectors.
 

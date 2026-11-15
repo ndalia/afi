@@ -1,6 +1,6 @@
 {
-  "issuer": "https://YOUR-EXISTING-IDENTITY-PROVIDER.example",
-  "client_id": "YOUR-AFI-LOGIN-CLIENT-ID",
+  "issuer": "https://YOUR-LOGIN-HOST.example/realms/afi",
+  "client_id": "afi-web",
   "client_secret_ref": "AFI_OIDC_CLIENT_SECRET",
   "public_origin": "https://afi.YOUR-BUSINESS.example",
   "session_seconds": 28800,

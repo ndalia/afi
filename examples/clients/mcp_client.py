@@ -46,6 +46,8 @@ async def run(args, token):
             else:
                 request = ({"capability": "products.search", "input": {"query": args.query}}
                            if args.scenario == "search" else
+                           {"capability": "returns.create", "input": {"order_id": args.order, "reason": args.reason}}
+                           if args.scenario == "return" else
                            {"capability": "orders.track", "input": {"order_id": args.order}})
                 request["constraints"] = {"max_fee_cents": 0}
                 result = structured(await client.call_tool("afi_request", {
@@ -61,7 +63,8 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--key", help="Stable key for one logical submission; reuse with the exact payload")
     action.add_argument("--intent", help="Read the existing intent without submitting another request")
-    parser.add_argument("--scenario", choices=("search", "track"), default="track")
+    parser.add_argument("--scenario", choices=("search", "track", "return"), default="track")
+    parser.add_argument("--reason", default="Wrong item")
     parser.add_argument("--query", default="serum")
     parser.add_argument("--order", default="ord_1001")
     args = parser.parse_args()
