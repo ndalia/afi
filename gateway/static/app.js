@@ -849,6 +849,7 @@ async function initializeAuthentication() {
     const config = await response.json();
     if (!["demo", "oidc"].includes(config.mode)) throw new Error("Sign-in configuration is invalid.");
     state.authMode = config.mode;
+    $("local-lab-link").hidden = config.local_lab_url !== "/lab";
     const oidc = config.mode === "oidc";
     $("credential-sign-in").hidden = oidc;
     $("identity-sign-in").hidden = !oidc;

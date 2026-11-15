@@ -43,7 +43,8 @@ class IdentityResponseHeaders:
 def install_identity_routes(app: FastAPI, identity, profiles):
     @app.get("/v1/auth/config", tags=["Authentication"])
     def auth_config():
-        return {"mode": "oidc" if identity else "demo",
+        return {**({"local_lab_url": "/lab"} if getattr(app.state, "local_lab", False) else {}),
+                "mode": "oidc" if identity else "demo",
                 "operator_login_url": "/auth/login?role=operator" if identity else None,
                 "customer_login_url": "/auth/login?role=customer" if identity else None}
 

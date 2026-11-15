@@ -33,7 +33,15 @@ def create_app():
     _local_database(database)
     if migration:
         _local_database(migration)
-    for profile in load_profiles(company).values():
+    scenario_owner = os.environ.get("AFI_LAB_SCENARIO_OWNER_URL") or None
+    if scenario_owner:
+        _local_database(scenario_owner)
+        from psycopg.conninfo import conninfo_to_dict
+        owner_info, app_info = map(conninfo_to_dict, (scenario_owner, database))
+        if any(owner_info.get(key) != app_info.get(key) for key in ("host", "port", "dbname")):
+            raise ValueError("Scenario owner access must belong to the same local lab database")
+    profiles = load_profiles(company)
+    for profile in profiles.values():
         if profile.environment != "sandbox":
             raise ValueError("The login lab accepts sandbox company profiles only")
         for connector in profile.connectors:
@@ -70,6 +78,11 @@ def create_app():
         pool.close()
         raise
     original_lifespan = app.router.lifespan_context
+    from .lab_routes import ScenarioRuns, install_lab_routes
+    runs = ScenarioRuns(scenario_owner, database, "data/login-lab/scenarios/latest.json") if scenario_owner else None
+    profile = profiles.get("maison_demo")
+    business_url = str(profile.connectors[0].settings["base_url"]) if profile and profile.connectors else None
+    install_lab_routes(app, identity, runs, business_url, os.environ.get("AFI_LAB_PROVIDER_ADMIN_TOKEN"))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -77,9 +90,12 @@ def create_app():
             async with original_lifespan(app):
                 yield
         finally:
+            if runs:
+                runs.close()
             pool.close()
 
     app.router.lifespan_context = lifespan
+    app.state.local_lab = True
     app.title = "AFI local login lab"
     app.description = "Local Keycloak sign-in with fictional commerce. No real business transactions."
 

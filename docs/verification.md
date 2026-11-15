@@ -1,5 +1,17 @@
 # Verification report
 
+## Local mock business and scenario dashboard — 2026-11-15
+
+On `codex/afi-local-scenario-lab`, the full suite passed: **549 tests, 512 passed, 37 skipped**. The scenario acceptance test uses a fresh PostgreSQL database and an independently running HTTP merchant. It verifies cleanup of its own database rather than comparing cluster-wide database lists, which would race with concurrent local runs.
+
+Actual browser verification traversed Keycloak operator login, opened `/lab` from the operator console, ran all ten scenarios, inspected cache evidence, and browsed the resulting merchant snapshot at `/mock-business`. The first run and a fresh repeat run both passed all ten checks. Restarting the launcher retained the prior report; reauthentication was required because setup reprovisions the test accounts. Catalog search and return-record inspection worked in the mock business UI.
+
+The cache scenario proved two distinct intents made one product provider call, with authoritative/cached receipts respectively. A one-second test TTL expired and triggered a fresh read. The completed run showed two provider writes, two matching merchant return records, no unresolved operations, and the prepared revoked operation settled as denied. The lost-response case passed only after authoritative reconciliation, without another create. Tenant isolation, resource denial, a provider503, idempotency409 and HTTP/MCP403 after revocation were checked against actual service state.
+
+Local control-route tests cover operator authentication, CSRF, reviewer permission, tenant/Host restrictions, rejecting bearer fallback and arbitrary inputs, concurrent-run rejection, retained evidence, and failure reporting. The default gateway does not install the lab routes. The fictional provider's snapshot/stats endpoints require its admin credential and dashboard reads do not inflate connector counters. The exported production OpenAPI remained unchanged.
+
+The operator login is real local Keycloak; automated customer sessions inside scenarios are explicitly seeded fixtures. Browser customer login remains the separate manual `/delegate` flow. Scenario merchant data is captured before its temporary process/database are cleaned up; only the latest report/snapshot is retained. No website compiler, real business connector or hosted environment was tested or added in this change.
+
 ## Hosted staging preparation — 2026-11-14
 
 On `codex/afi-hosted-keycloak`, the production dependency image built successfully. Docker Compose and Caddy configuration validation passed. Final topology checks confirmed only the edge proxy publishes ports80/443, the AFI runtime receives no database-owner credential, and Keycloak uses `start` rather than development mode.

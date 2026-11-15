@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Scenario lab · AFI</title>
+  <link rel="stylesheet" href="/static/lab.css">
+  <script src="/static/lab.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to scenarios</a>
+  <header class="topbar">
+    <a class="brand" href="/lab" aria-label="AFI scenario lab"><span class="brand-mark">A</span><strong>AFI</strong><span class="brand-divider"></span><span>Scenario lab</span></a>
+    <nav aria-label="Workspace"><a href="/mock-business">Mock business</a><a href="/">Operator console <span aria-hidden="true">↗</span></a></nav>
+  </header>
+  <main id="main">
+    <div class="page-heading"><div><p class="eyebrow"><span class="local-dot" aria-hidden="true"></span> LOCAL TEST ENVIRONMENT</p><h1>Integration scenarios</h1><p class="intro">Run AFI against an isolated fictional merchant. Inspect the evidence at every step.</p></div><div class="run-controls"><button id="run-all" type="button" disabled><span id="run-button-label">Run all scenarios</span><span aria-hidden="true">↗</span></button><p>Fresh fixture data on every run.</p></div></div>
+    <div id="feedback" class="feedback" role="status" aria-live="polite">Connecting to the local lab…</div>
+    <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title" hidden><div><h2 id="sign-in-title">Sign in as the operator</h2><p>Use your local Keycloak operator account, then open Scenario lab again.</p></div><a class="button" href="/auth/login?role=operator">Continue with Keycloak</a></section>
+    <section class="run-overview" aria-label="Run overview"><div class="run-state"><span id="run-state" class="status state-idle">No run yet</span><span id="run-time">Ready when you are</span><button id="refresh-state" type="button" class="refresh-button">Refresh</button></div><div class="counts"><div><span>Passed</span><strong id="passed-count">—</strong></div><div><span>Failed</span><strong id="failed-count">—</strong></div><div><span>Remaining</span><strong id="remaining-count">—</strong></div></div></section>
+    <div class="progress-track" aria-hidden="true"><div id="progress-fill"></div></div>
+    <div class="workspace">
+      <section class="scenario-section" aria-labelledby="scenario-heading"><div class="section-heading"><h2 id="scenario-heading">Scenarios</h2><span id="scenario-count">No results yet</span></div><div class="table-heading" aria-hidden="true"><span>Scenario</span><span>Result</span><span>Time</span></div><div id="scenario-list" class="scenario-list" role="list"><div class="empty-state"><span class="empty-symbol" aria-hidden="true">↗</span><h3>No scenario results yet</h3><p>Cache hits, exact approvals, provider failures and revocation—tested through AFI’s actual execution path.</p></div></div></section>
+      <aside class="evidence-panel" aria-labelledby="evidence-heading"><div class="section-heading"><h2 id="evidence-heading">Evidence</h2><span class="small-label">FROM THE RUN</span></div><div id="evidence-empty" class="evidence-empty"><span aria-hidden="true">[ ]</span><p>Select a scenario to see its assertions, receipts and provider records.</p></div><div id="evidence-content" hidden><div class="evidence-title"><span id="evidence-status" class="status"></span><span id="evidence-duration"></span></div><h3 id="evidence-label"></h3><p id="evidence-summary"></p><pre id="evidence-json" tabindex="0" aria-label="Scenario evidence"></pre></div></aside>
+    </div>
+    <section id="metrics-section" class="metrics-section" aria-labelledby="metrics-heading" hidden><div class="section-heading"><h2 id="metrics-heading">Observed infrastructure</h2><span class="small-label">MEASURED, NOT SIMULATED</span></div><dl id="metrics" class="metrics"></dl></section>
+    <section class="scope-note"><div><h2>What this run exercises</h2><p>Real AFI authorization, scoped caching, the execution ledger and a separate fixture merchant. Automated customer steps use seeded test sessions; they do not repeat the browser’s Keycloak login.</p></div><a id="view-business" href="/mock-business">View mock business <span aria-hidden="true">→</span></a></section>
+    <footer><span>AFI · Local integration lab</span><span>No real customers, payments or business actions.</span></footer>
+  </main>
+</body>
+</html>

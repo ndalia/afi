@@ -88,6 +88,31 @@ class FakeProviderTests(TestCase):
     def provider_returns(self):
         return self.admin.get("/_admin/returns").raise_for_status().json()
 
+    def test_admin_snapshot_requires_authority_and_does_not_count_as_connector_work(self):
+        for route in ("/_admin/stats", "/_admin/snapshot"):
+            self.assertEqual(httpx.get(self.base_url + route).status_code, 401)
+            self.assertEqual(httpx.get(self.base_url + route, headers={"Authorization": "Bearer tok-maison"}).status_code, 401)
+        before = self.admin.get("/_admin/stats").raise_for_status().json()
+        snapshot = self.admin.get("/_admin/snapshot", params={"tenant_id": "maison_demo"}).raise_for_status().json()
+        self.assertTrue(snapshot["products"])
+        self.assertTrue(snapshot["orders"])
+        self.assertEqual(snapshot["returns"], [])
+        self.assertTrue(all(row["tenant_id"] == "maison_demo" for table in ("products", "orders") for row in snapshot[table]))
+        self.assertEqual(snapshot["stats"], before)
+        self.assertEqual(self.admin.get("/_admin/stats").json(), before)
+
+    def test_stats_count_failed_calls_and_snapshot_shows_independent_effect(self):
+        self.fault("search_products", "unavailable")
+        with self.assertRaises(VerificationUnavailable):
+            self.reader.search_products(ALICE, ProductQuery("daily", 5000))
+        # A committed provider record and its call count are independent evidence.
+        self.writer.create_return(ALICE, request())
+        snapshot = self.admin.get("/_admin/snapshot").raise_for_status().json()
+        self.assertEqual(snapshot["stats"]["calls"]["search_products"], 1)
+        self.assertEqual(snapshot["stats"]["calls"]["create_return"], 1)
+        self.assertEqual(len(snapshot["returns"]), 1)
+        self.assertEqual(snapshot["returns"][0]["operation_key"], "op_1")
+
     def test_reads_drop_provider_fields_and_stay_in_tenant_and_customer_scope(self):
         products = self.reader.search_products(ALICE, ProductQuery("daily", 5000))
         self.assertEqual([p.name for p in products], ["Gentle Cleanser"])

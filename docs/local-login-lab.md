@@ -4,6 +4,22 @@ This lab runs a real Keycloak OIDC authorization-code flow with PKCE, PostgreSQL
 
 All accounts, customer orders and merchant writes here are test fixtures. This is an isolated localhost setup. It does not configure a production identity provider, purchase anything, issue a refund, or connect private systems belonging to a public website.
 
+## One-click scenario dashboard
+
+Run `python scripts/login_lab.py`, then open [Scenario lab](http://localhost:8040/lab). The launcher starts the dedicated Colima runtime automatically when needed; other Docker contexts are left alone. Sign in through Keycloak as the test operator below. After the callback, choose **Scenario lab** in the operator console, then **Run all scenarios**.
+
+Ten checks run automatically: delegated MCP discovery/read, cold read and cache hit, cache expiry, resource/tenant isolation, provider outage, revocation before dispatch, exact approval and verified write, idempotent replay/conflict, lost write response with reconciliation, and revocation of cached access. Select a result to inspect its actual receipt, request IDs, error status and provider-call evidence. Failed assertions are displayed as failures.
+
+Every run uses a fresh PostgreSQL database and a separate temporary merchant process. The run captures the merchant's actual records, then removes its own temporary services/data. Your existing login-lab merchant, intents and consents are not reset. Cache expiry uses a one-second TTL in this isolated test app; the normal lab's default remains 30 seconds. Current authorization and ownership checks still precede cache use.
+
+Choose **View mock business** after a run to browse its recorded catalog, orders and returns. The [mock business](http://localhost:8040/mock-business) without a run ID instead shows the persistent local merchant. Catalog search, customer filtering and record inspection are read-only. Scenario snapshots are evidence captured from the independent provider before cleanup, not a second live business system.
+
+Only the latest run is retained in ignored `data/login-lab/scenarios/latest.json` (mode0600), including after a page refresh or service restart. Older run links stop resolving after another run replaces the result. The dashboard shows observed cache and provider counters, with the full journey events under approval/reconciliation evidence.
+
+The dashboard requires a local operator cookie, viewer permission to read and reviewer permission plus CSRF for starting work. Parallel runs, remote Host/client addresses, bearer credentials and arbitrary request fields are refused. The controls are installed only by `gateway.lab:create_app`; they do not exist in the default or hosted production app. The owner connection is kept in the launcher process environment solely to create/migrate/drop isolated scenario databases; it is never sent to the browser.
+
+Operator login traverses real Keycloak. Automated customer consent steps start from seeded fixture sessions and use the actual delegation endpoints; the dashboard explicitly labels that distinction. Use `/delegate` for the separate manual browser customer-login test. No website-to-MCP compiler, real business integration or cloud hosting is added by this lab.
+
 ## Start
 
 Install Python 3.11+, Docker CLI and a running Docker-compatible engine. Use the same Python environment as AFI:

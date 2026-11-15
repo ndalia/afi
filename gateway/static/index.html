@@ -9,7 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%2311272b'/%3E%3Cpath d='M13 35V22a11 11 0 0 1 22 0v13M20 35V23a4 4 0 0 1 8 0v12' fill='none' stroke='%2395ddc7' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/demo.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=local-lab-1" defer></script>
 </head>
 <body class="signed-out">
   <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title">
@@ -51,6 +51,7 @@
     </nav>
     <div class="sidebar-bottom">
       <a class="docs-link" href="/docs" target="_blank" rel="noopener">API reference <span aria-hidden="true">↗</span></a>
+      <a class="docs-link" id="local-lab-link" href="/lab" hidden>Scenario lab <span aria-hidden="true">↗</span></a>
       <div class="environment" id="environment-card"><span class="environment-dot"></span><span><span id="environment-name">Local development</span><small id="environment-detail">Mock commerce connector</small></span></div>
       <div class="operator"><span class="operator-avatar" id="operator-avatar" aria-hidden="true">OP</span><span><span id="operator-name">Operator</span><small id="operator-mode">Signed in</small></span><button id="sign-out" type="button" class="inline-button sign-out">Sign out</button></div>
     </div>

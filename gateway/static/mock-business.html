@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maison · Mock business</title>
+  <link rel="stylesheet" href="/static/mock-business.css">
+  <script src="/static/mock-business.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#workspace">Skip to business records</a>
+  <header class="masthead">
+    <a class="wordmark" href="/mock-business" aria-label="Maison mock business">maison<span>DEMO STORE</span></a>
+    <nav aria-label="AFI navigation"><a href="/lab">Scenario dashboard</a><a href="/">Operator console ↗</a></nav>
+  </header>
+  <main id="workspace">
+    <div class="intro"><div><p class="eyebrow">FICTIONAL BUSINESS · LOCAL TEST DATA</p><h1>The merchant side.</h1><p>Browse the catalog and inspect the orders and returns AFI works with.</p></div><button id="refresh" type="button">Refresh records <span aria-hidden="true">↻</span></button></div>
+    <div class="provenance" role="status"><span class="dot" aria-hidden="true"></span><span id="source">Loading merchant records…</span><span id="updated"></span></div>
+    <div id="error" class="notice" role="alert" hidden></div>
+    <section id="sign-in" class="notice" hidden><h2>Sign in to inspect the mock business</h2><p>Use your local operator account to view fixture records.</p><a class="button" href="/auth/login?role=operator">Continue with Keycloak</a></section>
+    <div id="business" hidden>
+      <div class="workspace-controls"><nav class="tabs" aria-label="Business records"><button type="button" class="active" data-view="products" aria-pressed="true">Catalog <span id="products-count">0</span></button><button type="button" data-view="orders" aria-pressed="false">Orders <span id="orders-count">0</span></button><button type="button" data-view="returns" aria-pressed="false">Returns <span id="returns-count">0</span></button></nav><label class="search"><span class="sr-only">Search business records</span><input id="search" type="search" placeholder="Search products, orders, returns…" autocomplete="off"></label></div>
+      <section id="products-view" class="view" aria-label="Product catalog"><div class="section-title"><h2>Everyday essentials</h2><p>Fictional products. No checkout or payment.</p></div><div id="products" class="products"></div></section>
+      <section id="orders-view" class="view" aria-label="Customer orders" hidden><div class="section-title"><h2>Customer orders</h2><label>Customer <select id="customer-filter"><option value="">All fixture customers</option></select></label></div><div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Details</th></tr></thead><tbody id="orders"></tbody></table></div></section>
+      <section id="returns-view" class="view" aria-label="Merchant returns" hidden><div class="section-title"><h2>Recorded returns</h2><p>These records come from the separate fixture merchant.</p></div><div class="table-wrap"><table><thead><tr><th>Return</th><th>Order</th><th>Customer</th><th>Status</th><th>Details</th></tr></thead><tbody id="returns"></tbody></table></div></section>
+      <p id="empty" class="empty" hidden>No records match your filters.</p>
+      <aside class="explanation"><span class="explanation-mark" aria-hidden="true">↳</span><div><h2>Evidence lives here.</h2><p>A successful AFI action must match a record in this merchant's database. A pending approval or an uncertain response is not a completed return.</p><a id="back-to-run" href="/lab">Run the AFI scenarios →</a></div></aside>
+    </div>
+  </main>
+  <footer><span>maison / local fixture merchant</span><span>No real orders, refunds, shipping labels, or money.</span></footer>
+  <dialog id="record-dialog" aria-labelledby="record-title"><div class="dialog-heading"><div><p class="eyebrow">MERCHANT RECORD</p><h2 id="record-title">Record details</h2></div><button id="close-record" type="button" class="quiet" aria-label="Close record details">×</button></div><pre id="record-json" tabindex="0"></pre><p class="record-note">Read-only fixture data from the merchant snapshot.</p></dialog>
+</body>
+</html>

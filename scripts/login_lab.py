@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -57,6 +58,15 @@ def wait_http(url, timeout=120):
     raise RuntimeError(f"Service did not become ready: {url}")
 
 
+def ensure_runtime(context):
+    if docker(context, "info", check=False).returncode:
+        if context != "colima-afi-e2e" or not shutil.which("colima"):
+            raise RuntimeError("Start your selected Docker engine, then run this launcher again")
+        print("Starting the dedicated local AFI container runtime…", flush=True)
+        subprocess.run(["colima", "start", "--profile", "afi-e2e", "--cpus", "2", "--memory", "3",
+                        "--disk", "20", "--activate=false", "--ssh-config=false", "--mount", "none"], check=True)
+
+
 def setup(context):
     import psycopg
     from psycopg import conninfo, sql
@@ -66,6 +76,8 @@ def setup(context):
     from gateway.identity.store import SQLIdentityStore
     from gateway.persistence.engine_store import open_engine_store
     from gateway.persistence.migrate import migrate
+
+    ensure_runtime(context)
 
     DATA.mkdir(parents=True, exist_ok=True)
     DATA.chmod(0o700)
@@ -152,8 +164,12 @@ def run(context):
             except OSError:
                 raise RuntimeError(f"Port {port} is in use; stop the previous AFI lab process first") from None
     state, database, company = setup(context)
+    from psycopg.conninfo import make_conninfo
+    owner = make_conninfo(host="127.0.0.1", port=55440, dbname="afi_login_lab",
+                          user="afi_lab_owner", password=state["owner_password"])
     env = {**os.environ, "AFI_LAB_DATABASE_URL": database, "AFI_LAB_COMPANY_CONFIG": company,
-           "MAISON_DEMO_OMS_TOKEN": state["provider_token"]}
+           "MAISON_DEMO_OMS_TOKEN": state["provider_token"], "AFI_LAB_SCENARIO_OWNER_URL": owner,
+           "AFI_LAB_PROVIDER_ADMIN_TOKEN": state["provider_admin"]}
     children = []
     logs = []
     try:
@@ -168,7 +184,8 @@ def run(context):
             children.append(subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=log))
         wait_http("http://localhost:8041/docs", timeout=20)
         wait_http("http://localhost:8040/healthz", timeout=20)
-        print("AFI login lab ready: http://localhost:8040 and http://localhost:8040/delegate", flush=True)
+        print("AFI test dashboard: http://localhost:8040/lab", flush=True)
+        print("Mock business: http://localhost:8040/mock-business | Customer consent: http://localhost:8040/delegate", flush=True)
         print("Test accounts and walkthrough: docs/local-login-lab.md. Ctrl-C stops Python services.", flush=True)
         while all(process.poll() is None for process in children):
             time.sleep(.5)

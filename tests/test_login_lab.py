@@ -80,3 +80,20 @@ class LoginLabPostgresTests(PostgresTestCase):
                     self.assertEqual(client.get("/v1/auth/config").json()["mode"], "oidc")
                     self.assertTrue(app.state.identity.oidc.config.local_test_mode)
                 self.assertTrue(app.state.identity.store.database.closed)
+
+
+class LauncherRuntimeTests(TestCase):
+    def test_only_the_dedicated_colima_runtime_is_started_without_switching_context(self):
+        from scripts.login_lab import ensure_runtime
+        with patch('scripts.login_lab.docker', return_value=SimpleNamespace(returncode=1)), patch(
+                'scripts.login_lab.shutil.which', return_value='/usr/local/bin/colima'), patch(
+                'scripts.login_lab.subprocess.run') as command:
+            ensure_runtime('colima-afi-e2e')
+            args = command.call_args.args[0]
+            self.assertIn('afi-e2e', args)
+            self.assertIn('--activate=false', args)
+            self.assertIn('--ssh-config=false', args)
+            command.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, 'selected Docker engine'):
+                ensure_runtime('another-project')
+            command.assert_not_called()

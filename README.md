@@ -6,6 +6,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Sign-in and public testing:** [OIDC login and customer delegation](docs/production-identity.md), [public website inspection](docs/public-website-testing.md). Your actual identity provider still needs to be configured.
 
+**One-click local testing:** Open [Scenario lab](http://localhost:8040/lab) after `python scripts/login_lab.py`, sign in as the test operator, and select **Run all scenarios**. Inspect the [mock business website](http://localhost:8040/mock-business) and each scenario’s receipts, cache counters and failure evidence.
+
 **Try the complete local login flow:** [Keycloak login and delegation lab](docs/local-login-lab.md) starts a dedicated provider, PostgreSQL ledger, AFI and a separate fixture merchant.
 
 **Hosted staging:** [Keycloak, HTTPS and AFI deployment](deploy/hosted/README.md). The bundle is prepared; cloud hosting and DNS selection are still pending.

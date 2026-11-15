@@ -141,6 +141,8 @@ def create_provider_app(db_path: str, tenant_tokens: dict[str, str], admin_token
     db = ProviderDB(db_path)
     db.seed_demo_fixture()
     faults = Faults()
+    calls = {name: 0 for name in ("search_products", "get_order", "order_evidence", "create_return", "find_return")}
+    calls_lock = threading.Lock()
     tenants_by_token = {token: tenant for tenant, token in tenant_tokens.items()}
     app = FastAPI(title="Fake commerce provider (local test double)")
 
@@ -156,6 +158,8 @@ def create_provider_app(db_path: str, tenant_tokens: dict[str, str], admin_token
 
     def injected(operation: str):
         """Faults that replace the response entirely; others are handled by the endpoint."""
+        with calls_lock:
+            calls[operation] += 1
         fault = faults.take(operation)
         if fault and fault.mode == "timeout":
             time.sleep(fault.delay_seconds)
@@ -272,6 +276,26 @@ def create_provider_app(db_path: str, tenant_tokens: dict[str, str], admin_token
     def all_returns():
         with db.tx() as conn:
             return [dict(r) for r in conn.execute("SELECT * FROM returns ORDER BY created_at").fetchall()]
+
+    @app.get("/_admin/stats", dependencies=[Depends(admin)])
+    def operation_stats():
+        with calls_lock:
+            return {"calls": dict(calls)}
+
+    @app.get("/_admin/snapshot", dependencies=[Depends(admin)])
+    def business_snapshot(tenant_id: str | None = None):
+        # The dashboard reads fixture records without contaminating connector call counts.
+        with db.tx() as conn:
+            result = {}
+            for table in ("products", "orders", "returns"):
+                query = f"SELECT * FROM {table}"
+                params = ()
+                if tenant_id is not None:
+                    query += " WHERE tenant_id=?"
+                    params = (tenant_id,)
+                result[table] = [dict(row) for row in conn.execute(query + " ORDER BY id", params).fetchall()]
+        result["stats"] = operation_stats()
+        return result
 
     return app
 
