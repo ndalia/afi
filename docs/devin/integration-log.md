@@ -113,6 +113,12 @@ Engineering gaps that span briefs. None of them needs a human decision.
 | Gap | Owner | State |
 | --- | --- | --- |
 | Contract v2 in `contract.py`/`registry.py`, as ratified in [#7](https://github.com/ndalia/afi/pull/7) | 01 | waits on D1, D7, D8 |
+| Port [#48](https://github.com/ndalia/afi/pull/48)'s `gateway/websites/inspection.py` and tests into Slice A from main; add a persisted tenant-scoped website record (`POST /v1/websites`), a named test-config fixture origin, descriptor fetch through the pinned path, and a per-tenant inspection limit | 11 | open |
+| Absorb [#46](https://github.com/ndalia/afi/pull/46)'s `spec.py` as OpenAPI descriptor analysis (proposals only); drop its standalone app | 11 | open |
+| Re-implement [#46](https://github.com/ndalia/afi/pull/46)'s `check.py` checks as connection checks on a tenant-owned connection; lab reads go through the engine, never direct connector calls or env-var `credential_ref` from the request | 12 | open |
+| Split [#48](https://github.com/ndalia/afi/pull/48)'s delegation rechecks (`_require_delegation`, `grant_id` in the plan hash) into a small `engine.py` PR from main | 02 | open |
+| [#50](https://github.com/ndalia/afi/pull/50) writes `realm.json` (client secret, staging passwords) mode 0644 | 07 | open |
+| [#49](https://github.com/ndalia/afi/pull/49) `gateway/lab.py` name clashes with brief 12; `demo=True` with an injected identity runtime bypasses the demo+identity startup guard | 02 | open |
 
 ## PR tracker
 
@@ -145,3 +151,15 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#39](https://github.com/ndalia/afi/pull/39) per-tenant and global `writes_enabled` kill switch | kill-switch session | #35 | merged |
 | [#42](https://github.com/ndalia/afi/pull/42) request ids on intent events; per-tenant, per-connector provider write budget that holds dispatch | 07 | #39, #40 | merged |
 | [#44](https://github.com/ndalia/afi/pull/44) skip the provider eligibility read while the write budget is spent (the row holds); budget holds added to the "approval expires while held" decision | 07 | #42 | merged |
+
+### Drafts triaged before Wave 1 (2026-11-15)
+
+All five rebase cleanly on main `b8c5c63` and pass the suite against PostgreSQL 16 with no OpenAPI drift. None of them is a Slice A dependency; Slice A lands from main.
+
+| PR | Bot | Depends on | State |
+| --- | --- | --- | --- |
+| [#46](https://github.com/ndalia/afi/pull/46) OpenAPI onboarding prototype | 11, 12 | none | draft; split (`spec.py` → 11, checks → 12), then close |
+| [#47](https://github.com/ndalia/afi/pull/47) optional `/mcp` adapter over the same routes | 09 | none | draft; land after the owner's protocol decision; its integration-log section is not a decision record |
+| [#48](https://github.com/ndalia/afi/pull/48) OIDC sessions, delegation rechecks, website inspection | 02, 11 | #47 | draft; split: inspection → 11, rechecks → 02 from main, identity runtime → 02 after the IdP decision |
+| [#49](https://github.com/ndalia/afi/pull/49) local Keycloak login lab | 02 | #48 | draft; land after fixes and the IdP decision |
+| [#50](https://github.com/ndalia/afi/pull/50) hosted Keycloak staging | 07 | #49 | draft; land after fixes and the hosting decisions |
