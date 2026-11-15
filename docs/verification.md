@@ -1,5 +1,13 @@
 # Verification report
 
+## Hosted staging preparation — 2026-11-14
+
+On `codex/afi-hosted-keycloak`, the production dependency image built successfully. Docker Compose and Caddy configuration validation passed. Final topology checks confirmed only the edge proxy publishes ports80/443, the AFI runtime receives no database-owner credential, and Keycloak uses `start` rather than development mode.
+
+Disposable containers ran the actual hosted bootstrap, migrations and identity provisioning. PostgreSQL confirmed the AFI login role has neither superuser nor RLS-bypass authority and both trusted staging account mappings exist. Keycloak started in production mode against its separate PostgreSQL database. The configured non-demo AFI container also started using the generated identity/company configuration and restricted application role. These containers were removed after verification.
+
+The full regression suite passed: **540 tests, 503 passed, 37 skipped**. Four targeted generation/client tests cover private random credentials, exact OIDC configuration, no overwrite of existing deployment state, hostname validation and HTTPS-only remote bearer transport. Public TLS issuance, hosted browser login and the online business journey remain **unverified** because no cloud project, budget or domains have been selected. This is deployment preparation evidence, not a live deployment result.
+
 ## Local Keycloak login lab — 2026-11-14
 
 On `codex/afi-keycloak-e2e`, Python 3.14.6, Keycloak 26.8.2 and PostgreSQL 17:

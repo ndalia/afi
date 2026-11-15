@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Call AFI's local MCP gateway as an external customer agent.
+"""Call AFI's MCP gateway as an external customer agent.
 
 Install with python -m pip install -e '.[mcp]'. No operator/provider key is used.
 """
@@ -14,12 +14,13 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 
-def local_endpoint(value):
+def gateway_endpoint(value):
     parsed = urlsplit(value)
-    if (parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+    if (not parsed.hostname or parsed.scheme not in {"http", "https"}
+            or (parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"})
             or parsed.username is not None or parsed.password is not None
             or parsed.query or parsed.fragment):
-        raise argparse.ArgumentTypeError("This demo sends credentials only to an explicit localhost HTTP endpoint")
+        raise argparse.ArgumentTypeError("Use HTTPS, or HTTP on localhost, without URL credentials, query or fragment")
     return value
 
 
@@ -59,7 +60,7 @@ async def run(args, token):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", type=local_endpoint, default="http://127.0.0.1:8000/mcp/")
+    parser.add_argument("--url", type=gateway_endpoint, default="http://127.0.0.1:8000/mcp/")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--key", help="Stable key for one logical submission; reuse with the exact payload")
     action.add_argument("--intent", help="Read the existing intent without submitting another request")
@@ -70,7 +71,7 @@ def main():
     args = parser.parse_args()
     token = os.environ.get("AFI_AGENT_TOKEN")
     if not token or "\r" in token or "\n" in token:
-        parser.error("Set AFI_AGENT_TOKEN to a valid local customer-agent bearer token")
+        parser.error("Set AFI_AGENT_TOKEN to a valid customer-delegated bearer token")
     try:
         asyncio.run(run(args, token))
     except Exception as exc:

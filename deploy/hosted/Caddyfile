@@ -1,0 +1,19 @@
+# Access logging is deliberately disabled: OIDC callback query strings contain codes.
+{$AFI_DOMAIN} {
+	reverse_proxy gateway:8000
+}
+
+{$LOGIN_DOMAIN} {
+	@oidc path /realms/afi/* /resources/*
+	handle @oidc {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
+
+# Container-only fixture TLS endpoint; port 8443 is never published on the host.
+https://{$AFI_DOMAIN}:8443 {
+	reverse_proxy merchant:8100
+}
