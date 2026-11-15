@@ -115,7 +115,8 @@ async function createGrant(event) {
   const scopes = [...document.querySelectorAll('#delegation-scopes input:checked')].map((input) => input.value);
   if (!scopes.length) { message("Select at least one permission.", true); return; }
   if (!byID("delegation-confirm").checked) { message("Confirm the selected access before continuing.", true); return; }
-  const resources = byID("delegation-resources").value.split(/[\n,]/).map((id) => id.trim()).filter(Boolean);
+  const resources = byID("delegation-resources").value.split(/[\n,]/).map((id) => id.trim()).filter(Boolean)
+    .map((id) => id.startsWith("order:") ? id : `order:${id}`);
   const body = { client_id: byID("delegation-client").value, scopes, allowed_resources: resources.length ? [...new Set(resources)] : null, expires_in_seconds: Number(byID("delegation-duration").value), consent_version: "afi-v1", confirmed: true };
   const fingerprint = JSON.stringify(body);
   if (delegation.pending && delegation.pending.fingerprint !== fingerprint) {

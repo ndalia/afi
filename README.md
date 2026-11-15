@@ -6,6 +6,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Sign-in and public testing:** [OIDC login and customer delegation](docs/production-identity.md), [public website inspection](docs/public-website-testing.md). Your actual identity provider still needs to be configured.
 
+**Try the complete local login flow:** [Keycloak login and delegation lab](docs/local-login-lab.md) starts a dedicated provider, PostgreSQL ledger, AFI and a separate fixture merchant.
+
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
 **Expanded product target:** [Company agent behind MCP](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.

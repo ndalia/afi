@@ -1,0 +1,43 @@
+{
+  "realm": "afi-test",
+  "displayName": "AFI local login lab (test accounts only)",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": false,
+  "clients": [{
+    "clientId": "afi-lab",
+    "name": "AFI local browser login",
+    "enabled": true,
+    "publicClient": true,
+    "standardFlowEnabled": true,
+    "implicitFlowEnabled": false,
+    "directAccessGrantsEnabled": false,
+    "redirectUris": ["http://localhost:8040/auth/callback"],
+    "webOrigins": ["http://localhost:8040"],
+    "attributes": {"pkce.code.challenge.method": "S256"}
+  }],
+  "users": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "username": "operator",
+      "firstName": "Test",
+      "lastName": "Operator",
+      "email": "operator@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{"type": "password", "value": "AFI-operator-test-only!", "temporary": false}]
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "username": "customer",
+      "firstName": "Test",
+      "lastName": "Customer",
+      "email": "customer@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{"type": "password", "value": "AFI-customer-test-only!", "temporary": false}]
+    }
+  ]
+}

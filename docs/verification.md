@@ -1,5 +1,20 @@
 # Verification report
 
+## Local Keycloak login lab — 2026-11-14
+
+On `codex/afi-keycloak-e2e`, Python 3.14.6, Keycloak 26.8.2 and PostgreSQL 17:
+
+- Full regression suite: **536 tests, 499 passed, 37 skipped**. PostgreSQL cases used fresh disposable databases. Skips include optional browser/dependency cases; they are not passes.
+- Four lab boundary/lifecycle tests also passed separately after the final setup edits. They cover required configuration, loopback/database restrictions, fixture-only connectors, real PostgreSQL startup, demo-key rejection and pool cleanup.
+- Actual browser customer and operator sign-ins traversed Keycloak's authorization-code + S256 PKCE flow and AFI's callback. Secure session cookies worked on `http://localhost` without relaxing production HTTPS configuration.
+- Customer consent issued an order-scoped agent credential. The independent MCP SDK client submitted a return; the separate merchant contained **zero** returns before approval.
+- Operator approval caused one durable worker operation and **one** separate merchant return. The console and MCP status reported `succeeded` with a `verified` receipt matching that merchant return ID.
+- A permitted order read succeeded; an order outside the grant returned the non-disclosing HTTP 404. Revoking access blocked the old credential with HTTP 403 and caused the MCP client to fail authorization. Both credentials created during manual testing were revoked.
+- Browser public inspection of `https://www.allbirds.com` returned HTTP 200 and a partial 64 KiB content sample with a Shopify script hint. The report explicitly retained `private_access=false` and `write_ready=false`.
+- The consent form now accepts plain order IDs and normalizes them into typed `order:` references; this was exercised through the actual browser.
+
+This is local fixture evidence. Hosted Keycloak, HTTPS deployment, real merchant authorization and real transactions were not tested. The repeatable commands and test accounts are in [the login lab guide](local-login-lab.md).
+
 Recorded on 2026-11-13 against `main` at `9a884c2` with Python 3.12.16, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1, httpx 0.28.1 and Playwright 1.65.2 (headless Chromium). This report covers the local reference implementation only. It is not evidence of production readiness. Requirement-by-requirement results are in [acceptance-matrix.md](acceptance-matrix.md).
 
 ## What was run
