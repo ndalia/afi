@@ -127,3 +127,9 @@ confirmed, the run reports failure and offers **Retry test cleanup**; do that be
 run. A closed tab or stopped server can interrupt cleanup, so unfinished test sources should
 be reviewed before treating the local workspace as curated knowledge. No external writes or
 private business access are enabled by the run.
+
+Manual ingestion remembers sources by website and normalized page URL and refreshes the matching
+source after reinspection instead of creating another published copy. Automated runs always
+create a separate temporary source, so cleanup cannot revoke an existing curated source. An
+origin-changing public redirect triggers registration and inspection of the final URL before
+ingestion (at most two origin changes); the same-origin and egress checks remain in place.

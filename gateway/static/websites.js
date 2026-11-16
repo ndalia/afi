@@ -1,7 +1,7 @@
 "use strict";
 
 // Keep test state in this tab; the existing services own authorization and persistence.
-const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, temporarySource: null, busy: false };
+const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, temporarySource: null, sourcesByPage: new Map(), busy: false };
 
 function websiteHistory(action, outcome) {
   const item = element("li");
@@ -57,7 +57,7 @@ function renderWebsiteInspection(view) {
   box.append(element("p", "field-hint", "Public inspection only. Private access: no. External writes: not enabled."), websiteDetails("Inspection evidence and checks not performed", view));
 }
 
-async function inspectWebsite(url) {
+async function inspectWebsite(url, originChanges = 0) {
   websiteTest.website = websiteTest.source = websiteTest.revision = null;
   $("website-preview").replaceChildren();
   $("website-publication").textContent = "No page published in this test.";
@@ -73,7 +73,13 @@ async function inspectWebsite(url) {
     websiteTest.website = view;
     renderWebsiteInspection(view);
     if (["completed", "interrupted"].includes(view.latest_inspection.state)) {
-      $("website-page-url").value = view.latest_inspection.final_url || view.normalized_url;
+      const finalURL = view.latest_inspection.final_url;
+      if (finalURL && ["reachable", "integration_candidate"].includes(view.latest_inspection.result) && new URL(finalURL).origin !== view.origin) {
+        if (originChanges >= 2) throw new Error("The site keeps changing origins; enter its final public URL directly.");
+        websiteHistory("Redirect", `Inspecting final origin ${new URL(finalURL).origin} before ingestion`);
+        return inspectWebsite(finalURL, originChanges + 1);
+      }
+      $("website-page-url").value = finalURL || view.normalized_url;
       return `Inspection ${view.latest_inspection.result || view.latest_inspection.state}.`;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -82,18 +88,29 @@ async function inspectWebsite(url) {
   return "Inspection is still running. Inspect again to check its current state.";
 }
 
-async function ingestWebsitePage() {
+async function ingestWebsitePage(temporary = false) {
   const url = $("website-page-url").value.trim();
-  const existing = websiteTest.source;
+  const pageKey = `${websiteTest.website.id}:${new URL(url).href}`;
+  let existing = null;
+  if (!temporary) {
+    existing = websiteTest.sourcesByPage.get(pageKey);
+    if (existing) existing = await api(`/v1/knowledge/sources/${existing.id}`);
+    else {
+      const list = await api("/v1/knowledge/sources");
+      existing = list.sources.find((source) => source.kind === "website_page" && source.website_id === websiteTest.website.id && source.state !== "revoked" && new URL(source.url).href === new URL(url).href);
+    }
+    if (existing?.state === "revoked") existing = null;
+  }
   websiteTest.revision = null;
   $("website-preview").replaceChildren();
-  const source = existing?.url === url
+  const source = existing
     ? await api(`/v1/knowledge/sources/${existing.id}/refresh`, { method: "POST", body: {} })
     : await api("/v1/knowledge/sources", { method: "POST", body: {
       kind: "website_page", title: `Public website test: ${url}`.slice(0, 200), category: "company_profile",
       audience: "customer", website_id: websiteTest.website.id, url, max_age_seconds: 3600,
     } });
   websiteTest.source = source;
+  if (!temporary) websiteTest.sourcesByPage.set(pageKey, source);
   const revision = await api(`/v1/knowledge/sources/${source.id}/revisions/${source.latest_revision_id}`);
   websiteTest.revision = revision;
   const preview = $("website-preview");
@@ -219,7 +236,7 @@ async function runAllWebsiteTests(url, question) {
       return `HTTP ${inspection.http_status}; ${inspection.result}`;
     });
     const ingested = await check("Ingestion", async () => {
-      await ingestWebsitePage();
+      await ingestWebsitePage(true);
       const revision = websiteTest.revision;
       if (revision?.state !== "preview") throw new Error(revision?.error?.code || "No usable preview");
       const suggested = revision.text.split("\n").find((line) => line.trim().length > 20 && !/cookie|subscribe|skip to|sign in/i.test(line));
