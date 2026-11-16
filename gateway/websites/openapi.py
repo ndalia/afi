@@ -324,7 +324,7 @@ def propose(document: str | dict, *, tenant_id: str | None = None, display_name:
     profile = {
         "tenant_id": tenant, "display_name": display_name or title, "environment": "sandbox", "currency": "USD",
         "capabilities": capabilities,
-        "connectors": [{"id": "company_api", "kind": "http", "provider": title, "roles": roles,
+        "connectors": [{"id": "company_api", "kind": "http", "provider": title[:80], "roles": roles,
                         "settings": {"base_url": base_url or "https://api.example.invalid", "timeout_ms": 5000,
                                      "idempotent_writes": False, "lookup_by_operation": False},
                         "credential_ref": None}],

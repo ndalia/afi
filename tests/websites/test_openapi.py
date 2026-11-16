@@ -109,3 +109,18 @@ class DescriptorBoundsTests(TestCase):
         self.assertEqual(proposal.external_refs_ignored, 1)
         self.assertIn("References: 1 external $ref value(s) were not followed", proposal.missing)
         self.assertEqual(proposal.write["status"], "not_enabled")
+
+
+def _spec(paths, title="Store API"):
+    return {"openapi": "3.0.3", "info": {"title": title, "version": "1"}, "paths": paths}
+
+
+PRODUCTS = {"get": {"operationId": "searchProducts", "responses": {"200": {"description": "ok"}}}}
+
+
+class ReviewedEdgeCaseTests(TestCase):
+    def test_a_long_api_title_still_produces_a_valid_proposal(self):
+        proposal = propose(_spec({"/v1/products": PRODUCTS}, title="A" * 120))
+        self.assertEqual(proposal.title, "A" * 120)
+        self.assertEqual(proposal.profile["connectors"][0]["provider"], "A" * 80)
+        CompanyProfile.model_validate(proposal.profile)
