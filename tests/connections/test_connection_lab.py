@@ -162,6 +162,22 @@ class ConnectionLabTest(unittest.TestCase):
         conn_report = self.client.get(f"/v1/connections/{conn['id']}/report", headers=OPERATOR).json()
         self.assertNoSecrets(conn_report)
 
+    def test_owner_decision_one_operator_may_preview_and_approve_own_execute(self):
+        # Owner decision for the lab: one operator holding lab_executor + reviewer may approve their own preview.
+        conn = self.h.ready_connection()
+        preview = self.h.lab("self-prev", connection_id=conn["id"], mode="preview", preset="eligible_return").json()
+        body = {"connection_id": conn["id"], "mode": "execute", "preview_run_id": preview["id"],
+                "plan_hash": preview["plan_hash"]}
+        for headers in (REVIEWER, VIEWER):
+            refused = self.client.post("/v1/lab/runs", headers={**headers, "Idempotency-Key": "self-x"}, json=body)
+            self.assertEqual(refused.status_code, 403, refused.text)
+        self.assertEqual(self.h.provider_returns(), [])
+        run = self.h.lab("self-exec", **body).json()
+        self.assertEqual(run["status"], "verified", run)
+        self.assertEqual(run["actor_id"], preview["actor_id"])
+        self.assertEqual(run["actor_id"], DEMO_PRINCIPALS["demo-operator-key"].principal_id)
+        self.assertEqual(len(self.h.provider_returns()), 1)
+
     def test_preview_is_stale_after_connection_revision_changes(self):
         conn = self.h.ready_connection()
         preview = self.h.lab("prev-s", connection_id=conn["id"], mode="preview", preset="eligible_return").json()

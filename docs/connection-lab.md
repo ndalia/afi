@@ -45,6 +45,10 @@ Readiness per capability: `unavailable`, `needs_scope`, `write_disabled`, `needs
 | `preview` | `lab_previewer` | `Engine.create` for a write; must end `pending_approval` (refused if policy would execute directly) |
 | `execute` | `lab_executor` + `reviewer` | `Engine.approve` on the previewed intent with its exact `plan_hash`, then `Engine.get` |
 
+**Owner decision (lab only):** one operator who holds both `lab_executor` and `reviewer` may approve and
+execute their own preview; no second operator is required. A principal with `reviewer` alone (or `viewer`)
+cannot execute. Locked in by `test_owner_decision_one_operator_may_preview_and_approve_own_execute`.
+
 Execute refuses a stale preview (connection revision changed), a different plan hash, or a capability not bound
 to this connection. Approval, operation persistence, connector pinning, reconciliation and replay are the
 existing engine's. The lab only records the run; `gateway_verified_operations` comes from the gateway's

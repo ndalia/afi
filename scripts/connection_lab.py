@@ -41,6 +41,8 @@ def start(args: list[str], url: str, env: dict) -> subprocess.Popen:
                 raise SystemExit(process.stderr.read().decode())
             time.sleep(0.1)
     process.kill()
+    process.wait(timeout=10)
+    process.stderr.close()
     raise SystemExit(f"{args[1]} did not start")
 
 
@@ -141,6 +143,7 @@ def main(argv=None):
             for process in processes:
                 process.terminate()
                 process.wait(timeout=10)
+                process.stderr.close()
     text = json.dumps(report, indent=2)
     if PROVIDER_TOKEN in text or ADMIN_TOKEN in text:
         raise SystemExit("report contains a fixture token")
