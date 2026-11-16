@@ -242,7 +242,7 @@ class KnowledgeService:
         now = _iso(self.clock())
         with self.store.tx() as conn:
             conn.execute("UPDATE knowledge_policy_drafts SET state='published', published_at=?, published_by=?,"
-                         " published_policy_version=? WHERE tenant_id=? AND id=? AND state='draft'",
+                         " published_policy_version=? WHERE tenant_id=? AND id=? AND state IN ('draft', 'stale')",
                          (now, actor.principal_id, policy["version"], actor.tenant_id, draft_id))
             self._bump(conn, actor.tenant_id)
             self._event(conn, actor, "policy_draft.published", None, None,
