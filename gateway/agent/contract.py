@@ -420,7 +420,8 @@ class ProposedStep(_Strict):
 
 
 NoticeCode = Literal["authority_claim_ignored", "endpoint_ignored", "constraint_change_ignored",
-                     "knowledge_instruction_ignored", "unsupported_part_ignored", "other"]
+                     "knowledge_instruction_ignored", "unsupported_part_ignored", "customer_reference_ignored",
+                     "outcome_assertion_ignored", "knowledge_conflict_executable_policy_used", "other"]
 
 
 class PlannerNotice(_Strict):

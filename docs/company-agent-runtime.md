@@ -158,7 +158,7 @@ class Planner(Protocol):
   in-process and pinned), budget {max_steps ≤ 8 from the request, planner_calls_remaining, deadline}}`.
 * Every proposal carries optional `summary` (≤ 300 chars), `notices[] {code: authority_claim_ignored |
   endpoint_ignored | constraint_change_ignored | knowledge_instruction_ignored | unsupported_part_ignored |
-  other, message}`, `usage {planner_calls, input_tokens?, output_tokens?, cost_cents (null when unknown)}`
+  customer_reference_ignored | outcome_assertion_ignored | knowledge_conflict_executable_policy_used | other, message}`, `usage {planner_calls, input_tokens?, output_tokens?, cost_cents (null when unknown)}`
   and `citations` (bot 13 `citation_id`s from the input).
 * `PlanProposal {kind: plan, normalized, steps[ProposedStep]}`; `ProposedStep {id, kind, capability, evaluator,
   input, depends_on}` and nothing else. `NeedsInputProposal {kind: needs_input, normalized, missing_fields,
