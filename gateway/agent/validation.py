@@ -54,6 +54,10 @@ def validate(proposal: PlanProposal, capabilities: list[PlannerCapability], max_
 
 def bind_to_customer(normalized, outcome: dict, answers: dict) -> None:
     """The planner interprets; it cannot substitute what the customer asked for or said."""
+    try:
+        INPUT_MODELS[normalized.capability].model_validate(normalized.input)
+    except ValidationError:
+        raise InvalidPlan("planner_output_invalid", "The normalized input does not match the capability") from None
     supplied = {k: v for k, v in answers.items() if v is not None}
     if outcome["kind"] == "structured":
         if normalized.capability != outcome["capability"]:
