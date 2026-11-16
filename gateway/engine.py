@@ -162,8 +162,8 @@ class Engine:
         return public
 
     @staticmethod
-    def _load(conn, actor: Principal, intent_id: str) -> dict:
-        row = conn.intent(actor.tenant_id, intent_id)
+    def _load(conn, actor: Principal, intent_id: str, lock: bool | str = False) -> dict:
+        row = conn.intent(actor.tenant_id, intent_id, lock)
         if not row or (actor.role == "agent" and
                        (row["principal_id"] != actor.principal_id or row["customer_id"] != actor.customer_id)):
             raise api_error(404, "not_found", "Intent not found")
@@ -533,7 +533,8 @@ class Engine:
                     if req.decision == "approve" and pending["capability"] == "returns.create"
                     and pending["status"] == "pending_approval" else None)
         with self.store.tx() as conn:
-            doc = self._load(conn, actor, intent_id)
+            # Locked for update, so an approval and a withdrawal cannot both win.
+            doc = self._load(conn, actor, intent_id, lock="update")
             approval = doc.get("approval")
             if not approval or req.plan_hash != approval["plan_hash"]:
                 raise api_error(409, "approval_mismatch", "Approval must reference the exact stored plan hash")
@@ -572,6 +573,24 @@ class Engine:
             if self.store.queues_dispatch:
                 return self._output(conn, doc)
         return self._execute(actor, intent_id, operation)
+
+    def withdraw(self, actor: Principal, intent_id: str) -> dict:
+        """The intent's own agent withdraws a write that still awaits approval; it is never executed."""
+        if actor.role != "agent":
+            raise api_error(403, "agent_required", "Only the requesting agent can withdraw its request")
+        with self.store.tx() as conn:
+            # Locked like an approval, so a withdrawal and an operator decision cannot both win.
+            doc = self._load(conn, actor, intent_id, lock="update")
+            approval = doc.get("approval")
+            if approval and approval["status"] == "withdrawn":
+                return self._output(conn, doc)
+            if doc["status"] != "pending_approval" or not approval or approval["status"] != "pending":
+                raise api_error(409, "not_withdrawable", "Only a plan that still awaits approval can be withdrawn")
+            approval["status"] = "withdrawn"
+            self._event(conn, doc, "approval.withdrawn", {"principal_id": actor.principal_id,
+                                                          "plan_hash": approval["plan_hash"]})
+            self._deny(conn, doc, "customer_withdrew", "The customer withdrew this request before approval")
+            return self._output(conn, doc)
 
     def _execute(self, actor, intent_id, operation):
         with self.store.tx() as conn:

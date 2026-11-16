@@ -4,6 +4,7 @@ SIMULATED_NOTICE = "Simulated: fixture/test provider data. No real customer, ord
 POLICY_REASONS = {
     "return_window_closed": "The order is outside the business return window",
     "operator_denied": "The business operator declined this plan",
+    "customer_withdrew": "The customer withdrew the request before the business approved it",
     "resource_not_accessible": "The order is unavailable to this customer",
     "delegation_revoked": "The customer's original delegation is no longer authorized",
     "approval_mismatch": "The approval no longer matches the plan; submit a new request",
@@ -19,6 +20,7 @@ POLICY_REASONS = {
 }
 APPROVAL_DENIALS = frozenset({
     "operator_denied",
+    "customer_withdrew",
     "approval_mismatch",
     "approval_expired",
     "plan_changed",
@@ -32,6 +34,7 @@ EVENT_SENTENCES = {
     "approval.required": "The plan was sent for operator approval.",
     "approval.granted": "The operator approved the exact plan.",
     "approval.denied": "The operator declined the plan.",
+    "approval.withdrawn": "The customer withdrew the plan before the operator decided.",
     "operation.prepared": "The gateway recorded the operation before dispatch.",
     "operation.verified": "The company's system confirmed the return.",
     "verification.required": "The provider outcome needs verification; no write will be resent.",

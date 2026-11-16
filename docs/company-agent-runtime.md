@@ -220,10 +220,10 @@ imports `RetrievalRequest`, `KnowledgeContext`, `Citation` and `SourceRevisionRe
 * **Fee ceiling is a total.** `constraints.max_fee_cents` bounds the sum of fees across all steps;
   `budget.planned_fee_cents` is that sum. Today a plan holds at most one write (one fee). Each engine write
   also carries the ceiling, which the engine enforces again.
-* **Cancel and a write awaiting approval.** Cancel withdraws the write and it is never executed. Withdrawal needs
-  `Engine.withdraw(actor, intent_id)` (own agent principal, `pending_approval` only → intent `denied`,
-  `customer_withdrew`), deferred to a later bot 02 PR. Until it exists the runtime answers `409 not_cancellable` rather than
-  leave an approvable intent behind.
+* **Cancel and a write awaiting approval.** Cancel withdraws the write and it is never executed:
+  `Engine.withdraw(actor, intent_id)` (own agent principal, `pending_approval` only) sets the approval to
+  `withdrawn` and the intent to `denied` with `customer_withdrew`, so the operator can no longer approve it. If the
+  operator decided first, cancel answers `409 not_cancellable` and the step shows that decision.
 
 ## Versioning
 
@@ -254,9 +254,9 @@ here first. Removing or retyping a field means `company-agent/v2`. Responses alw
 * **Stops.** A denied/failed step skips the remaining steps; the request is `partial` if a
   verified effect exists, otherwise `denied`/`failed`. The fixture plan has its only write
   last, so `partial` arises only for planners that put reads after a write (rejected today).
-* **Cancel** is accepted while no step is in flight (`needs_input`, `planning`, between
-  steps). With a write awaiting approval it returns `409 not_cancellable`: the engine has no
-  customer-withdrawal transition (deferred to a later bot 02 PR; see Follow-ups).
+* **Cancel** is accepted in `needs_input`, `planning`, between steps, and while a write awaits
+  approval (the write is withdrawn through `Engine.withdraw`). With a step `running` or
+  `verification_pending` it returns `409 not_cancellable`.
 * **`queued`** is reserved for the PostgreSQL outbox mode; the inline SQLite demo goes
   straight from `running` to the engine result.
 * **Budgets:** `provider_calls` counts engine dispatches (`Engine.create`), not status reads;
@@ -276,10 +276,10 @@ query filters by tenant and principal (and customer on read). No migration in wa
   `gateway/agent/postgres.py` stores requests there when `GATEWAY_DATABASE_URL` is set, and a
   transaction-scoped advisory lock per request serializes changes across gateway processes in
   addition to the in-process per-request lock.
-* **Bot 02 (engine change, deferred to a later PR; not made here):** a customer-withdrawal transition,
-  `Engine.withdraw(actor, intent_id)`, allowed for the intent's own agent principal only
-  while `pending_approval`, setting the approval to `withdrawn` and the intent to `denied`
-  with `customer_withdrew`. With it, cancel can also stop a write that awaits approval.
+* **Bot 02 (done):** the customer-withdrawal transition `Engine.withdraw(actor, intent_id)`,
+  allowed for the intent's own agent principal only while `pending_approval`, setting the approval
+  to `withdrawn` and the intent to `denied` with `customer_withdrew`. Cancel uses it to stop a write
+  that awaits approval.
 * **Bot 09 (done, #61 and #63):** the standalone HTTP client, and MCP tools over the four
   `/v1/agent/requests` routes via the in-process ASGI pattern; no direct service or engine calls.
 * **Bot 10 (done, #67):** `gateway/app.py` passes `IntakeService.runtime_planner()` (`CompanyAgentPlanner`)

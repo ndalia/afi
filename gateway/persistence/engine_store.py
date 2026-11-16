@@ -219,8 +219,10 @@ class PostgresEngineTx:
         return {key: row[key] for key in ("id", "principal_id", "customer_id", "request_hash", "document")}
 
     def intent(self, tenant_id, intent_id, lock=False):
-        return self._intent(self._q(tenant_id, "SELECT * FROM intents WHERE tenant_id = %s AND id = %s"
-                                    + (" FOR SHARE" if lock else ""), (tenant_id, intent_id)).fetchone())
+        # lock="update" serializes deciders (approve, withdraw); lock=True only blocks a decision meanwhile.
+        clause = " FOR UPDATE" if lock == "update" else " FOR SHARE" if lock else ""
+        return self._intent(self._q(tenant_id, "SELECT * FROM intents WHERE tenant_id = %s AND id = %s" + clause,
+                                    (tenant_id, intent_id)).fetchone())
 
     def intent_by_key(self, tenant_id, principal_id, idempotency_key):
         # Held until commit: a concurrent retry under the same key waits, then replays the intent this one inserts.
