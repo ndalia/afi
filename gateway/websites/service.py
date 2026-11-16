@@ -196,8 +196,12 @@ class WebsiteService:
                                         (report["result"], self.clock().isoformat(), json.dumps(report), job_id))
                 if finished.rowcount != 1:
                     return  # interrupted by a restart while running; keep that outcome
-                conn.execute("UPDATE websites SET status=?, inspected_at=? WHERE tenant_id=? AND id=?",
-                             (report["result"], self.clock().isoformat(), job["tenant_id"], job["website_id"]))
+                latest = conn.execute("SELECT id FROM website_inspections WHERE tenant_id=? AND website_id=?"
+                                      " ORDER BY requested_at DESC, rowid DESC LIMIT 1",
+                                      (job["tenant_id"], job["website_id"])).fetchone()
+                if latest["id"] == job_id:  # an older job finishing late must not replace a newer request's status
+                    conn.execute("UPDATE websites SET status=?, inspected_at=? WHERE tenant_id=? AND id=?",
+                                 (report["result"], self.clock().isoformat(), job["tenant_id"], job["website_id"]))
         except Exception:
             log.exception("website inspection failed", extra={"inspection_id": job_id})
             try:
