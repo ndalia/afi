@@ -120,6 +120,7 @@ These block live or sandbox work. Contract and test work continues without them.
 | 2026-11-15 | Website records move into the PostgreSQL ledger in a follow-up PR after #53 merges, owned by bot 03 with bot 11 reviewing. Until then #53 stays SQLite-only (tables owned by `WebsiteService`) | "yes sounds good" (to the relayed proposal) |
 | 2026-11-15 | Wave 2 (Slice B) starts in parallel with the Wave 1 follow-ups; bot 00 integrates. Bots 03, 13, 14, 10, 09 and 11 start. No A2A this wave; MCP stays off by default | "Both: follow-ups and wave 2 in parallel" |
 | 2026-11-15 | No agent-facing policy route for now. Outside agents get `via: "operator_handoff"` from knowledge ([#62](https://github.com/ndalia/afi/pull/62)) for executable policy; the company-agent runtime reads policy in-process from the engine and passes it to the planner | Relayed: "I've decided not to add an agent policy route for now. The company-agent runtime reads policy in-process from the engine and passes it to the planner" |
+| 2026-11-15 | The `/v1/agent` error envelope is `{"detail": {...}}`, matching the existing gateway ([#60](https://github.com/ndalia/afi/pull/60)'s doc is updated by bot 14) | Relayed: "Error envelope for /v1/agent: `{\"detail\": {...}}`, matching the existing gateway" |
 | 2026-11-15 | Bot 00 integrates Wave 1 in the order #53 → #54 → #55 → #52 (then #56 → #57); the owner merges. Bot 02 starts now on the engine fixes in its own PR from main and holds `engine.py` | Relayed: "approved bot 00 integrating the wave 1 PRs now"; "approved starting bot 02 now on the engine fixes" |
 
 ## Cross-brief follow-ups
@@ -220,7 +221,7 @@ Nothing failed, so nothing was pushed to #53, #54 or #55. The expected failures 
 
 ### Wave 2 (Slice B, started 2026-11-15)
 
-Integration and merge order: **bot 03 follow-ups → 13 → 14 → 10 → 09**; bot 11's inspection-duration fix is independent. The owner approves and merges; bot 00 does not merge. Rules for every Wave 2 PR:
+Integration and merge order: **bot 03 follow-ups ([#64](https://github.com/ndalia/afi/pull/64), then `0009`) → 13 ([#62](https://github.com/ndalia/afi/pull/62)) → 14 ([#60](https://github.com/ndalia/afi/pull/60)) → 10 → 09 ([#61](https://github.com/ndalia/afi/pull/61) → [#63](https://github.com/ndalia/afi/pull/63))**. #63 contains #61, so #61 merges first; both come after bot 10; bot 11's inspection-duration fix is independent. The owner approves and merges; bot 00 does not merge. Rules for every Wave 2 PR:
 
 - Shared-file edits are minimal and additive, and each one is listed in the PR description.
 - No Wave 2 bot edits `engine.py`; a needed change is specified for bot 00. Bot 03 may touch it only if `0009` cannot avoid it.
@@ -231,10 +232,10 @@ Integration and merge order: **bot 03 follow-ups → 13 → 14 → 10 → 09**; 
 
 | Slot | Bot | Depends on | State |
 | --- | --- | --- | --- |
-| Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | started |
+| Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | [#64](https://github.com/ndalia/afi/pull/64) open |
 | Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | started |
-| Business knowledge | 13 | 03 follow-ups | started |
-| Company-agent runtime; contracts-only PR first | 14 | 13 | started |
+| Business knowledge | 13 | 03 follow-ups | [#62](https://github.com/ndalia/afi/pull/62) open |
+| Company-agent runtime; contracts-only PR first | 14 | 13 | contracts in [#60](https://github.com/ndalia/afi/pull/60), reviewed by bot 00 |
 | Planner, deterministic by default | 10 | 13, 14 contracts | started |
-| Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | started |
+| Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | [#61](https://github.com/ndalia/afi/pull/61) client; [#63](https://github.com/ndalia/afi/pull/63) MCP tools (contains #61) |
 | Inspection-duration fix | 11 | none | started |
