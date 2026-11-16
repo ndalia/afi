@@ -70,6 +70,10 @@ Every MCP protocol request requires the customer agent's `Authorization: Bearer 
 | `afi_capabilities` | `{}` | Permitted business identity, capabilities, input schemas, versions, and approval metadata |
 | `afi_request` | `{"request": <IntentRequest>, "idempotency_key": "<stable-key>"}` | Current intent state, result/error, events, plan/approval metadata, and receipt |
 | `afi_request_status` | `{"intent_id": "<existing-intent-id>"}` | The caller's current authorized intent state; never retries a provider write |
+| `afi_agent_request` | `{"request": <AgentRequest>, "request_key": "<stable-key>"}` | `AgentRequestView` (company-agent/v1) from `POST /v1/agent/requests` |
+| `afi_agent_status` | `{"request_id": "<agr_…>"}` | `AgentRequestView` from `GET /v1/agent/requests/{id}` |
+| `afi_agent_continue` | `{"request_id": "<agr_…>", "continuation": {"revision": n, "answers": {…}}, "continuation_key": "<key>"}` | New revision after a `needs_input` clarification |
+| `afi_agent_cancel` | `{"request_id": "<agr_…>", "revision": n}` | Stops future steps; committed effects stay and are reported |
 
 Read `structured_content` from successful tool results. Check the SDK's `is_error` flag before treating a result as an intent. Protocol/validation/authorization failures are tool or transport errors; business denials and waiting states remain inspectable intent results.
 
@@ -85,6 +89,12 @@ The request uses the same envelope as `POST /v1/intents`:
   "idempotency_key": "mcp-track-example-001"
 }
 ```
+
+The `afi_agent_*` tools are bot 14's company-agent contract ([#60](https://github.com/ndalia/afi/pull/60)). They call the same fixed `/v1/agent/requests` paths as HTTP clients, through the in-process bridge with the caller's credential. They never call the engine, a connector or a provider directly.
+
+- Their input schemas are the contract's request models: `gateway.agent.contract` when it is installed, otherwise the mirror in `gateway/transports/agent_contract.py`. They have no tenant, customer, grant, approval or URL fields, and unknown fields are rejected.
+- Approval stays on the operator route `POST /v1/intents/{intent_id}/approval` against the plan step's `intent_id`.
+- Until bot 14's runtime is merged, the default gateway has no `/v1/agent` routes, so these tools return `404`. Tests install `tests/transports/agent_fixture.py`.
 
 An external agent supplies neither tenant/customer identity nor operator approval. The gateway derives authority from authenticated server-side context and rechecks private-resource ownership. Do not forward the incoming bearer token to a commerce provider.
 
