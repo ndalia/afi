@@ -74,10 +74,13 @@ def _outcome(doc, confirmed):
 def _title(doc):
     if doc["capability"] == "products.search":
         return "Product search"
-    prefix = "Order tracking for "
+    title = "Order tracking"
+    order_prefix = " for "
     if doc["capability"] == "returns.create":
-        prefix = "Return request for order "
-    return prefix + doc["input"].get("order_id", "not supplied")
+        title = "Return request"
+        order_prefix = " for order "
+    order_id = doc["input"].get("order_id")
+    return title + order_prefix + order_id if order_id else title
 
 
 def _headline(outcome, write, denial):

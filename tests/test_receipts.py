@@ -67,6 +67,18 @@ class ReceiptBuilderTests(TestCase):
         self.assertEqual(receipt["company_confirmation"]["status"], "cached_read")
         self.assertEqual(receipt["company_confirmation"]["as_of"], "2026-01-01")
 
+    def test_titles_with_and_without_order(self):
+        for capability, title, suffix in [
+            ("orders.track", "Order tracking", " for ord_1001"),
+            ("returns.create", "Return request", " for order ord_1001"),
+            ("products.search", "Product search", ""),
+        ]:
+            for input_data, expected in [({}, title), ({"order_id": None}, title),
+                                         ({"order_id": "ord_1001"}, title + suffix)]:
+                with self.subTest(capability=capability, input=input_data):
+                    self.doc.update(capability=capability, input=input_data)
+                    self.assertEqual(self.build()["title"], expected)
+
     def test_empty_input_and_mismatch(self):
         self.doc.update(status="needs_input", input={}, receipt=None, plan=None, approval=None)
         self.assertEqual(self.build()["outcome"], "needs_input")
