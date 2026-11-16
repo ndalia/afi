@@ -46,7 +46,8 @@ def from_inspection_record(tenant_id: str, record: dict) -> WebsiteRef:
     if record.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"expected {SCHEMA_VERSION} website record")
     inspection = record.get("latest_inspection") or {}
-    actions = inspection.get("next_actions") or []
+    offered = inspection.get("state") == "completed" and inspection.get("result") == "integration_candidate"
+    actions = (inspection.get("next_actions") or []) if offered else []
     adapters = tuple(dict.fromkeys(a["adapter_id"] for a in actions
                                    if a.get("action") == "connect_account" and a.get("adapter_id")))
     return WebsiteRef(record["id"], tenant_id, record.get("origin"), True, SCHEMA_VERSION,

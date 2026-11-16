@@ -13,7 +13,8 @@ def record(actions):
     return {"schema_version": "website-inspection/v1", "id": "web_abc123", "submitted_url": "https://shop.example",
             "normalized_url": "https://shop.example/", "origin": "https://shop.example", "descriptor_url": None,
             "status": "integration_candidate", "created_at": "t", "created_by": "operator_demo", "inspected_at": "t",
-            "latest_inspection": {"id": "insp_1", "next_actions": actions}, "inspections": []}
+            "latest_inspection": {"id": "insp_1", "state": "completed", "result": "integration_candidate",
+                                  "next_actions": actions}, "inspections": []}
 
 
 class WebsiteContractTest(unittest.TestCase):
@@ -26,6 +27,14 @@ class WebsiteContractTest(unittest.TestCase):
         self.assertEqual(ref.view()["origin"], "https://shop.example")
         with self.assertRaises(ValueError):
             from_inspection_record("maison_demo", {**record([]), "schema_version": "other"})
+
+    def test_only_a_completed_integration_candidate_offers_connect_account(self):
+        actions = [{"action": "connect_account", "adapter_id": "http", "message": "m"}]
+        for state, result in (("completed", "blocked_destination"), ("completed", "unreachable"),
+                              ("completed", "reachable"), ("running", None), ("interrupted", None)):
+            doc = record(actions)
+            doc["latest_inspection"].update(state=state, result=result)
+            self.assertEqual(from_inspection_record("maison_demo", doc).connect_adapters, (), (state, result))
 
     def test_lookup_is_tenant_scoped_and_pending_is_unverified(self):
         store = {("maison_demo", "web_abc123"): record([])}

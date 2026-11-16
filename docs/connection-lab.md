@@ -5,6 +5,7 @@ adapter credentials, OAuth flow or production secret store. `gateway/app.py` res
 tenant-scoped store (`InspectionWebsites(WebsiteService.lookup)`, `website-inspection/v1`). Every connection must
 name a website registered in the operator's own tenant (`404 website_not_found` otherwise, including another
 tenant's id). A connection with `source: discovery_proposal` is accepted only when the website's latest inspection
+is `completed` with result `integration_candidate` and
 has a `next_actions` entry `{action: connect_account, adapter_id}` for the chosen adapter
 (`409 website_not_offering_adapter` otherwise). `source: operator_declared` still lets an operator choose an
 implemented adapter for a registered website that the inspection did not propose.
