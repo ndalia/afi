@@ -175,6 +175,7 @@ def endpoints(spec: dict) -> tuple[list[Endpoint], list[str]]:
     for path, item in spec["paths"].items():
         if not isinstance(path, str) or not isinstance(item, dict):
             continue
+        item = _resolve(spec, item)
         segments = [s for s in path.split("/") if s]
         shared = item.get("parameters") or []
         for method in METHODS:

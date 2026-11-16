@@ -124,3 +124,12 @@ class ReviewedEdgeCaseTests(TestCase):
         self.assertEqual(proposal.title, "A" * 120)
         self.assertEqual(proposal.profile["connectors"][0]["provider"], "A" * 80)
         CompanyProfile.model_validate(proposal.profile)
+
+    def test_internal_path_item_references_are_followed(self):
+        spec = _spec({"/v1/products": {"$ref": "#/components/pathItems/Products"},
+                      "/v1/returns": {"$ref": "https://evil.example/paths.json"}})
+        spec["components"] = {"pathItems": {"Products": PRODUCTS}}
+        proposal = propose(spec)
+        self.assertEqual(statuses(proposal)["product_search"], "ready")
+        self.assertEqual(statuses(proposal)["return_create"], "missing")
+        self.assertEqual(proposal.external_refs_ignored, 1)
