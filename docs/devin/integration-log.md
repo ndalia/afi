@@ -78,13 +78,14 @@ Only the listed holder edits a shared file. The next holder rebases after the pr
 | File | Order |
 | --- | --- |
 | `gateway/app.py`, `gateway/config.py` | 07 middleware and limits → 00 company profile and `/v1/workspace` → 01 registry wiring → 02 auth dependency → 03 ledger wiring → 04 worker |
-| `gateway/engine.py` | 02 (held now, owner-approved 2026-11-15): preview plan-only race and F-06/F-07 error codes in [#56](https://github.com/ndalia/afi/pull/56) → 02 grant recheck → 03 repositories → 04 dispatch. No Wave 1 PR (#53–#55) edits it |
+| `gateway/engine.py` | 02's [#56](https://github.com/ndalia/afi/pull/56) (merged) → 02 grant recheck → 03 repositories → 04 dispatch. Wave 2: no bot edits it except bot 03, and only if runtime connector registration on PostgreSQL cannot avoid it. Any other bot that needs an engine change specifies it for bot 00 |
 | `gateway/models.py`, `docs/openapi.json` | 00 (workspace models); later changes through 00. Wave 1: #53's website routes and #54's connection/lab routes are combined on #54 by 00 (merge commit `75afa6a`, regenerated) |
 | `pyproject.toml` | 03 `postgres` extra → 06 `ui` extra |
 | `gateway/db.py` | 03 only; no SQLite schema change is needed for connector pinning |
-| `gateway/persistence/migrations/` | Numbers are taken in merge order: `0007_provisioning_events` is [#57](https://github.com/ndalia/afi/pull/57)'s. The #48–#50 identity stack's `0007_identity_login` must be renumbered (`0008` or later) when it is rebased after #57 |
+| `gateway/persistence/migrations/` | Numbers are taken in merge order: `0007_provisioning_events` is [#57](https://github.com/ndalia/afi/pull/57)'s (merged). Wave 2: only bot 03 adds migrations: `0008` website records, `0009` runtime connector registration. The #48–#50 identity stack's `0007_identity_login` must be renumbered to `0010` or later when it is rebased |
+| `pyproject.toml` dependencies (Wave 2) | No new dependency without bot 00 |
 
-Bot 10 (model intake) stays unstarted until its start conditions are met. Bot 09 (transport) is limited to landing the off-by-default MCP adapter in [#47](https://github.com/ndalia/afi/pull/47) until the protocol is chosen.
+Bot 09 may build company tools on the off-by-default MCP adapter. Bot 10 starts with the deterministic planner.
 
 ## Open human decisions
 
@@ -117,6 +118,7 @@ These block live or sandbox work. Contract and test work continues without them.
 | 2026-11-15 | Slice A D-2 decided ([#55](https://github.com/ndalia/afi/pull/55), F-05): on PostgreSQL a sandbox demo company gets grants only through an explicit provisioning command that creates the grants and records an audit event. Nothing is seeded automatically | Relayed: "a sandbox demo company gets grants through an explicit provisioning command that creates the grants and records an audit event. Nothing is seeded automatically" |
 | 2026-11-15 | [#53](https://github.com/ndalia/afi/pull/53)'s per-tenant inspection limits are confirmed: 2 concurrent and 30 per hour. #53 is unchanged | "yes sounds good" (to the relayed proposal) |
 | 2026-11-15 | Website records move into the PostgreSQL ledger in a follow-up PR after #53 merges, owned by bot 03 with bot 11 reviewing. Until then #53 stays SQLite-only (tables owned by `WebsiteService`) | "yes sounds good" (to the relayed proposal) |
+| 2026-11-15 | Wave 2 (Slice B) starts in parallel with the Wave 1 follow-ups; bot 00 integrates. Bots 03, 13, 14, 10, 09 and 11 start. No A2A this wave; MCP stays off by default | "Both: follow-ups and wave 2 in parallel" |
 | 2026-11-15 | Bot 00 integrates Wave 1 in the order #53 → #54 → #55 → #52 (then #56 → #57); the owner merges. Bot 02 starts now on the engine fixes in its own PR from main and holds `engine.py` | Relayed: "approved bot 00 integrating the wave 1 PRs now"; "approved starting bot 02 now on the engine fixes" |
 
 ## Cross-brief follow-ups
@@ -132,14 +134,15 @@ Engineering gaps that span briefs. None of them needs a human decision.
 | Split [#48](https://github.com/ndalia/afi/pull/48)'s delegation rechecks (`_require_delegation`, `grant_id` in the plan hash) into a small `engine.py` PR from main | 02 | open |
 | [#50](https://github.com/ndalia/afi/pull/50) writes `realm.json` (client secret, staging passwords) mode 0644 | 07 | open |
 | [#49](https://github.com/ndalia/afi/pull/49) `gateway/lab.py` name clashes with brief 12; `demo=True` with an injected identity runtime bypasses the demo+identity startup guard | 02 | open |
-| Preview "plan only" race (found in Slice A verification) | 02 | in [#56](https://github.com/ndalia/afi/pull/56) (`plan_only=True`) |
-| F-06/F-07 ([#55](https://github.com/ndalia/afi/pull/55)): an intent-level provider 429 and a missing write scope are both reported as `provider_conflict`; credential read failures show as `connector_unavailable`. #55 pins these as expected failures | 02 | in [#56](https://github.com/ndalia/afi/pull/56): new codes `authorization_required`, `reauthorization_required`, `insufficient_scope`, `provider_throttled` |
-| After #55 lands: merge main into #56, update #55's 12 `connector_unavailable` assertions and remove its 4 `expectedFailure`s there | 02 | waits on #55 merging |
-| D-2: PostgreSQL grant-provisioning command for a sandbox demo company (creates grants, records an audit event; no automatic seeding) | 02 | in [#57](https://github.com/ndalia/afi/pull/57) (`scripts/provision_demo_grants.py`, migration `0007_provisioning_events`) |
-| Move [#55](https://github.com/ndalia/afi/pull/55)'s labelled grant fixture (`seed_demo_grant`) to bot 02's provisioning command and update F-05 | 08 | waits on #57 merging |
-| Renumber the #48–#50 identity stack's `0007_identity_login` to `0008` or later when it is rebased after #57 | 02 | waits on #57 merging |
-| Move website records (`websites`, `website_inspections`) from `WebsiteService`'s SQLite tables into the PostgreSQL ledger | 03 (11 reviews) | waits on #53 merging |
-| Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`) | 02 or 07 | open |
+| Preview "plan only" race (found in Slice A verification) | 02 | merged in [#56](https://github.com/ndalia/afi/pull/56) (`plan_only=True`) |
+| F-06/F-07 ([#55](https://github.com/ndalia/afi/pull/55)): an intent-level provider 429 and a missing write scope are both reported as `provider_conflict`; credential read failures show as `connector_unavailable`. #55 pins these as expected failures | 02 | merged in [#56](https://github.com/ndalia/afi/pull/56): new codes `authorization_required`, `reauthorization_required`, `insufficient_scope`, `provider_throttled` |
+| After #55 lands: merge main into #56, update #55's 12 `connector_unavailable` assertions and remove its 4 `expectedFailure`s there | 02 | merged in #56 (no `expectedFailure` left in `tests/e2e`) |
+| D-2: PostgreSQL grant-provisioning command for a sandbox demo company (creates grants, records an audit event; no automatic seeding) | 02 | merged in [#57](https://github.com/ndalia/afi/pull/57) (`scripts/provision_demo_grants.py`, migration `0007_provisioning_events`) |
+| Move [#55](https://github.com/ndalia/afi/pull/55)'s labelled grant fixture (`seed_demo_grant`) to bot 02's provisioning command and update F-05 | 08 | open (#57 merged) |
+| Renumber the #48–#50 identity stack's `0007_identity_login` to `0010` or later (Wave 2 takes `0008` and `0009`) when it is rebased | 02 | open |
+| Move website records (`websites`, `website_inspections`) from `WebsiteService`'s SQLite tables into the PostgreSQL ledger (migration `0008`) | 03 (11 reviews) | Wave 2, started |
+| Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`; migration `0009`, `engine.py` only if unavoidable) | 03 | Wave 2, started; after `0008` |
+| Inspection-duration fix in `gateway/websites/` | 11 | Wave 2, started |
 | #54 accepted any well-formed `web_*` id (`PendingWebsiteDirectory`). Now `gateway/app.py` wires `InspectionWebsites(WebsiteService.lookup)`, so a connection needs a website in the same tenant; `discovery_proposal` needs a `connect_account` action for the adapter | 00 | done on #54 (`195335a`) |
 | [#55](https://github.com/ndalia/afi/pull/55)'s `LabCase.create` defaults to the unregistered `web_slice_a_storefront`, so 9 lab tests get `404 website_not_found` once #54 checks websites. Register the storefront through `POST /v1/websites` first (as `test_url_to_verified_action` does) | 08 | done on #55 (`4e60734`) |
 
@@ -189,7 +192,7 @@ All five rebase cleanly on main `b8c5c63` and pass the suite against PostgreSQL 
 
 ### Wave 1 (Slice A, 2026-11-15)
 
-Merge order: **#53 → #54 → #55 → #52 → #56 → #57**; the owner merges. #54 contains #53 through a merge commit, so its diff shows #53's commits until #53 merges.
+All merged; main at `0f33678` (654 tests pass locally). Merge order was **#53 → #54 → #55 → #52 → #56 → #57**. #54 contains #53 through a merge commit, so its diff shows #53's commits until #53 merges.
 
 Final combined validation (bot 00, 2026-11-15, local; GitHub Actions ignored per owner): #54 at `799666b` with #55 at `4e60734` merged on top (clean merge, not pushed).
 
@@ -207,9 +210,30 @@ Nothing failed, so nothing was pushed to #53, #54 or #55. The expected failures 
 
 | PR | Bot | Depends on | State |
 | --- | --- | --- | --- |
-| [#53](https://github.com/ndalia/afi/pull/53) tenant-scoped websites, bounded public inspection, `website-inspection/v1` | 11 | none | open; merge first |
-| [#54](https://github.com/ndalia/afi/pull/54) connections, checks, capability publication, connection lab | 12 | #53 | open; #53 merged in (`75afa6a`), website store wired (`195335a`); `799666b` (bot 12): `discovery_proposal` needs a completed inspection with a matching integration candidate |
-| [#55](https://github.com/ndalia/afi/pull/55) Slice A black-box verification and acceptance matrix | 08 | #53, #54 | open; website-registration fix in (`4e60734`) |
-| [#52](https://github.com/ndalia/afi/pull/52) this log | 00 | none | open; after #55 |
-| [#56](https://github.com/ndalia/afi/pull/56) engine: preview `plan_only=True`; codes `authorization_required`, `reauthorization_required`, `insufficient_scope`, `provider_throttled` | 02 | #55 | open; after #55 lands, merge main in and update #55's 12 `connector_unavailable` assertions and 4 `expectedFailure`s |
-| [#57](https://github.com/ndalia/afi/pull/57) D-2: `scripts/provision_demo_grants.py`, migration `0007_provisioning_events` | 02 | none | open; after #56. The #48–#50 identity stack's `0007_identity_login` must then renumber |
+| [#53](https://github.com/ndalia/afi/pull/53) tenant-scoped websites, bounded public inspection, `website-inspection/v1` | 11 | none | merged |
+| [#54](https://github.com/ndalia/afi/pull/54) connections, checks, capability publication, connection lab | 12 | #53 | merged; #53 merged in (`75afa6a`), website store wired (`195335a`); `799666b` (bot 12): `discovery_proposal` needs a completed inspection with a matching integration candidate |
+| [#55](https://github.com/ndalia/afi/pull/55) Slice A black-box verification and acceptance matrix | 08 | #53, #54 | merged; website-registration fix in `4e60734` |
+| [#52](https://github.com/ndalia/afi/pull/52) triage and Wave 1 log | 00 | none | merged |
+| [#56](https://github.com/ndalia/afi/pull/56) engine: preview `plan_only=True`; codes `authorization_required`, `reauthorization_required`, `insufficient_scope`, `provider_throttled` | 02 | #55 | merged |
+| [#57](https://github.com/ndalia/afi/pull/57) D-2: `scripts/provision_demo_grants.py`, migration `0007_provisioning_events` | 02 | none | merged |
+
+### Wave 2 (Slice B, started 2026-11-15)
+
+Integration and merge order: **bot 03 follow-ups → 13 → 14 → 10 → 09**; bot 11's inspection-duration fix is independent. The owner approves and merges; bot 00 does not merge. Rules for every Wave 2 PR:
+
+- Shared-file edits are minimal and additive, and each one is listed in the PR description.
+- No Wave 2 bot edits `engine.py`; a needed change is specified for bot 00. Bot 03 may touch it only if `0009` cannot avoid it.
+- Only bot 03 adds migrations: `0008` website records, `0009` runtime connector registration.
+- No new dependencies without bot 00.
+- No A2A; MCP stays off by default (`GATEWAY_MCP_ENABLED=false`, optional `mcp` extra).
+- Bots 14, 13 and 10 publish contracts first; bot 00 reviews them against the engine and approval models before implementation lands.
+
+| Slot | Bot | Depends on | State |
+| --- | --- | --- | --- |
+| Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | started |
+| Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | started |
+| Business knowledge | 13 | 03 follow-ups | started |
+| Company-agent runtime; contracts-only PR first | 14 | 13 | started |
+| Planner, deterministic by default | 10 | 13, 14 contracts | started |
+| Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | started |
+| Inspection-duration fix | 11 | none | started |
