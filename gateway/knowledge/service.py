@@ -344,10 +344,11 @@ class KnowledgeService:
                                                               revision_number=row["number"])
         conflicts = self._conflicts(passages, policy)
         if any(extract.facts(p.text).keys() & _POLICY_TOPICS for p in passages) or conflicts:
-            # Agents cannot read GET /v1/policies; the returns.create preview applies the executable policy for them.
-            via = "GET /v1/policies" if audience == "operator" else "returns.create"
+            # Agents have no read-only policy endpoint; they hand off rather than invoke a write capability.
+            via = "GET /v1/policies" if audience == "operator" else "operator_handoff"
             lookups.append(AuthoritativeLookup(topic="executable_policy", via=via, reason=(
-                f"Executable policy version {policy['version']} decides eligibility and fees; cited prose only explains it")))
+                f"Executable policy version {policy['version']} decides eligibility and fees; cited prose only explains it."
+                " Do not quote a policy value from prose")))
         status, next_step = self._status(passages, conflicts, lookups)
         return KnowledgeContext(
             audience=audience, query=request.query, status=status, next_step=next_step, passages=passages,

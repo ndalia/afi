@@ -2131,7 +2131,7 @@
           "via": {
             "type": "string",
             "title": "Via",
-            "description": "A typed capability the caller may use ('orders.track', 'returns.create'), or 'GET /v1/policies' for operators"
+            "description": "'orders.track' (a typed read capability), 'GET /v1/policies' (operators), or 'operator_handoff' (agents, which cannot read executable policy)"
           },
           "reason": {
             "type": "string",

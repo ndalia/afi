@@ -225,6 +225,10 @@ class InjectionTests(KnowledgeCase):
         self.assertEqual(source.status_code, 201, source.text)
         self.assertIsNone(source.json()["revisions"][0]["suggested_policy_fields"])
         self.assertEqual(self.client.get(f"/v1/knowledge/sources/{source.json()['id']}", headers=VIEWER).status_code, 200)
+        self.publish(source)
+        context = self.retrieve("Do bulk orders carry a return fee?")
+        self.assertEqual(context["status"], "conflicting_evidence")
+        self.assertEqual(context["conflicts"][0]["values"], [150_000])
 
     def test_a_failed_ingestion_is_retried_with_a_refresh(self):
         self.site.pages.pop("/help/shipping")
@@ -246,7 +250,7 @@ class UncertaintyTests(KnowledgeCase):
         self.assertEqual(conflicts["return_window_days"]["executable_value"], 30)
         self.assertEqual(conflicts["return_fee_cents"]["values"], [0, 500])
         self.assertEqual(len(set(conflicts["return_window_days"]["citation_ids"])), 2)
-        self.assertIn({"topic": "executable_policy", "via": "returns.create"},
+        self.assertIn({"topic": "executable_policy", "via": "operator_handoff"},
                       [{k: v for k, v in lookup.items() if k != "reason"} for lookup in context["authoritative_lookups"]])
         operator = self.retrieve("Can unworn items be returned and is there a return fee?", headers=VIEWER)
         self.assertIn("GET /v1/policies", [lookup["via"] for lookup in operator["authoritative_lookups"]
