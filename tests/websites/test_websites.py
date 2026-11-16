@@ -4,6 +4,7 @@ import os
 import socket
 import tempfile
 import threading
+import time
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -235,6 +236,30 @@ class ServiceTests(FixtureCase):
             hourly.register(actor, self.url("/c"), None)
         self.assertEqual(caught.exception.status_code, 429)
         self.assertGreater(int(caught.exception.headers["Retry-After"]), 3000)
+
+    def test_an_older_inspection_finishing_late_does_not_replace_the_latest_status(self):
+        release, calls = threading.Event(), []
+        self.addCleanup(release.set)
+        def fetch(target, **kwargs):
+            calls.append(target)
+            if len(calls) == 1:
+                release.wait(5)
+            return inspection.pinned_fetch(target, **kwargs)
+        _, service = self.service(page_fetcher=fetch)
+        actor = DEMO_PRINCIPALS["demo-operator-key"]
+        _, view = service.register(actor, self.url("/marketing"), None)
+        deadline = time.monotonic() + 5
+        while not calls and time.monotonic() < deadline:
+            time.sleep(0.01)
+        service.reinspect(actor, view["id"], self.url("/openapi.json"))
+        while service.get(actor, view["id"])["latest_inspection"]["state"] != "completed" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        release.set()
+        service.wait_idle()
+        website = service.get(actor, view["id"])
+        self.assertEqual([i["state"] for i in website["inspections"]], ["completed", "completed"])
+        self.assertEqual((website["status"], website["latest_inspection"]["result"]),
+                         ("integration_candidate", "integration_candidate"))
 
     def test_unfinished_jobs_are_reported_interrupted_after_restart(self):
         release, fetch = self.blocking()
