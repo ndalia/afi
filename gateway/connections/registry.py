@@ -11,6 +11,7 @@ servable, so operations pinned to it can still be verified. The credential refer
 the connector fingerprint embeds the verified account id: a different account behind the
 same connection can never satisfy an existing operation's pin.
 """
+import hashlib
 import json
 import threading
 from typing import Callable
@@ -28,7 +29,12 @@ from .service import ConnectionService
 def connector_spec(doc: dict) -> ConnectorConfig:
     return ConnectorConfig(id=doc["id"], kind="http", provider=doc["provider"], roles=("read", "write", "verify"),
                            settings=dict(doc["settings"]),
-                           credential_ref=f"conn.{doc['id']}.{doc['account']['id']}"[:128])
+                           credential_ref=f"conn.{doc['id']}.{account_ref(doc['account']['id'])}")
+
+
+def account_ref(account_id: str) -> str:
+    """A credential-reference-safe stand-in for the verified account, so a different account changes the pin."""
+    return hashlib.sha256(account_id.encode()).hexdigest()[:32]
 
 
 class ConnectionRegistry(ConnectorRegistry):
