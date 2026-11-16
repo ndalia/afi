@@ -2131,7 +2131,7 @@
           "via": {
             "type": "string",
             "title": "Via",
-            "description": "'GET /v1/policies' or the typed capability, e.g. 'orders.track'"
+            "description": "A typed capability the caller may use ('orders.track', 'returns.create'), or 'GET /v1/policies' for operators"
           },
           "reason": {
             "type": "string",
