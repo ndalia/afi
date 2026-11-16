@@ -826,15 +826,20 @@ def agent_poll(args, gateway, ledger, request_id):
             if time.monotonic() + pause > deadline:
                 raise
         else:
-            record = ledger.by_intent(gateway.origin, request_id)
-            if record:
-                record.update(status=view["status"])
-                ledger.put(record)
+            note_agent(ledger, gateway.origin, view)
             pause = interval
             if view["status"] not in AGENT_WAITING or time.monotonic() + pause > deadline:
                 return view
         interval = min(interval * 2, args.max_interval)
         time.sleep(pause)
+
+
+def note_agent(ledger, origin, view):
+    """Record the latest state on every ledger entry (request and continuations) for this request."""
+    for record in ledger.entries(origin):
+        if record.get("intent_id") == view["id"] and record.get("status") != view["status"]:
+            record["status"] = view["status"]
+            ledger.put(record)
 
 
 def send_once(gateway_call, args, ledger, record, fresh):
@@ -848,7 +853,7 @@ def send_once(gateway_call, args, ledger, record, fresh):
         try:
             return gateway_call()
         except ClientError as exc:
-            if exc.code == "transport_uncertain" and record.get("status") == "rejected":
+            if not definitive_rejection(exc) and record.get("status") == "rejected":
                 record["status"] = "sending"
                 ledger.put(record)
             elif fresh and attempt == 0 and not record.get("intent_id") and definitive_rejection(exc):
@@ -901,6 +906,9 @@ def cmd_agent_continue(args, gateway, ledger, out):
     if recorded and recorded.get("continues") == args.request_id and recorded.get("status") != "rejected":
         # A continuation sent before (its reply may have been lost): resend exactly it under the same key.
         body = recorded["request"]
+        if args.set and dict(parse_assignment(item) for item in args.set) != body["answers"]:
+            raise ClientError("local_key_conflict", f"Key {args.key} already carries different answers; use a new "
+                              "key for a new continuation, or omit --set to resend the recorded one")
         view = send_once(lambda: gateway.agent_continue(args.request_id, body, args.key), args, ledger, recorded,
                          False)
         return finish_agent(args, gateway, ledger, out, recorded, view)
@@ -930,6 +938,7 @@ def cmd_agent_continue(args, gateway, ledger, out):
 
 def cmd_agent_status(args, gateway, ledger, out):
     view = agent_poll(args, gateway, ledger, args.request_id) if args.wait else gateway.agent_request(args.request_id)
+    note_agent(ledger, gateway.origin, view)
     doc = describe_agent(view, ledger.by_intent(gateway.origin, args.request_id))
     out.emit(doc, human_agent(doc))
     return doc["exit"]
@@ -938,6 +947,7 @@ def cmd_agent_status(args, gateway, ledger, out):
 def cmd_agent_cancel(args, gateway, ledger, out):
     view = gateway.agent_request(args.request_id)
     view = gateway.agent_cancel(args.request_id, view["revision"])
+    note_agent(ledger, gateway.origin, view)
     doc = describe_agent(view, ledger.by_intent(gateway.origin, args.request_id))
     out.emit(doc, human_agent(doc))
     return doc["exit"]
