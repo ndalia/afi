@@ -1386,6 +1386,671 @@
           }
         }
       }
+    },
+    "/v1/knowledge/retrieve": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Retrieve Knowledge",
+        "description": "The bounded ``knowledge-context/v1``. Agents see customer material; operators also see operator material.",
+        "operationId": "retrieve_knowledge_v1_knowledge_retrieve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetrievalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeContext"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/knowledge/sources": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "List Knowledge Sources",
+        "operationId": "list_knowledge_sources_v1_knowledge_sources_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Create Knowledge Source",
+        "description": "Register an approved source and ingest its first revision as a preview. Nothing is retrievable until published.",
+        "operationId": "create_knowledge_source_v1_knowledge_sources_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/knowledge/sources/{source_id}": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Get Knowledge Source",
+        "operationId": "get_knowledge_source_v1_knowledge_sources__source_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/revisions/{revision_id}": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Get Knowledge Revision",
+        "operationId": "get_knowledge_revision_v1_knowledge_sources__source_id__revisions__revision_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Revision Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/refresh": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Refresh Knowledge Source",
+        "operationId": "refresh_knowledge_source_v1_knowledge_sources__source_id__refresh_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRefresh"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "409": {
+            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/revisions/{revision_id}/publish": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Publish Knowledge Revision",
+        "operationId": "publish_knowledge_revision_v1_knowledge_sources__source_id__revisions__revision_id__publish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Revision Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "409": {
+            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/revoke": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Revoke Knowledge Source",
+        "operationId": "revoke_knowledge_source_v1_knowledge_sources__source_id__revoke_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRevoke"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        }
+      }
+    },
+    "/v1/knowledge/policy-drafts": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "List Policy Drafts",
+        "operationId": "list_policy_drafts_v1_knowledge_policy_drafts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraftList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Create Policy Draft",
+        "description": "Propose structured policy fields. A draft never changes executable policy until a policy publisher publishes it.",
+        "operationId": "create_policy_draft_v1_knowledge_policy_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyDraftCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/knowledge/policy-drafts/{draft_id}": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Get Policy Draft",
+        "operationId": "get_policy_draft_v1_knowledge_policy_drafts__draft_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Draft Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/policy-drafts/{draft_id}/publish": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Publish Policy Draft",
+        "description": "Publish through the engine's versioned policy update; approvals bound to the old version stop authorizing.",
+        "operationId": "publish_policy_draft_v1_knowledge_policy_drafts__draft_id__publish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Draft Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "409": {
+            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/events": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "List Knowledge Events",
+        "operationId": "list_knowledge_events_v1_knowledge_events_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeEventList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1452,6 +2117,35 @@
           "plan_hash"
         ],
         "title": "ApprovalRequest"
+      },
+      "AuthoritativeLookup": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": [
+              "executable_policy",
+              "order"
+            ],
+            "title": "Topic"
+          },
+          "via": {
+            "type": "string",
+            "title": "Via",
+            "description": "'orders.track' (a typed read capability), 'GET /v1/policies' (operators), or 'operator_handoff' (agents, which cannot read executable policy)"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "topic",
+          "via",
+          "reason"
+        ],
+        "title": "AuthoritativeLookup"
       },
       "Business": {
         "properties": {
@@ -1568,6 +2262,169 @@
           "action"
         ],
         "title": "CapabilityPublication"
+      },
+      "Citation": {
+        "properties": {
+          "citation_id": {
+            "type": "string",
+            "title": "Citation Id",
+            "description": "Stable: '<revision_id>:p<passage>'; identical across retrievals"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "title": "Revision Id"
+          },
+          "revision_number": {
+            "type": "integer",
+            "title": "Revision Number"
+          },
+          "passage": {
+            "type": "integer",
+            "title": "Passage"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "company_profile",
+              "product",
+              "help",
+              "policy_explanation",
+              "objective"
+            ],
+            "title": "Category"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "operator"
+            ],
+            "title": "Audience"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "The operator-approved source URL, never a link found in the text"
+          },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name"
+          },
+          "content_sha256": {
+            "type": "string",
+            "title": "Content Sha256"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "title": "Retrieved At"
+          },
+          "published_at": {
+            "type": "string",
+            "title": "Published At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "freshness": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "stale"
+            ],
+            "title": "Freshness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "citation_id",
+          "source_id",
+          "revision_id",
+          "revision_number",
+          "passage",
+          "title",
+          "category",
+          "audience",
+          "url",
+          "document_name",
+          "content_sha256",
+          "retrieved_at",
+          "published_at",
+          "expires_at",
+          "freshness"
+        ],
+        "title": "Citation"
+      },
+      "Conflict": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": [
+              "return_window_days",
+              "return_fee_cents"
+            ],
+            "title": "Topic"
+          },
+          "values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Values",
+            "description": "Distinct values stated in the cited passages"
+          },
+          "executable_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executable Value",
+            "description": "The current executable policy value; it decides, prose does not"
+          },
+          "citation_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Citation Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "topic",
+          "values",
+          "executable_value",
+          "citation_ids"
+        ],
+        "title": "Conflict"
       },
       "ConnectionAuthorize": {
         "properties": {
@@ -1962,6 +2819,39 @@
         ],
         "title": "DescriptorInput",
         "description": "An operator-supplied integration descriptor. Only OpenAPI 3 JSON is analyzed in v1."
+      },
+      "DocumentInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._ -]+$",
+            "title": "Name"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "text/plain",
+              "text/markdown"
+            ],
+            "title": "Format",
+            "default": "text/markdown"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "DocumentInput"
       },
       "ErrorDetail": {
         "properties": {
@@ -2758,6 +3648,194 @@
         ],
         "title": "IntentResponse"
       },
+      "KnowledgeContext": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "knowledge-context/v1",
+            "title": "Schema Version",
+            "default": "knowledge-context/v1"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "operator"
+            ],
+            "title": "Audience"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "answerable",
+              "no_evidence",
+              "stale_evidence",
+              "conflicting_evidence"
+            ],
+            "title": "Status"
+          },
+          "next_step": {
+            "$ref": "#/components/schemas/NextStep"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/Passage"
+            },
+            "type": "array",
+            "title": "Passages"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/Conflict"
+            },
+            "type": "array",
+            "title": "Conflicts"
+          },
+          "authoritative_lookups": {
+            "items": {
+              "$ref": "#/components/schemas/AuthoritativeLookup"
+            },
+            "type": "array",
+            "title": "Authoritative Lookups"
+          },
+          "source_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRevisionRef"
+            },
+            "type": "array",
+            "title": "Source Revisions"
+          },
+          "executable_policy_version": {
+            "type": "integer",
+            "title": "Executable Policy Version",
+            "description": "Current executable policy; prose never overrides it"
+          },
+          "index_version": {
+            "type": "integer",
+            "title": "Index Version",
+            "description": "Bumps on every publish/revoke; include it in any cache key"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "untrusted_content": {
+            "type": "boolean",
+            "const": true,
+            "title": "Untrusted Content",
+            "default": true
+          },
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "audience",
+          "query",
+          "status",
+          "next_step",
+          "passages",
+          "citations",
+          "conflicts",
+          "authoritative_lookups",
+          "source_revisions",
+          "executable_policy_version",
+          "index_version",
+          "truncated",
+          "generated_at"
+        ],
+        "title": "KnowledgeContext"
+      },
+      "KnowledgeEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "actor",
+          "source_id",
+          "revision_id",
+          "data"
+        ],
+        "title": "KnowledgeEvent"
+      },
+      "KnowledgeEventList": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeEvent"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "title": "KnowledgeEventList"
+      },
       "LabRunCreate": {
         "properties": {
           "connection_id": {
@@ -2965,6 +4043,31 @@
         ],
         "title": "NextAction"
       },
+      "NextStep": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "answer_with_citations",
+              "ask_clarification",
+              "authoritative_lookup",
+              "refresh_source"
+            ],
+            "title": "Code"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "reason"
+        ],
+        "title": "NextStep"
+      },
       "NotPerformed": {
         "properties": {
           "check": {
@@ -3027,6 +4130,45 @@
         ],
         "title": "Observation"
       },
+      "Passage": {
+        "properties": {
+          "citation_id": {
+            "type": "string",
+            "title": "Citation Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Untrusted data. Links in the text are replaced with [link]"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          },
+          "freshness": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "stale"
+            ],
+            "title": "Freshness"
+          },
+          "instruction_like": {
+            "type": "boolean",
+            "title": "Instruction Like"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "citation_id",
+          "text",
+          "score",
+          "freshness",
+          "instruction_like"
+        ],
+        "title": "Passage"
+      },
       "PlatformHint": {
         "properties": {
           "platform": {
@@ -3056,6 +4198,217 @@
           "source"
         ],
         "title": "PlatformHint"
+      },
+      "PolicyDraft": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "publishing",
+              "published",
+              "rejected",
+              "stale"
+            ],
+            "title": "State"
+          },
+          "based_on_policy_version": {
+            "type": "integer",
+            "title": "Based On Policy Version"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/PolicyFields"
+          },
+          "source_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revision Id"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "published_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published By"
+          },
+          "published_policy_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Policy Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "based_on_policy_version",
+          "fields",
+          "source_revision_id",
+          "note",
+          "created_at",
+          "created_by",
+          "published_at",
+          "published_by",
+          "published_policy_version"
+        ],
+        "title": "PolicyDraft"
+      },
+      "PolicyDraftCreate": {
+        "properties": {
+          "based_on_policy_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Based On Policy Version"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/PolicyFields"
+          },
+          "source_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revision Id",
+            "description": "Revision whose text motivated the draft (citation only)"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "based_on_policy_version",
+          "fields"
+        ],
+        "title": "PolicyDraftCreate"
+      },
+      "PolicyDraftList": {
+        "properties": {
+          "drafts": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyDraft"
+            },
+            "type": "array",
+            "title": "Drafts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "drafts"
+        ],
+        "title": "PolicyDraftList"
+      },
+      "PolicyFields": {
+        "properties": {
+          "return_window_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Window Days"
+          },
+          "return_fee_cents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Fee Cents"
+          },
+          "require_return_approval": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Return Approval"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PolicyFields",
+        "description": "The executable policy fields a draft may propose (the same fields as ``PATCH /v1/policies``)."
       },
       "PolicyPatch": {
         "properties": {
@@ -3205,6 +4558,417 @@
           "description"
         ],
         "title": "RequiredConnection"
+      },
+      "RetrievalRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "company_profile",
+                    "product",
+                    "help",
+                    "policy_explanation",
+                    "objective"
+                  ]
+                },
+                "type": "array",
+                "maxItems": 5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "max_results": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Max Results",
+            "default": 4
+          },
+          "max_chars": {
+            "type": "integer",
+            "maximum": 4000.0,
+            "minimum": 200.0,
+            "title": "Max Chars",
+            "default": 2000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "RetrievalRequest",
+        "description": "Tenant and audience come from the authenticated caller, never from this body."
+      },
+      "Revision": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "published",
+              "superseded",
+              "ingestion_failed",
+              "revoked"
+            ],
+            "title": "State"
+          },
+          "content_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Sha256"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "title": "Retrieved At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "final_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Url"
+          },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name",
+            "description": "The uploaded file name of this revision (document sources)"
+          },
+          "char_count": {
+            "type": "integer",
+            "title": "Char Count"
+          },
+          "instruction_like_lines": {
+            "type": "integer",
+            "title": "Instruction Like Lines",
+            "description": "Lines that look like instructions to a model; kept as inert text"
+          },
+          "suggested_policy_fields": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyFields"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deterministic extraction from the text; a suggestion only, never published automatically"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "published_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "source_id",
+          "number",
+          "state",
+          "content_sha256",
+          "title",
+          "retrieved_at",
+          "expires_at",
+          "final_url",
+          "document_name",
+          "char_count",
+          "instruction_like_lines",
+          "suggested_policy_fields",
+          "error",
+          "created_at",
+          "created_by",
+          "published_at",
+          "published_by"
+        ],
+        "title": "Revision"
+      },
+      "RevisionPreview": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "published",
+              "superseded",
+              "ingestion_failed",
+              "revoked"
+            ],
+            "title": "State"
+          },
+          "content_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Sha256"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "title": "Retrieved At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "final_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Url"
+          },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name",
+            "description": "The uploaded file name of this revision (document sources)"
+          },
+          "char_count": {
+            "type": "integer",
+            "title": "Char Count"
+          },
+          "instruction_like_lines": {
+            "type": "integer",
+            "title": "Instruction Like Lines",
+            "description": "Lines that look like instructions to a model; kept as inert text"
+          },
+          "suggested_policy_fields": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyFields"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deterministic extraction from the text; a suggestion only, never published automatically"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "published_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published By"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "Extracted, bounded text; null once revoked"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "source_id",
+          "number",
+          "state",
+          "content_sha256",
+          "title",
+          "retrieved_at",
+          "expires_at",
+          "final_url",
+          "document_name",
+          "char_count",
+          "instruction_like_lines",
+          "suggested_policy_fields",
+          "error",
+          "created_at",
+          "created_by",
+          "published_at",
+          "published_by",
+          "text"
+        ],
+        "title": "RevisionPreview"
+      },
+      "RevisionPublish": {
+        "properties": {
+          "expected_published_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Published Revision Id",
+            "description": "Optimistic check: the revision currently published, or null for none"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RevisionPublish"
       },
       "Revisioned": {
         "properties": {
@@ -3363,6 +5127,355 @@
           "expires_at"
         ],
         "title": "SessionResponse"
+      },
+      "Source": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "knowledge-source/v1",
+            "title": "Schema Version",
+            "default": "knowledge-source/v1"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "website_page",
+              "document"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "company_profile",
+              "product",
+              "help",
+              "policy_explanation",
+              "objective"
+            ],
+            "title": "Category"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "operator"
+            ],
+            "title": "Audience"
+          },
+          "website_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published",
+              "revoked"
+            ],
+            "title": "State"
+          },
+          "max_age_seconds": {
+            "type": "integer",
+            "title": "Max Age Seconds"
+          },
+          "published_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Revision Id"
+          },
+          "latest_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Revision Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By"
+          },
+          "revoke_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoke Reason"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/Revision"
+            },
+            "type": "array",
+            "title": "Revisions",
+            "description": "Newest first, at most 20"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "category",
+          "audience",
+          "website_id",
+          "url",
+          "document_name",
+          "owner",
+          "state",
+          "max_age_seconds",
+          "published_revision_id",
+          "latest_revision_id",
+          "created_at",
+          "revoked_at",
+          "revoked_by",
+          "revoke_reason",
+          "revisions"
+        ],
+        "title": "Source"
+      },
+      "SourceCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "website_page",
+              "document"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "company_profile",
+              "product",
+              "help",
+              "policy_explanation",
+              "objective"
+            ],
+            "title": "Category"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "operator"
+            ],
+            "title": "Audience"
+          },
+          "website_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_age_seconds": {
+            "type": "integer",
+            "maximum": 31536000.0,
+            "minimum": 60.0,
+            "title": "Max Age Seconds",
+            "description": "Evidence older than this (from retrieval time) is stale",
+            "default": 604800
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "category",
+          "audience"
+        ],
+        "title": "SourceCreate",
+        "description": "Register an operator-approved source and ingest its first revision as a preview.\n\n``website_page`` needs a website registered in this tenant (``POST /v1/websites``) and a URL on\nthat website's origin; it is fetched through bot 11's bounded egress. ``document`` carries text."
+      },
+      "SourceList": {
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sources"
+        ],
+        "title": "SourceList"
+      },
+      "SourceRefresh": {
+        "properties": {
+          "document": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for document sources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SourceRefresh"
+      },
+      "SourceRevisionRef": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "title": "Revision Id"
+          },
+          "revision_number": {
+            "type": "integer",
+            "title": "Revision Number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_id",
+          "revision_id",
+          "revision_number"
+        ],
+        "title": "SourceRevisionRef"
+      },
+      "SourceRevoke": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "SourceRevoke"
       },
       "TestResources": {
         "properties": {
