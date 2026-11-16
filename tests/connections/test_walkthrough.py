@@ -18,7 +18,7 @@ class WalkthroughTest(unittest.TestCase):
             report = json.loads(out.read_text())
         self.assertEqual(report["provider_effects"], {"before_approval": 0, "after_execute": 1, "after_replay": 1})
         self.assertEqual([s["step"] for s in report["steps"]],
-                         ["connect", "checks", "publish", "read", "preview", "approve_and_execute", "verify",
+                         ["discover", "connect", "checks", "publish", "read", "preview", "approve_and_execute", "verify",
                           "replay", "report"])
         self.assertNotIn("fixture-maison-lab-token", json.dumps(report))
 

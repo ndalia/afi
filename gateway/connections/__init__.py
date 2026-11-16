@@ -2,7 +2,7 @@
 from .registry import ConnectionRegistry
 from .secrets import FixtureSecrets
 from .service import ConnectionService
-from .websites import InspectionWebsites, PendingWebsiteDirectory, StaticWebsites, WebsiteDirectory, WebsiteRef
+from .websites import InspectionWebsites, NoWebsites, StaticWebsites, WebsiteDirectory, WebsiteRef
 
-__all__ = ["ConnectionRegistry", "ConnectionService", "FixtureSecrets", "PendingWebsiteDirectory",
+__all__ = ["ConnectionRegistry", "ConnectionService", "FixtureSecrets", "NoWebsites",
            "InspectionWebsites", "StaticWebsites", "WebsiteDirectory", "WebsiteRef"]

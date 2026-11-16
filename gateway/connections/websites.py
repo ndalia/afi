@@ -1,11 +1,9 @@
 """Website lookup for connections, shaped to bot 11's ``website-inspection/v1`` record.
 
-Bot 11 owns the tenant-scoped website record (``POST /v1/websites``, PR #53). Until it lands,
-connections accept a website id and resolve it through this small interface. The default
-directory does not verify the record exists; every connection and report says so
-(``website.verified = false``). ``InspectionWebsites`` adapts a ``website-inspection/v1``
-record; its ``next_actions`` entries with ``action=connect_account`` name the adapters a
-discovery-proposed connection may use.
+Bot 11 owns the tenant-scoped website record (``POST /v1/websites``). The gateway wires
+``InspectionWebsites(WebsiteService.lookup)``, so a connection must name a website registered in
+the same tenant. Its ``next_actions`` entries with ``action=connect_account`` name the adapters a
+discovery-proposed connection may use. With no directory configured, no website exists.
 """
 from dataclasses import dataclass
 import re
@@ -36,13 +34,11 @@ class WebsiteDirectory(Protocol):
     def get(self, tenant_id: str, website_id: str) -> WebsiteRef | None: ...
 
 
-class PendingWebsiteDirectory:
-    """Accepts any well-formed id; the record is unverified until bot 11's store replaces this."""
+class NoWebsites:
+    """Fail-closed default: no website is registered, so no connection can be created."""
 
     def get(self, tenant_id: str, website_id: str) -> WebsiteRef | None:
-        if not WEBSITE_ID.fullmatch(website_id):
-            return None
-        return WebsiteRef(website_id, tenant_id, None, False, "pending_bot_11_record")
+        return None
 
 
 def from_inspection_record(tenant_id: str, record: dict) -> WebsiteRef:

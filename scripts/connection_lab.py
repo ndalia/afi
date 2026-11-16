@@ -68,9 +68,26 @@ class Walkthrough:
         print(f"{len(self.steps):>2}. {name:<22} provider_returns={effects}  {detail}")
         return effects
 
-    def run(self, provider_url: str) -> dict:
+    def discover(self, site_url: str) -> dict:
+        website = self.call("POST", "/v1/websites", {"url": site_url + "/storefront",
+                                                     "descriptor": {"kind": "openapi", "url": site_url + "/openapi.json"}})
+        deadline = time.monotonic() + 30
+        while (website.get("latest_inspection") or {}).get("state") in (None, "queued", "running"):
+            if time.monotonic() > deadline:
+                raise SystemExit("website inspection did not finish")
+            time.sleep(0.1)
+            website = self.call("GET", f"/v1/websites/{website['id']}")
+        latest = website["latest_inspection"]
+        offered = [a["adapter_id"] for a in latest["next_actions"] if a["action"] == "connect_account"]
+        self.step("discover", f"{website['id']} result={latest['result']} connect_account={offered}")
+        return website
+
+    def run(self, provider_url: str, site_url: str) -> dict:
+        website = self.discover(site_url)
         conn = self.call("POST", "/v1/connections", {
-            "website_id": "web_maison_fixture", "environment": "fixture", "provider": "Lab fixture OMS",
+            # Spec-derived writes are refused; the operator declares this connection so returns.create can publish.
+            "website_id": website["id"], "source": "operator_declared",
+            "environment": "fixture", "provider": "Lab fixture OMS",
             "base_url": provider_url, "expected_account_id": "acct_maison_demo",
             "test_resources": {"customer_id": "cus_alice", "order_id": "ord_1001", "denied_customer_id": "cus_bob"}})
         cid = conn["id"]
@@ -113,7 +130,8 @@ class Walkthrough:
                   "steps": self.steps,
                   "provider_effects": {"before_approval": before, "after_execute": after, "after_replay": replayed}}
         self.step("report", "redacted connection and run reports exported")
-        ok = before == 0 and after == 1 and replayed == 1 and execute["status"] == "verified"
+        ok = (website["latest_inspection"]["result"] == "integration_candidate" and before == 0 and after == 1
+              and replayed == 1 and execute["status"] == "verified")
         report["result"] = "pass" if ok else "fail"
         return report
 
@@ -125,20 +143,24 @@ def main(argv=None):
     with tempfile.TemporaryDirectory() as tmp:
         secrets = Path(tmp) / "fixture-secrets.json"
         secrets.write_text(json.dumps({"maison_demo": {"fixture-oms": PROVIDER_TOKEN}}))
-        provider_port, gateway_port = free_port(), free_port()
+        provider_port, gateway_port, site_port = free_port(), free_port(), free_port()
         provider_url, gateway_url = f"http://127.0.0.1:{provider_port}", f"http://127.0.0.1:{gateway_port}"
+        site_url = f"http://127.0.0.1:{site_port}"
         env = {**os.environ, "GATEWAY_DB_PATH": str(Path(tmp) / "gateway.db"), "GATEWAY_LOG_ACCESS": "false",
-               "GATEWAY_CONNECTION_FIXTURE_SECRETS": str(secrets)}
+               "GATEWAY_CONNECTION_FIXTURE_SECRETS": str(secrets),
+               "GATEWAY_WEBSITE_EGRESS": "slice_a_fixture", "GATEWAY_WEBSITE_FIXTURE_ORIGINS": site_url}
         processes = []
         try:
             processes.append(start(["-m", "gateway.connlab.fixture_provider", "--port", str(provider_port),
                                     "--db", str(Path(tmp) / "provider.db"),
                                     "--tenant-token", f"maison_demo={PROVIDER_TOKEN}",
                                     "--admin-token", ADMIN_TOKEN], provider_url + "/v1/account", env))
+            processes.append(start(["-m", "gateway.websites.fixture_site", "--port", str(site_port),
+                                    "--api-base-url", provider_url], site_url + "/storefront", env))
             processes.append(start(["-m", "uvicorn", "gateway.app:app", "--host", "127.0.0.1",
                                     "--port", str(gateway_port), "--log-level", "warning"],
                                    gateway_url + "/healthz", env))
-            report = Walkthrough(gateway_url, provider_url).run(provider_url)
+            report = Walkthrough(gateway_url, provider_url).run(provider_url, site_url)
         finally:
             for process in processes:
                 process.terminate()

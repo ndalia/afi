@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from gateway.websites import catalog, inspection
 from gateway.websites.egress import PUBLIC_POLICY, EgressPolicy
 from gateway.websites.openapi import SpecError, propose
+from gateway.websites.schemas import SCHEMA_VERSION
 
 log = logging.getLogger("gateway.websites")
 TERMINAL = ("completed", "interrupted")
@@ -101,6 +102,13 @@ class WebsiteService:
     def get(self, actor, website_id: str) -> dict:
         with self.store.tx() as conn:
             return self._view(conn, actor.tenant_id, website_id)
+
+    def lookup(self, tenant_id: str, website_id: str) -> dict | None:
+        """The ``website-inspection/v1`` record for a connection, or None if this tenant has no such website."""
+        with self.store.tx() as conn:
+            if conn.execute("SELECT 1 FROM websites WHERE tenant_id=? AND id=?", (tenant_id, website_id)).fetchone() is None:
+                return None
+            return {"schema_version": SCHEMA_VERSION, **self._view(conn, tenant_id, website_id)}
 
     def wait_idle(self, timeout: float = 30) -> None:
         """Test and walkthrough helper: wait for submitted jobs to finish."""

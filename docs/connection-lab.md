@@ -1,13 +1,13 @@
 # Connections and the test lab (bot 12, Slice A)
 
 Status: **implemented for the local fixture provider only.** Sandbox and live environments are modelled but have no
-adapter credentials, OAuth flow or production secret store. Website records are looked up through
-`gateway/connections/websites.py`; until bot 11's website store lands, `PendingWebsiteDirectory` accepts any
-well-formed `web_*` id and marks it `verified: false`. `InspectionWebsites` reads bot 11's
-`website-inspection/v1` record (PR #53); a connection with `source: discovery_proposal` is accepted only when the
-latest inspection has a `next_actions` entry `{action: connect_account, adapter_id}` for the chosen adapter.
-Integration (bot 00): construct `ConnectionService(..., websites=InspectionWebsites(lookup))` with a tenant-scoped
-lookup over the website store.
+adapter credentials, OAuth flow or production secret store. `gateway/app.py` resolves websites through bot 11's
+tenant-scoped store (`InspectionWebsites(WebsiteService.lookup)`, `website-inspection/v1`). Every connection must
+name a website registered in the operator's own tenant (`404 website_not_found` otherwise, including another
+tenant's id). A connection with `source: discovery_proposal` is accepted only when the website's latest inspection
+has a `next_actions` entry `{action: connect_account, adapter_id}` for the chosen adapter
+(`409 website_not_offering_adapter` otherwise). `source: operator_declared` still lets an operator choose an
+implemented adapter for a registered website that the inspection did not propose.
 
 ## Model
 

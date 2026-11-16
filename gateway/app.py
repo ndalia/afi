@@ -16,7 +16,7 @@ from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory
 from .commerce.demo import demo_factories
 from .company import load_profiles
 from .config import Settings
-from .connections import ConnectionRegistry, ConnectionService, FixtureSecrets
+from .connections import ConnectionRegistry, ConnectionService, FixtureSecrets, InspectionWebsites
 from .connections.routes import build_router as connection_router
 from .connlab.service import LabService
 from .db import SqliteEngineStore, Store
@@ -152,6 +152,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     try:
         websites = WebsiteService(store, policy=EgressPolicy.named(
             config.website_egress, config.website_fixture_origins, demo=config.demo), implemented_kinds=factories)
+        connections.websites = InspectionWebsites(websites.lookup)
     except Exception:
         store.close()
         raise

@@ -18,7 +18,7 @@ from .checks import REQUIRED_FOR_CONNECTED, by_name, readiness, run_checks
 from .schemas import CapabilityPublication, ConnectionAuthorize, ConnectionCreate, ConnectionUpdate, Revisioned
 from .secrets import FixtureSecrets, SecretResolver
 from .store import ConnectionStore
-from .websites import PendingWebsiteDirectory, WebsiteDirectory
+from .websites import NoWebsites, WebsiteDirectory
 
 
 def run_status(results: list[dict]) -> str:
@@ -40,7 +40,7 @@ class ConnectionService:
         self.db = ConnectionStore(store)
         self._lock = store._lock
         self.secrets = secrets or FixtureSecrets()
-        self.websites = websites or PendingWebsiteDirectory()
+        self.websites = websites or NoWebsites()
         self.transport_factory = transport_factory or httpx.HTTPTransport
 
     # -- reads -------------------------------------------------------------

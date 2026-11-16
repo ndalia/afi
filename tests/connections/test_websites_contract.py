@@ -2,11 +2,11 @@ import unittest
 
 from fastapi import HTTPException
 
-from gateway.auth import DEMO_PRINCIPALS
+from gateway.auth import DEMO_PRINCIPALS, Principal
 from gateway.connections import InspectionWebsites
 from gateway.connections.schemas import ConnectionCreate
-from gateway.connections.websites import PendingWebsiteDirectory, from_inspection_record
-from tests.connections.harness import RESOURCES, LabHarness
+from gateway.connections.websites import NoWebsites, from_inspection_record
+from tests.connections.harness import OPERATOR, RESOURCES, LabHarness
 
 
 def record(actions):
@@ -33,7 +33,7 @@ class WebsiteContractTest(unittest.TestCase):
         self.assertIsNotNone(websites.get("maison_demo", "web_abc123"))
         self.assertIsNone(websites.get("other_demo", "web_abc123"))
         self.assertIsNone(websites.get("maison_demo", "../web"))
-        self.assertFalse(PendingWebsiteDirectory().get("maison_demo", "web_x").verified)
+        self.assertIsNone(NoWebsites().get("maison_demo", "web_x"))
 
     def test_discovery_proposal_needs_a_connect_account_action(self):
         h = LabHarness()
@@ -55,6 +55,55 @@ class WebsiteContractTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as caught:
             service.create(operator, ConnectionCreate(website_id="web_missing", **body))
         self.assertEqual(caught.exception.status_code, 404)
+
+
+class WebsiteStoreTest(unittest.TestCase):
+    """Connections resolve websites through bot 11's tenant-scoped store, as wired in gateway/app.py."""
+
+    def setUp(self):
+        self.h = LabHarness()
+        self.addCleanup(self.h.close)
+
+    def body(self, website_id, **extra):
+        return {"website_id": website_id, "environment": "fixture", "provider": "p",
+                "base_url": "http://127.0.0.1:8199", "test_resources": RESOURCES, **extra}
+
+    def test_app_wires_the_website_store(self):
+        self.assertIsInstance(self.h.app.state.connections.websites, InspectionWebsites)
+        self.assertEqual(self.h.website["latest_inspection"]["result"], "integration_candidate")
+
+    def test_missing_website_is_rejected(self):
+        for source in ("operator_declared", "discovery_proposal"):
+            r = self.h.post("/v1/connections", self.body("web_doesnotexist", source=source))
+            self.assertEqual(r.status_code, 404, r.text)
+            self.assertEqual(r.json()["error"]["code"] if "error" in r.json() else r.json()["detail"]["code"],
+                             "website_not_found")
+
+    def test_cross_tenant_website_is_rejected(self):
+        other = Principal("other_demo", "operator_other", "operator", None, frozenset(),
+                          DEMO_PRINCIPALS["demo-operator-key"].permissions)
+        _, theirs = self.h.app.state.websites.register(other, self.h.site.origin + "/storefront",
+                                                         self.h.site.origin + "/openapi.json")
+        self.h.app.state.websites.wait_idle()
+        self.assertEqual(self.h.app.state.websites.lookup("other_demo", theirs["id"])["latest_inspection"]["result"],
+                         "integration_candidate")
+        self.assertIsNone(self.h.app.state.websites.lookup("maison_demo", theirs["id"]))
+        for source in ("operator_declared", "discovery_proposal"):
+            r = self.h.post("/v1/connections", self.body(theirs["id"], source=source))
+            self.assertEqual(r.status_code, 404, r.text)
+        self.assertEqual(self.h.client.get("/v1/connections", headers=OPERATOR).json().get("connections", []), [])
+
+    def test_discovery_proposal_needs_the_inspection_to_offer_the_adapter(self):
+        r = self.h.post("/v1/connections", self.body(self.h.website_id, source="discovery_proposal"))
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(r.json()["website"]["connect_adapters"], ["http"])
+        self.assertTrue(r.json()["website"]["verified"])
+        hints = self.h.register("/storefront/")
+        self.assertEqual(hints["latest_inspection"]["result"], "reachable")
+        self.assertNotIn("connect_account", [a["action"] for a in hints["latest_inspection"]["next_actions"]])
+        r = self.h.post("/v1/connections", self.body(hints["id"], source="discovery_proposal"))
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("website_not_offering_adapter", r.text)
 
 
 if __name__ == "__main__":

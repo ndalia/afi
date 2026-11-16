@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from gateway.app import create_app
 from gateway.config import Settings
 from gateway.connlab.fixture_provider import create_lab_provider_app
+from gateway.websites.fixture_site import FixtureWebsite
 
 OPERATOR = {"Authorization": "Bearer demo-operator-key"}
 VIEWER = {"Authorization": "Bearer demo-viewer-key"}
@@ -24,11 +25,20 @@ RESOURCES = {"customer_id": "cus_alice", "order_id": "ord_1001", "denied_custome
 
 
 class SharedTransport(httpx.BaseTransport):
-    def __init__(self, inner):
-        self.inner = inner
+    """Routes the gateway's httpx requests into the provider TestClient.
+
+    Starlette's TestClient is built on ``httpx2`` when that package is installed (the ``mcp`` extra pulls it in),
+    so its transport cannot be handed to the gateway's ``httpx`` clients directly.
+    """
+
+    def __init__(self, provider: TestClient):
+        self.provider = provider
 
     def handle_request(self, request):
-        return self.inner.handle_request(request)
+        r = self.provider.request(request.method, str(request.url), headers=dict(request.headers),
+                                  content=request.read())
+        return httpx.Response(r.status_code, headers=list(r.headers.multi_items()), content=r.content,
+                              request=request)
 
     def close(self):
         pass
@@ -50,18 +60,33 @@ class LabHarness:
                           TOKENS["products"]: "maison_demo"},
             token_scopes={TOKENS["readonly"]: ("orders:read", "products:read"), TOKENS["products"]: ("products:read",)},
             token_accounts={TOKENS["other"]: "acct_someone_else"}))
+        self.site = FixtureWebsite(api_base_url=BASE_URL).start()
         self.app = create_app(settings=Settings(db_path=str(root / "gateway.db"), log_access=False,
-                                                connection_fixture_secrets=str(secrets)))
-        factory = lambda: SharedTransport(self.provider._transport)  # noqa: E731
+                                                connection_fixture_secrets=str(secrets),
+                                                website_egress="slice_a_fixture",
+                                                website_fixture_origins=(self.site.origin,)))
+        factory = lambda: SharedTransport(self.provider)  # noqa: E731
         self.app.state.connections.transport_factory = factory
         self.app.state.registry.transport_factory = factory
         self.client = TestClient(self.app).__enter__()
         self.secret_values = list(TOKENS.values()) + ["tok-other-tenant-lab"]
+        self.website = self.register("/storefront", "/openapi.json")
+        self.website_id = self.website["id"]
 
     def close(self):
         self.client.__exit__(None, None, None)
         self.provider.close()
+        self.site.stop()
         self.tmp.cleanup()
+
+    def register(self, path, descriptor_path=None, headers=OPERATOR) -> dict:
+        body = {"url": self.site.origin + path}
+        if descriptor_path:
+            body["descriptor"] = {"kind": "openapi", "url": self.site.origin + descriptor_path}
+        r = self.client.post("/v1/websites", headers=headers, json=body)
+        assert r.status_code in (200, 202), r.text
+        self.app.state.websites.wait_idle()
+        return self.client.get(f"/v1/websites/{r.json()['id']}", headers=headers).json()
 
     def provider_returns(self) -> list[dict]:
         response = self.provider.get("/_admin/returns", headers={"Authorization": "Bearer lab-admin"})
@@ -72,7 +97,7 @@ class LabHarness:
         self.provider.post("/_admin/faults", headers={"Authorization": "Bearer lab-admin"}, json=fault).raise_for_status()
 
     def create(self, **overrides) -> dict:
-        body = {"website_id": "web_maison_fixture", "environment": "fixture", "provider": "Lab fixture OMS",
+        body = {"website_id": self.website_id, "environment": "fixture", "provider": "Lab fixture OMS",
                 "base_url": BASE_URL, "test_resources": RESOURCES, **overrides}
         response = self.client.post("/v1/connections", headers=OPERATOR, json=body)
         assert response.status_code == 201, response.text
