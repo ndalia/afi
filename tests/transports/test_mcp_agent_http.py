@@ -8,7 +8,7 @@ import importlib.util
 from unittest import TestCase, skipUnless
 
 from e2e.harness import Fleet
-from transports.test_http_client import OPERATOR, start_gateway
+from transports.test_http_client import OPERATOR, start_gateway, write_step
 
 AVAILABLE = importlib.util.find_spec("mcp") is not None
 if AVAILABLE:
@@ -54,7 +54,7 @@ class McpCompanyAgentHttpTests(TestCase):
                         "continuation": {"revision": 1, "answers": {"reason": "Too small"}}})
                     self.assertEqual(view["status"], "awaiting_approval")
                     self.assertEqual(self.api.returns(), [])
-                    intent_id = view["plan"]["steps"][0]["intent_id"]
+                    intent_id = write_step(view)["intent_id"]
                     intent = self.gw.http.get(f"/v1/intents/{intent_id}", headers=OPERATOR).json()
                     self.api.fault("create_return", "commit_then_timeout", delay_seconds=1.0)
                     self.api.fault("find_return", "unavailable", times=100)

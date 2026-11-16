@@ -14,6 +14,7 @@ import httpx
 from gateway.app import create_app
 from gateway.config import Settings
 from transports.agent_fixture import install
+from transports.test_http_client import write_step
 
 AVAILABLE = importlib.util.find_spec("mcp") is not None
 if AVAILABLE:
@@ -99,7 +100,7 @@ class McpCompanyAgentTests(IsolatedAsyncioTestCase):
                 "request_id": view["id"], "continuation_key": "mcp-agent-1-c2",
                 "continuation": {"revision": 1, "answers": {"reason": "Other"}}})
             self.assertIn("revision_not_allowed", self.error_text(stale))
-            intent_id = continued["plan"]["steps"][0]["intent_id"]
+            intent_id = write_step(continued)["intent_id"]
             intent = (await self.operator(f"/v1/intents/{intent_id}", method="GET")).json()
             approved = await self.operator(f"/v1/intents/{intent_id}/approval",
                                            {"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
@@ -108,7 +109,8 @@ class McpCompanyAgentTests(IsolatedAsyncioTestCase):
             self.assertEqual(done["status"], "completed")
             self.assertEqual(done["receipt"]["version"], "company-agent-receipt/v1")
             self.assertEqual([e["state"] for e in done["effects"]], ["verified"])
-            self.assertEqual(done["receipt"]["steps"][0]["engine_receipt_id"], approved.json()["receipt"]["id"])
+            [write] = [s for s in done["receipt"]["steps"] if s["capability"] == "returns.create"]
+            self.assertEqual(write["engine_receipt_id"], approved.json()["receipt"]["id"])
             self.assertIn("not a refund", done["receipt"]["statement"])
             self.assertEqual(await self.writes(), 1)
 
@@ -158,22 +160,31 @@ class McpCompanyAgentTests(IsolatedAsyncioTestCase):
             self.assertEqual(self.data(await client.call_tool("afi_agent_status", {"request_id": mine["id"]}))
                              ["status"], "awaiting_approval")
 
-    async def test_cancel_and_terminal_cancel(self):
+    async def test_cancel_in_needs_input_and_refusal_while_a_write_awaits_approval(self):
         async with self.connect() as client:
-            view = self.data(await self.request(client, {**RETURN, "input": {"order_id": "ord_1001",
-                                                                             "reason": "Too small"}}, "mcp-cancel"))
-            self.assertEqual(view["status"], "awaiting_approval")
-            cancelled = self.data(await client.call_tool("afi_agent_cancel", {"request_id": view["id"], "revision": 1}))
-            self.assertEqual(cancelled["status"], "cancelled")
+            view = self.data(await self.request(client, RETURN, "mcp-cancel"))
+            self.assertEqual(view["status"], "needs_input")
+            cancel = {"request_id": view["id"], "revision": 1}
+            self.assertEqual(self.data(await client.call_tool("afi_agent_cancel", cancel))["status"], "cancelled")
+            self.assertEqual(self.data(await client.call_tool("afi_agent_cancel", cancel))["status"], "cancelled")
+            waiting = self.data(await self.request(client, {**RETURN, "input": {"order_id": "ord_1001",
+                                                                                "reason": "Too small"}}, "mcp-cancel-2"))
+            self.assertEqual(waiting["status"], "awaiting_approval")
+            refused = self.error_text(await client.call_tool("afi_agent_cancel",
+                                                             {"request_id": waiting["id"], "revision": 1}))
+            self.assertIn('"status":409', refused)
+            self.assertIn("not_cancellable", refused)
+            track = {"kind": "structured", "capability": "orders.track", "input": {"order_id": "ord_1001"}}
+            done = self.data(await self.request(client, track, "mcp-cancel-3"))
             self.assertIn("not_cancellable", self.error_text(
-                await client.call_tool("afi_agent_cancel", {"request_id": view["id"], "revision": 1})))
+                await client.call_tool("afi_agent_cancel", {"request_id": done["id"], "revision": 1})))
             self.assertEqual(await self.writes(), 0)
 
     async def test_ambiguous_write_is_tracked_on_the_same_request(self):
         async with self.connect() as client:
             outcome = {**RETURN, "input": {"order_id": "ord_1004", "reason": "Wrong item"}}  # times out after write
             view = self.data(await self.request(client, outcome, "mcp-unc"))
-            intent_id = view["plan"]["steps"][0]["intent_id"]
+            intent_id = write_step(view)["intent_id"]
             intent = (await self.operator(f"/v1/intents/{intent_id}", method="GET")).json()
             await self.operator(f"/v1/intents/{intent_id}/approval",
                                 {"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})

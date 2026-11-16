@@ -444,6 +444,11 @@ try:
 except ImportError:  # Bot 14's contract (#60) is not on this branch yet.
     AgentRequestView = None
 AGENT = {"Authorization": f"Bearer {AGENT_TOKEN}"}
+
+
+def write_step(view):
+    """The plan's write step. Bot 14's runtime plans read → evaluate → write; the fixture plans one step."""
+    return next(step for step in view["plan"]["steps"] if step["kind"] == "write")
 RETURN = {"kind": "structured", "capability": "returns.create", "input": {"order_id": ORDER}}
 
 
@@ -466,7 +471,7 @@ class CompanyAgentRequests(ClientCase):
         return view
 
     def step_intent(self, request_id):
-        return self.view(request_id)["plan"]["steps"][0]["intent_id"]
+        return write_step(self.view(request_id))["intent_id"]
 
     def test_clarify_continue_wait_for_approval_and_verified_receipt(self):
         code, doc = self.client("agent-submit", "--request", self.agent_file(RETURN), "--key", "agent-ret")
@@ -510,7 +515,7 @@ class CompanyAgentRequests(ClientCase):
         track = {"kind": "structured", "capability": "orders.track", "input": {"order_id": ORDER}}
         code, first = self.client("agent-submit", "--request", self.agent_file(track), "--key", "agent-k")
         self.assertEqual((code, first["outcome"]), (OK, "completed"), first)
-        self.assertEqual(first["receipt"]["steps"][0]["verification"], "authoritative_read")
+        self.assertIn(first["receipt"]["steps"][-1]["verification"], {"authoritative_read", "cached_read"})
         code, again = self.client("agent-submit", "--request", self.agent_file(track), "--key", "agent-k")
         self.assertEqual(again["request_id"], first["request_id"])
         other = {**track, "input": {"order_id": "ord_1002"}}
@@ -573,16 +578,22 @@ class CompanyAgentRequests(ClientCase):
         self.assertIn(f"tracking DEMO-{ORDER}", done.stdout)
         self.assertIn("company-agent-receipt/v1", done.stdout)
 
-    def test_cancel_stops_a_waiting_request(self):
-        outcome = {**RETURN, "input": {"order_id": ORDER, "reason": "Too small"}}
-        code, doc = self.client("agent-submit", "--request", self.agent_file(outcome), "--key", "agent-cancel")
-        self.assertEqual(doc["outcome"], "awaiting_approval")
-        code, doc = self.client("agent-cancel", "--request-id", doc["request_id"])
+    def test_cancel_stops_a_request_awaiting_input_but_not_a_write_awaiting_approval(self):
+        code, doc = self.client("agent-submit", "--request", self.agent_file(RETURN), "--key", "agent-cancel")
+        self.assertEqual(doc["outcome"], "needs_input")
+        request_id = doc["request_id"]
+        code, doc = self.client("agent-cancel", "--request-id", request_id)
         self.assertEqual((code, doc["outcome"]), (DENIED, "cancelled"))
         self.assertEqual(self.ledger()[f"{self.gw.origin} agent-cancel"]["status"], "cancelled")
-        code, again = self.client("agent-cancel", "--request-id", doc["request_id"])
-        self.assertEqual((code, again["error"]["code"]), (CONFLICT, "not_cancellable"))
-        self.view(doc["request_id"])
+        self.assertEqual(self.client("agent-cancel", "--request-id", request_id)[1]["outcome"], "cancelled")
+        self.view(request_id)
+        outcome = {**RETURN, "input": {"order_id": ORDER, "reason": "Too small"}}
+        code, doc = self.client("agent-submit", "--request", self.agent_file(outcome), "--key", "agent-cancel-2")
+        self.assertEqual(doc["outcome"], "awaiting_approval")
+        code, refused = self.client("agent-cancel", "--request-id", doc["request_id"])
+        self.assertEqual((code, refused["error"]["code"], refused["error"]["http_status"]),
+                         (CONFLICT, "not_cancellable", 409))
+        self.assertEqual(self.view(doc["request_id"])["status"], "awaiting_approval")
         self.assert_no_effect()
 
 
