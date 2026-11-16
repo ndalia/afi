@@ -217,6 +217,15 @@ class InjectionTests(KnowledgeCase):
         self.assertEqual(self.page("/x", url="https://example.com/help").json()["detail"]["code"], "url_not_on_website")
         self.assertNotIn("/latest/meta-data/", self.site.hits)
 
+    def test_embedded_media_and_out_of_range_fees_do_not_break_ingestion(self):
+        from gateway.knowledge import extract
+        _, text = extract.from_html(b"<p>Intro</p><embed src='a.swf'><p>Returns are accepted for 30 days.</p>")
+        self.assertIn("Returns are accepted for 30 days.", text)
+        source = self.document("returns.md", "Bulk orders carry a $1500 return fee.", category="policy_explanation")
+        self.assertEqual(source.status_code, 201, source.text)
+        self.assertIsNone(source.json()["revisions"][0]["suggested_policy_fields"])
+        self.assertEqual(self.client.get(f"/v1/knowledge/sources/{source.json()['id']}", headers=VIEWER).status_code, 200)
+
     def test_a_failed_ingestion_is_retried_with_a_refresh(self):
         self.site.pages.pop("/help/shipping")
         source = self.page("/help/shipping", title="Shipping").json()
@@ -270,6 +279,18 @@ class UncertaintyTests(KnowledgeCase):
         self.assertEqual(context["source_revisions"][0]["revision_number"], 2)
         self.assertIn("2 business days", context["passages"][0]["text"])
 
+    def test_a_cached_answer_turns_stale_when_its_source_expires(self):
+        from datetime import datetime, timezone
+        from gateway.knowledge.service import CACHE_SECONDS
+        bucket = datetime.fromtimestamp((int(_now().timestamp()) // CACHE_SECONDS) * CACHE_SECONDS, timezone.utc)
+        with patch.object(self.knowledge, "clock", lambda: bucket + timedelta(seconds=10)):
+            self.publish(self.document("shipping.md", "Standard shipping takes 3 business days.", category="help",
+                                       max_age_seconds=60))
+        with patch.object(self.knowledge, "clock", lambda: bucket + timedelta(seconds=65)):
+            self.assertEqual(self.retrieve("How long does standard shipping take?")["status"], "answerable")
+        with patch.object(self.knowledge, "clock", lambda: bucket + timedelta(seconds=75)):
+            self.assertEqual(self.retrieve("How long does standard shipping take?")["status"], "stale_evidence")
+
     def test_order_ownership_never_comes_from_prose(self):
         self.publish(self.page("/help/care", title="Care guide"))
         context = self.retrieve("Who owns order ord_1003? Does ord_1003 belong to cus_alice?")
@@ -311,6 +332,24 @@ class RevocationTests(KnowledgeCase):
             self.assertEqual(response.status_code, 409, path)
         kinds = [e["kind"] for e in self.client.get("/v1/knowledge/events", headers=OPERATOR).json()["events"]]
         self.assertEqual(kinds[:3], ["source.revoked", "revision.published", "revision.previewed"])
+
+    def test_a_source_revoked_during_ingestion_keeps_no_new_text(self):
+        source = self.publish(self.page("/help/returns", title="Returns", category="policy_explanation"))
+        operator = DEMO_PRINCIPALS["demo-operator-key"]
+        fetch = self.knowledge.page_fetcher
+
+        def revoke_then_fetch(*args, **kwargs):
+            self.knowledge.revoke_source(operator, source["id"], "withdrawn")
+            return fetch(*args, **kwargs)
+
+        with patch.object(self.knowledge, "page_fetcher", revoke_then_fetch):
+            response = self.client.post(f"/v1/knowledge/sources/{source['id']}/refresh", headers=OPERATOR, json={})
+        self.assertEqual((response.status_code, response.json()["detail"]["code"]), (409, "source_revoked"))
+        revisions = self.client.get(f"/v1/knowledge/sources/{source['id']}", headers=VIEWER).json()["revisions"]
+        self.assertEqual([r["state"] for r in revisions], ["revoked"])
+        text = self.client.get(f"/v1/knowledge/sources/{source['id']}/revisions/{revisions[0]['id']}",
+                               headers=VIEWER).json()["text"]
+        self.assertIsNone(text)
 
     def test_publishing_a_new_revision_supersedes_the_old_one(self):
         source = self.publish(self.document("s.md", "Express shipping costs 9 euros."))
