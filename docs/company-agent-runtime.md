@@ -3,11 +3,15 @@
 Owner: bot 14 (wave 2, Slice B). Contract module: `gateway/agent/contract.py`. Examples:
 `gateway/agent/examples/*.json` (validated by `tests/agent/test_contract.py`).
 
-**Status:** contract and local runtime implemented. `/v1/agent/*` is served by
-`gateway/agent/service.py:CompanyAgent` with the deterministic fixture planner
-(`gateway/agent/planner.py`) and fixture knowledge (`gateway/agent/knowledge.py`) by default.
-This document states the contract that bots 09 (protocol adapter), 10 (planner) and 13
-(knowledge) build against.
+**Status:** contract and local runtime merged (wave 2). `/v1/agent/*` is served by
+`gateway/agent/service.py:CompanyAgent`. The gateway's default planner is bot 10's deterministic
+`CompanyAgentPlanner` (`gateway/intake/company_agent.py`, no model; `GATEWAY_PLANNER`, see
+`docs/intake-evaluation.md`), and knowledge comes from bot 13's `app.state.knowledge`
+(`docs/knowledge.md`). `CompanyAgent` built without a planner still falls back to the
+`FixturePlanner` in `gateway/agent/planner.py` (tests), and the fixture knowledge in
+`gateway/agent/knowledge.py` is used only when the app has no knowledge service. This document
+states the contract that the protocol adapters (bot 09), the planner (bot 10) and knowledge
+(bot 13) build against.
 
 ## What the company agent does
 
@@ -171,15 +175,16 @@ class Planner(Protocol):
 
 The runtime re-validates every proposal: unknown capabilities, evaluators, fields, URLs or citations,
 order ids that differ from the request, cycles, dangling dependencies, a write without a preceding
-authoritative order read, or more steps than the budget fail before any dispatch. The deterministic
-fixture (`gateway/agent/planner.py`) is the default; a model planner is opt-in configuration.
+authoritative order read, or more steps than the budget fail before any dispatch. The gateway's
+default is the deterministic `CompanyAgentPlanner`; `FixturePlanner` (`gateway/agent/planner.py`) is for
+tests, and a model planner is opt-in configuration (`GATEWAY_PLANNER=model`).
 
 ## Knowledge (bot 13 owns `knowledge-context/v1`)
 
 The runtime calls `app.state.knowledge.context(actor, RetrievalRequest) -> KnowledgeContext`
 (`KnowledgeProvider` protocol); tenant and audience come from the principal. `contract.py`
 imports `RetrievalRequest`, `KnowledgeContext`, `Citation` and `SourceRevisionRef` from bot 13's
-`gateway/knowledge/schemas.py` (#62; this PR is stacked on it). Statuses are
+`gateway/knowledge/schemas.py` (#62, merged). Statuses are
 `answerable|no_evidence|stale_evidence|conflicting_evidence`; citation ids are `<revision_id>:p<n>`.
 
 * Plans and receipts pin `knowledge: KnowledgePin {status, citation_ids, source_revisions, index_version,
@@ -190,7 +195,8 @@ imports `RetrievalRequest`, `KnowledgeContext`, `Citation` and `SourceRevisionRe
   (`Engine.policy`), pins its version in the plan and passes it to the planner as `policy`. It never follows
   `authoritative_lookups[].via` (for agents that is `operator_handoff`) and never calls a write capability to
   discover policy; orders are read by the plan's own `orders.track` step.
-* Until bot 13 lands, a fixture provider returns the demo returns-policy passage.
+* The fixture provider (`gateway/agent/knowledge.py`, the demo returns-policy passage) is used only when the
+  app has no `app.state.knowledge`.
 
 ## Engine semantics the runtime relies on
 
@@ -273,11 +279,11 @@ query filters by tenant and principal (and customer on read). No migration in wa
   `Engine.withdraw(actor, intent_id)`, allowed for the intent's own agent principal only
   while `pending_approval`, setting the approval to `withdrawn` and the intent to `denied`
   with `customer_withdrew`. With it, cancel can also stop a write that awaits approval.
-* **Bot 09:** MCP tools over the four `/v1/agent/requests` routes via the in-process ASGI
-  pattern; no direct service or engine calls.
-* **Bot 10:** set `CompanyAgent.planner` (constructor `planner=`) to the configured planner;
-  the fixture stays the default.
-* **Bot 13:** nothing to wire: the runtime calls `app.state.knowledge.context` (#62) and falls back to
+* **Bot 09 (done, #61 and #63):** the standalone HTTP client, and MCP tools over the four
+  `/v1/agent/requests` routes via the in-process ASGI pattern; no direct service or engine calls.
+* **Bot 10 (done, #67):** `gateway/app.py` passes `IntakeService.runtime_planner()` (`CompanyAgentPlanner`)
+  as `planner=`; `FixturePlanner` stays for tests.
+* **Bot 13 (done, #62):** nothing to wire: the runtime calls `app.state.knowledge.context` (#62) and falls back to
   the fixture only when no knowledge service is configured.
 
 ## Run it

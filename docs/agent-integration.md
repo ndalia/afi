@@ -31,7 +31,7 @@ While the last two wait, an operator approves in the workspace or with `scripts/
 
 ### Company agent requests (`company-agent/v1`)
 
-The same client speaks bot 14's company-agent contract ([#60](https://github.com/ndalia/afi/pull/60), `docs/company-agent-runtime.md`): `POST /v1/agent/requests`, `GET /v1/agent/requests/{id}`, `POST …/continuations` and `POST …/cancel`.
+The same client speaks the company-agent contract (`docs/company-agent-runtime.md`), which the default gateway serves: `POST /v1/agent/requests`, `GET /v1/agent/requests/{id}`, `POST …/continuations` and `POST …/cancel`.
 
 ```bash
 python examples/clients/gateway_client.py agent-submit --request outcome.json --key agent-001 --wait
@@ -46,7 +46,7 @@ python examples/clients/gateway_client.py agent-cancel --request-id <agr_…>
 - `awaiting_approval`, `queued`, `running` and `verification_pending` are polled on the same request. `verification_pending` effects are reported as `unknown`, and nothing is resubmitted.
 - Completed requests show the `company-agent-receipt/v1` statement and each effect's `verified` state.
 
-Until bot 14's runtime lands, these routes come from the test fixture `tests/transports/agent_fixture.py`. It maps one structured outcome to one engine intent through the gateway's own `/v1/intents` with the caller's credential, and it refuses natural-language outcomes as `unsupported_request`. The default gateway does not serve `/v1/agent` yet.
+The default gateway serves these routes from the company-agent runtime (`gateway/agent/service.py:CompanyAgent`). Its planner is the deterministic `CompanyAgentPlanner` (`gateway/intake/company_agent.py`, no model; `GATEWAY_PLANNER=deterministic` is the default, see `docs/intake-evaluation.md`). One transport test class still uses the fixture `tests/transports/agent_fixture.py`, which maps one structured outcome to one engine intent through the gateway's own `/v1/intents` and refuses natural-language outcomes. It adds nothing when the gateway already serves the real `/v1/agent` routes.
 
 Cross-process coverage is in `tests/transports/test_http_client.py`: client process → gateway process → storefront fixture API process, with effects counted at the provider.
 
@@ -90,11 +90,11 @@ The request uses the same envelope as `POST /v1/intents`:
 }
 ```
 
-The `afi_agent_*` tools are bot 14's company-agent contract ([#60](https://github.com/ndalia/afi/pull/60)). They call the same fixed `/v1/agent/requests` paths as HTTP clients, through the in-process bridge with the caller's credential. They never call the engine, a connector or a provider directly.
+The `afi_agent_*` tools are the company-agent contract (`docs/company-agent-runtime.md`). They call the same fixed `/v1/agent/requests` paths as HTTP clients, through the in-process bridge with the caller's credential. They never call the engine, a connector or a provider directly.
 
-- Their input schemas are the contract's request models: `gateway.agent.contract` when it is installed, otherwise the mirror in `gateway/transports/agent_contract.py`. They have no tenant, customer, grant, approval or URL fields, and unknown fields are rejected.
+- Their input schemas are the contract's request models: imported from `gateway.agent.contract` by `gateway/transports/agent_contract.py`. That module still keeps a field-for-field mirror as an import fallback; with the runtime merged the import succeeds and the mirror is not used. They have no tenant, customer, grant, approval or URL fields, and unknown fields are rejected.
 - Approval stays on the operator route `POST /v1/intents/{intent_id}/approval` against the plan step's `intent_id`.
-- Until bot 14's runtime is merged, the default gateway has no `/v1/agent` routes, so these tools return `404`. Tests install `tests/transports/agent_fixture.py`. When the gateway already serves the real `/v1/agent` routes, it adds nothing, and the same tests then run against bot 14's runtime.
+- The default gateway serves the real `/v1/agent` routes, so with MCP enabled these tools reach the company-agent runtime. `tests/transports/test_mcp_agent_http.py` runs them against it, across processes, and counts effects at the provider.
 
 An external agent supplies neither tenant/customer identity nor operator approval. The gateway derives authority from authenticated server-side context and rechecks private-resource ownership. Do not forward the incoming bearer token to a commerce provider.
 

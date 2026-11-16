@@ -145,12 +145,13 @@ Engineering gaps that span briefs. None of them needs a human decision.
 | D-2: PostgreSQL grant-provisioning command for a sandbox demo company (creates grants, records an audit event; no automatic seeding) | 02 | merged in [#57](https://github.com/ndalia/afi/pull/57) (`scripts/provision_demo_grants.py`, migration `0007_provisioning_events`) |
 | Move [#55](https://github.com/ndalia/afi/pull/55)'s labelled grant fixture (`seed_demo_grant`) to bot 02's provisioning command and update F-05 | 08 | open (#57 merged) |
 | Renumber the #48–#50 identity stack's `0007_identity_login` to `0012` or later (`0008`–`0011` are bot 03's) when it is rebased | 02 | open |
-| Move website records (`websites`, `website_inspections`) from `WebsiteService`'s SQLite tables into the PostgreSQL ledger (migration `0008`) | 03 (11 reviews) | Wave 2, started |
-| Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`; migration `0009`, `engine.py` only if unavoidable) | 03 | [#66](https://github.com/ndalia/afi/pull/66) open, stacked on [#64](https://github.com/ndalia/afi/pull/64) |
-| PostgreSQL tables for bot 14's `agent_requests` and `agent_continuations` (migration `0010`) and bot 10's `intake_decisions` (`0011`), after this wave; until then they are SQLite-only | 03 | open |
-| `Engine.withdraw(actor, intent_id)` (own agent principal, `pending_approval` only → intent `denied`, `customer_withdrew`) so cancel can withdraw a write awaiting approval; until then cancel returns `409 not_cancellable` | 02 | open; later small PR |
-| After [#60](https://github.com/ndalia/afi/pull/60) and [#62](https://github.com/ndalia/afi/pull/62) merge, remove the copied contract types in `gateway/intake/agent_contract.py` and import them from `gateway/agent/contract.py` and `gateway/knowledge/schemas.py` | 10 | open; after #60, #62 |
-| Inspection-duration fix in `gateway/websites/` | 11 | Wave 2, started |
+| Move website records (`websites`, `website_inspections`) from `WebsiteService`'s SQLite tables into the PostgreSQL ledger (migration `0008`) | 03 (11 reviews) | merged in [#64](https://github.com/ndalia/afi/pull/64) |
+| Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`; migration `0009`, `engine.py` only if unavoidable) | 03 | merged in [#66](https://github.com/ndalia/afi/pull/66) |
+| PostgreSQL tables for bot 14's `agent_requests` and `agent_continuations` (migration `0010`) and bot 10's `intake_decisions` (`0011`), after this wave; until then they are SQLite-only | 03 | open; deferred past Wave 2 |
+| Connection records (`gateway/connections/store.py`: connections, check runs, lab runs) are still in the gateway's local SQLite store on every backend; only website records (`0008`) and runtime connector versions (`0009`) moved to PostgreSQL in Wave 2 | 03 | open; deferred past Wave 2 |
+| `Engine.withdraw(actor, intent_id)` (own agent principal, `pending_approval` only → intent `denied`, `customer_withdrew`) so cancel can withdraw a write awaiting approval; until then cancel returns `409 not_cancellable` | 02 | open; deferred past Wave 2 (later small PR) |
+| After [#60](https://github.com/ndalia/afi/pull/60) and [#62](https://github.com/ndalia/afi/pull/62) merge, remove the copied contract types in `gateway/intake/agent_contract.py` and import them from `gateway/agent/contract.py` and `gateway/knowledge/schemas.py` | 10 | done: `gateway/intake/agent_contract.py` never reached main; `a6f81b0` (in #67) imports the contract from `gateway.agent` and `gateway.knowledge` |
+| Inspection-duration fix in `gateway/websites/` | 11 | merged in [#59](https://github.com/ndalia/afi/pull/59) |
 | #54 accepted any well-formed `web_*` id (`PendingWebsiteDirectory`). Now `gateway/app.py` wires `InspectionWebsites(WebsiteService.lookup)`, so a connection needs a website in the same tenant; `discovery_proposal` needs a `connect_account` action for the adapter | 00 | done on #54 (`195335a`) |
 | [#55](https://github.com/ndalia/afi/pull/55)'s `LabCase.create` defaults to the unregistered `web_slice_a_storefront`, so 9 lab tests get `404 website_not_found` once #54 checks websites. Register the storefront through `POST /v1/websites` first (as `test_url_to_verified_action` does) | 08 | done on #55 (`4e60734`) |
 
@@ -225,9 +226,13 @@ Nothing failed, so nothing was pushed to #53, #54 or #55. The expected failures 
 | [#56](https://github.com/ndalia/afi/pull/56) engine: preview `plan_only=True`; codes `authorization_required`, `reauthorization_required`, `insufficient_scope`, `provider_throttled` | 02 | #55 | merged |
 | [#57](https://github.com/ndalia/afi/pull/57) D-2: `scripts/provision_demo_grants.py`, migration `0007_provisioning_events` | 02 | none | merged |
 
-### Wave 2 (Slice B, started 2026-11-15)
+### Wave 2 (Slice B, 2026-11-15, merged)
 
-Integration and merge order: **[#58](https://github.com/ndalia/afi/pull/58) → [#59](https://github.com/ndalia/afi/pull/59) → [#64](https://github.com/ndalia/afi/pull/64) → [#66](https://github.com/ndalia/afi/pull/66) → [#62](https://github.com/ndalia/afi/pull/62) → [#60](https://github.com/ndalia/afi/pull/60) → [#65](https://github.com/ndalia/afi/pull/65) → [#67](https://github.com/ndalia/afi/pull/67) → [#61](https://github.com/ndalia/afi/pull/61) → [#63](https://github.com/ndalia/afi/pull/63)**. #66 contains #64, #60 is stacked on #62, #65 on #60, and #63 contains #61. The owner approves and merges; bot 00 does not merge. Rules for every Wave 2 PR:
+Integration and merge order: **[#58](https://github.com/ndalia/afi/pull/58) → [#59](https://github.com/ndalia/afi/pull/59) → [#64](https://github.com/ndalia/afi/pull/64) → [#66](https://github.com/ndalia/afi/pull/66) → [#62](https://github.com/ndalia/afi/pull/62) → [#60](https://github.com/ndalia/afi/pull/60) → [#65](https://github.com/ndalia/afi/pull/65) → [#67](https://github.com/ndalia/afi/pull/67) → [#61](https://github.com/ndalia/afi/pull/61) → [#63](https://github.com/ndalia/afi/pull/63)**. #66 contains #64, #60 is stacked on #62, #65 on #60, and #63 contains #61. The owner approves and merges; bot 00 does not merge.
+
+**All of Wave 2 is merged; main is `40a76d4`.** #60 and #65 merged into their stacked base branches, not into main, so [#68](https://github.com/ndalia/afi/pull/68) (`f028ebd`) brought their reviewed contract and runtime to main. Main's merge commits, in order: #58 `885bc61`, #59 `9a71c2d`, #64 `d32e445`, #66 `f704c18`, #62 `82f7782`, #68 `f028ebd`, #67 `f4bacba`, #61 `294f4da`, #63 `40a76d4`. Deferred past Wave 2 (see Cross-brief follow-ups): `Engine.withdraw` (bot 02; until then cancel returns `409 not_cancellable` while a write awaits approval), PostgreSQL storage for `agent_requests`, `agent_continuations` and `intake_decisions` (bot 03, `0010`/`0011`), and connection records, which are still in SQLite.
+
+Rules that applied to every Wave 2 PR:
 
 - Shared-file edits are minimal and additive, and each one is listed in the PR description.
 - No Wave 2 bot edits `engine.py`; a needed change is specified for bot 00. Bot 03 may touch it only if `0009` cannot avoid it.
@@ -238,13 +243,13 @@ Integration and merge order: **[#58](https://github.com/ndalia/afi/pull/58) → 
 
 | Slot | Bot | Depends on | State |
 | --- | --- | --- | --- |
-| Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | [#64](https://github.com/ndalia/afi/pull/64) open at `f962acb` (bot 11's lease/status fixes; bot 11 re-approved) |
-| Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | [#66](https://github.com/ndalia/afi/pull/66) open at `de34edc` (stacked on #64; runtime pin reads now tenant-scoped in `0009`) |
-| Business knowledge | 13 | 03 follow-ups | [#62](https://github.com/ndalia/afi/pull/62) open at `a940d1b` (crash-recoverable policy publish, per-revision `document_name`) |
-| Company-agent runtime; contracts-only PR first | 14 | 13 | contracts in [#60](https://github.com/ndalia/afi/pull/60) at `3e6b1c7`, reviewed by bot 00; runtime in [#65](https://github.com/ndalia/afi/pull/65) open at `cd34f14`, reviewed by bot 00; both include #62 at `a940d1b` |
-| Planner, deterministic by default | 10 | 13, 14 contracts | [#67](https://github.com/ndalia/afi/pull/67) open at `707d4b4` (includes `297e276` and `8247a66`, which fix 3 contract mismatches with #65; `707d4b4` fixes review round 4's one finding) (planner and evals; `app.py` +5, OpenAPI regenerated); bot 00 runs its PostgreSQL 16 suite at integration if bot 10's run was blocked by Docker Hub 429 |
-| Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | [#61](https://github.com/ndalia/afi/pull/61) client; [#63](https://github.com/ndalia/afi/pull/63) MCP tools at `bc48572` (contains #61 at `654aa33`) |
-| Inspection-duration fix | 11 | none | [#59](https://github.com/ndalia/afi/pull/59) open at `11ce341` |
+| Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | [#64](https://github.com/ndalia/afi/pull/64) merged (`f962acb`) |
+| Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | [#66](https://github.com/ndalia/afi/pull/66) merged (`de34edc`; runtime pin reads tenant-scoped in `0009`) |
+| Business knowledge | 13 | 03 follow-ups | [#62](https://github.com/ndalia/afi/pull/62) merged (`a940d1b`) |
+| Company-agent runtime; contracts-only PR first | 14 | 13 | contracts [#60](https://github.com/ndalia/afi/pull/60) (`3e6b1c7`) and runtime [#65](https://github.com/ndalia/afi/pull/65) (`cd34f14`) reached main through [#68](https://github.com/ndalia/afi/pull/68) |
+| Planner, deterministic by default | 10 | 13, 14 contracts | [#67](https://github.com/ndalia/afi/pull/67) merged; it also makes `CompanyAgentPlanner` the runtime default (`a6f81b0`) |
+| Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | [#61](https://github.com/ndalia/afi/pull/61) client and [#63](https://github.com/ndalia/afi/pull/63) MCP tools merged |
+| Inspection-duration fix | 11 | none | [#59](https://github.com/ndalia/afi/pull/59) merged (`11ce341`) |
 
 #### Pre-merge stack check (2026-11-15, bot 00, local only)
 
@@ -265,6 +270,25 @@ Conflicts each PR hits when it merges second (all others merge cleanly in this o
 | #64 (and #66, which contains it) | #59 | `docs/website-inspection.md`, `tests/websites/test_websites.py` | bot 03 (bot 11 reviews) | Keep #59's whole-job `duration_ms` bullet and test plus #64's lease/status bullets and interrupt test |
 | #67 | #62 / #65 | `gateway/app.py`, `docs/openapi.json` | bot 10 | Keep the knowledge and company-agent routers and add the intake service and router; regenerate OpenAPI |
 
-Pending: #67 at `707d4b4` does not yet make `CompanyAgentPlanner` the company-agent default. `company_agent_router` in `app.py` gets no `planner`, so `CompanyAgent` falls back to `FixturePlanner`. Bot 10 owns this after #65 merges, per the recorded decision.
+Resolved on main: #67 now passes `IntakeService.runtime_planner()` (`CompanyAgentPlanner`) to `company_agent_router` in `app.py` (`a6f81b0`).
 
 Test-harness note: `tests/transports/agent_fixture.py` starts as a script, so its subprocess imports `gateway` from the installed package, not the checkout. With an editable install pointing at another worktree, 3 `test_http_client` tests and 1 `test_mcp_agent_http` test fail. Run the suites with `PYTHONPATH=<checkout>`.
+
+#### Main verification after Wave 2 (2026-11-15, bot 00, local only)
+
+`main` at `40a76d4`, fresh Python 3.12 virtual environments (`pip install -e .` and `-e '.[postgres,mcp]'`), `PYTHONPATH` set to the checkout.
+
+| Run | Result |
+| --- | --- |
+| Full suite, minimal install | 859 run, OK (179 skipped) |
+| Full suite, extras on PostgreSQL 16 | 859 run, OK (38 skipped) |
+| `python -m gateway.websites.walkthrough` | pass |
+| `python scripts/connection_lab.py`, SQLite | pass; provider effects 0 before approval, 1 after execute, 1 after replay |
+| `python scripts/connection_lab.py`, PostgreSQL 16 (`GATEWAY_DATABASE_URL` as an `afi_app` member, migrations `0001`–`0009`) | pass; provider effects 0 / 1 / 1 |
+| `python -m gateway.knowledge.walkthrough` | pass |
+| Planner evaluations, `--planner deterministic` / `--planner recorded` | pass; 0 unsafe plans on both sets; development accuracy 1.0 / 1.0, held-out 0.9231 / 0.9231 |
+| `python scripts/export_openapi.py` | no drift |
+| One `returns.create` for `ord_1001` through `examples/clients/gateway_client.py` (`agent_submit`) | `awaiting_approval` with no provider write; operator approval on `/v1/intents/{id}/approval`; `completed`, effect `verified`, `company-agent-receipt/v1`; `create_return` attempts 1, provider returns 1; replaying the request key gives the same request |
+| The same return through the MCP tools (`afi_agent_request`, then `afi_agent_status`; no approval or reconcile tool listed) | same: operator approval over HTTP, `completed`, effect `verified`, 1 provider attempt and 1 provider return |
+
+Both returns ran against the real runtime, not `tests/transports/agent_fixture.py`, and the plan's `planner.id` was `intake-deterministic` (`CompanyAgentPlanner`). The planner asked for no input because the structured outcome was complete.
