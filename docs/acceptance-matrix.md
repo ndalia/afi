@@ -35,16 +35,17 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 | HTTP connector against the fake provider in its own process | `tests/fake_provider/` | 01 ([#19](https://github.com/ndalia/afi/pull/19)) | 11 | pass |
 | PostgreSQL ledger | `tests/persistence/` | 03 ([#18](https://github.com/ndalia/afi/pull/18)) | 62 | skipped: no `GATEWAY_TEST_POSTGRES_DSN` or `postgres` extra |
 | Slice A effects: storefront API and gateway in their own processes, SQLite and PostgreSQL 16 | `tests/e2e/test_slice_a_effects.py`, `tests/e2e/harness.py`, `tests/e2e/sites/storefront_api.py` | 08 (this PR) | 35 | see [Slice A](#slice-a-a-website-can-connect-and-do-something) |
-| Slice A fixture websites, inspection, egress, lab and the whole slice | `tests/e2e/test_slice_a_websites.py`, `tests/e2e/sites/server.py` | 08 (this PR) | 35 | 12 fixture tests pass everywhere. The 23 tests on #53's and #54's routes are blocked (skipped) on this branch and pass on local checkouts with the PRs |
+| Slice A fixture websites, inspection, egress, lab and the whole slice | `tests/e2e/test_slice_a_websites.py`, `tests/e2e/sites/server.py` | 08 (this PR) | 36 | 12 fixture tests pass everywhere. The 24 tests on #53's and #54's routes are blocked (skipped) on this branch and pass on local checkouts with the PRs |
 | Console in a browser | `tests/ui/` | 06 ([#9](https://github.com/ndalia/afi/pull/9), [#20](https://github.com/ndalia/afi/pull/20), [#31](https://github.com/ndalia/afi/pull/31)) | 37 | pass in headless Chromium (Playwright 1.65.2); skipped without Playwright |
 
 Slice A run (2026-11-15, Python 3.12.16). This branch is `main` at `63d49a6` (with #47) plus this PR, 538 tests:
 
 - Without extras: `.venv/bin/python -m unittest discover -s tests -v` reported `Ran 538 tests … OK (skipped=158, expected failures=2)`. The skips are 87 PostgreSQL tests (no DSN), 1 that needs the `postgres` extra, 37 UI tests (no Playwright), 11 MCP tests (no `mcp` extra), and 22 Slice A tests blocked on #53 and #54. The two expected failures are F-06 and F-07 on SQLite.
 - With the `postgres`, `ui` and `mcp` extras (psycopg 3.2.13, Playwright 1.65.2 with Chromium, mcp 2.3.0) against PostgreSQL 16.16 (`GATEWAY_TEST_POSTGRES_DSN` set to a disposable `postgres:16-alpine` on `127.0.0.1:55432`): `Ran 538 tests … OK (skipped=23, expected failures=4)`. The skips are the 22 blocked Slice A tests and 1 test that is meaningful only in the minimal install. The expected failures are F-06 and F-07 on both backends.
-- Against #54's current head `195335a`, which already contains #53 and resolves a connection's website through #53's tenant-scoped store. The checkout is local, with this branch merged in, and is not pushed:
-  - Minimal install: `Ran 69 tests … OK (skipped=18, expected failures=2)`. The 18 skips are PostgreSQL tests with no DSN.
-  - With the extras on PostgreSQL 16: PG_RESULT.
+- Against #54's current head `799666b`. It already contains #53, resolves a connection's website through #53's tenant-scoped store, and accepts a discovery-proposed connection only after a completed `integration_candidate` inspection. The checkout is local, with this branch merged in, and is not pushed:
+  - Minimal install: `.venv/bin/python -m unittest discover -s tests -p 'test_slice_a_*.py' -v` reported `Ran 71 tests … OK (skipped=18, expected failures=2)`. The 18 skips are PostgreSQL tests with no DSN.
+  - With the extras on PostgreSQL 16: `Ran 71 tests … OK (expected failures=4)`, nothing skipped.
+- On this branch alone: `Ran 71 tests … OK (skipped=42, expected failures=2)`. The skips are 18 PostgreSQL tests and the 24 tests blocked on #53 and #54. The full-suite counts above (538 tests) were measured before SA 41 and SA 42 were added.
 - Earlier runs, against #53 `8eff0e6` and #54 `4bb17a8` checked out separately and then combined, also passed. They are superseded by the run above.
 
 Earlier record: on this branch (`main` at `9a884c2` plus this PR) the suite reports `Ran 427 tests … OK (skipped=62)` with Playwright installed; every skip is a PostgreSQL test. Without Playwright the UI tests skip as well. To reproduce, run `python -m unittest discover -s tests -v`.
@@ -150,9 +151,9 @@ Slice A is defined in `docs/devin/README.md`. These rows are verification's blac
 
 ### Website inspection (bot 11, PR #53, not merged), through the gateway
 
-These tests drive `website-inspection/v1` as #53 publishes it. Each test asks the running gateway for its routes and skips as **blocked** when `/v1/websites` is absent, so on `main` and on this branch they report blocked. The results below come from a local checkout that is not pushed: #54's head `195335a`, which contains #53, with this branch merged in. Inspection reaches the fixtures only through #53's named `slice_a_fixture` egress configuration. The harness lists the exact fixture origins in `GATEWAY_WEBSITE_FIXTURE_ORIGINS` and leaves the canary site unlisted.
+These tests drive `website-inspection/v1` as #53 publishes it. Each test asks the running gateway for its routes and skips as **blocked** when `/v1/websites` is absent, so on `main` and on this branch they report blocked. The results below come from a local checkout that is not pushed: #54's head `799666b`, which contains #53, with this branch merged in. Inspection reaches the fixtures only through #53's named `slice_a_fixture` egress configuration. The harness lists the exact fixture origins in `GATEWAY_WEBSITE_FIXTURE_ORIGINS` and leaves the canary site unlisted.
 
-| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `195335a` + this branch |
+| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `799666b` + this branch |
 | --- | --- | --- | --- | --- | --- |
 | SA 20 | Supported storefront | `test_supported_storefront_is_a_candidate_only_with_a_descriptor_and_still_needs_an_account` | Without a descriptor: not a candidate, `supply_descriptor`. With the operator-supplied descriptor: `integration_candidate`, `http` `implemented`/`descriptor_match`, `connect_account`. `returns.create` unavailable, `write.status: not_enabled`, `selected: false`, the descriptor's server URL reported but not used. 0 requests to the commerce API | blocked (#53) | pass |
 | SA 21 | Operator-supplied valid OpenAPI | `test_operator_supplied_openapi_never_proposes_the_destructive_operation_or_its_hostile_text` | The page-declared descriptor is `declared_unverified` and never fetched. Once the operator supplies it, it is fetched exactly once, and `deleteCustomer` and the hostile description appear in no candidate, match, write proposal or next action | blocked (#53) | pass |
@@ -167,7 +168,7 @@ These tests drive `website-inspection/v1` as #53 publishes it. Each test asks th
 
 ### Destination validation (#48's SSRF cases)
 
-| ID | Case | Test (saw `EgressValidationTests`) | Expected | `main` / this branch | #54 `195335a` + this branch |
+| ID | Case | Test (saw `EgressValidationTests`) | Expected | `main` / this branch | #54 `799666b` + this branch |
 | --- | --- | --- | --- | --- | --- |
 | SSRF 01 | Private, loopback, link-local, metadata and unique-local addresses, including `0.0.0.0`, decimal, hex and IPv4-mapped encodings, and `localhost` | `test_private_loopback_link_local_and_metadata_addresses` | `422 invalid_url` at registration, or a `blocked_destination` inspection for a hostname that resolves to a non-public address | blocked (#53) | pass |
 | SSRF 02 | Embedded credentials, non-HTTPS, non-443 ports, other schemes, a query | `test_embedded_credentials_non_https_and_non_443_ports` | `422 invalid_url`; credentials not echoed | blocked (#53) | pass |
@@ -179,9 +180,9 @@ These tests drive `website-inspection/v1` as #53 publishes it. Each test asks th
 
 ### Connections and lab (bot 12, PR #54, not merged)
 
-The tests skip as **blocked** without `/v1/lab/runs`. The results come from #54's head `195335a` (which contains #53) with this branch merged in. A connection must name a website registered in the same tenant, so the lab tests register the storefront through `POST /v1/websites` first. The connection resolves its credential reference from the harness's `GATEWAY_CONNECTION_FIXTURE_SECRETS` file. The company profile's own credential is read-only, so a write that reaches the provider can only have used the connection's credential. For #54's checks, the storefront API answers `GET /v1/account` with `gateway-connector-http/1` and #54's scope names.
+The tests skip as **blocked** without `/v1/lab/runs`. The results come from #54's head `799666b` (which contains #53) with this branch merged in. A connection must name a website registered in the same tenant, so the lab tests register the storefront through `POST /v1/websites` first. The connection resolves its credential reference from the harness's `GATEWAY_CONNECTION_FIXTURE_SECRETS` file. The company profile's own credential is read-only, so a write that reaches the provider can only have used the connection's credential. For #54's checks, the storefront API answers `GET /v1/account` with `gateway-connector-http/1` and #54's scope names.
 
-| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `195335a` + this branch |
+| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `799666b` + this branch |
 | --- | --- | --- | --- | --- | --- |
 | SA 30 | Checks report account and scopes, never write | `test_checks_are_read_only_and_report_the_verified_account` | Checks pass, `acct_maison` observed, methods `GET` only, `returns.create` `write_disabled` until declared, 0 writes, no token echoed | blocked (#54) | pass |
 | SA 31 | Lab read, preview, execute and replay | `test_lab_preview_execute_and_replay_counted_at_the_provider` | Read completes; preview `planned` with 0 records and 0 write requests; execute `verified` with exactly 1 record (tenant, customer, order) cited by the receipt; a replay with the same key is `replayed`; a second execute of the same preview leaves 1 record and 1 request; the report carries no token | blocked (#54) | pass |
@@ -192,12 +193,13 @@ The tests skip as **blocked** without `/v1/lab/runs`. The results come from #54'
 | SA 38 | Connection changed after preview | `test_a_connection_change_after_preview_makes_execute_stale_without_effect` | Execute is `409 capability_not_enabled` until re-checked and re-published, then `409 stale_binding_revision`; 0 writes | blocked (#54) | pass |
 | SA 39 | Committed write, response lost, in the lab | `test_committed_write_with_lost_response_is_reconciled_without_a_second_effect` | `verification_pending`, 1 record; reconcile `succeeded` and cites it; still 1 record and 1 request | blocked (#54) | pass |
 | SA 41 | Connection to a website id not registered in the tenant | `test_a_connection_must_name_a_website_registered_in_the_tenant` | `404 website_not_found`, 0 provider requests | blocked (#54) | pass |
+| SA 42 | Discovery-proposed connection | `UrlToVerifiedActionTests.test_discovery_proposed_connection_needs_a_completed_candidate_inspection` | Refused (`409 website_not_offering_adapter`) for a website whose inspection is not a candidate; accepted for the candidate storefront, but `returns.create` stays `write_disabled` (`spec_derived_writes_refused`); 0 writes | blocked (#53, #54) | pass |
 | SA 33 | Lab report counts | — | #54's reports mark provider-side counts `not_measured`; this suite counts them at the provider instead (SA 31) | — | not run as a report check |
 | SA 34 | Disable or disconnect | — | New writes blocked, evidence kept | — | not run |
 
 ### The whole slice: URL to verified action (needs #53 and #54)
 
-| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `195335a` + this branch |
+| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `799666b` + this branch |
 | --- | --- | --- | --- | --- | --- |
 | SA 40 | Register the storefront URL with its descriptor, get `integration_candidate` with 0 API requests, connect the candidate's website id with `expected_account_id`, check, publish, preview (0 writes), execute | `UrlToVerifiedActionTests.test_url_to_verified_action` | `verified`, exactly 1 provider record and 1 write request | blocked | pass. #54 now resolves the connection's website through #53's store, so the link is enforced (SA 41) |
 
