@@ -15,9 +15,10 @@ class InvalidPlan(Exception):
 
 
 def validate(proposal: PlanProposal, capabilities: list[PlannerCapability], max_steps: int,
-             citable: set[str]) -> list[ProposedStep]:
+             citable: set[str], *, outcome: dict, answers: dict) -> list[ProposedStep]:
     permitted = {c.id: c for c in capabilities}
     normalized = proposal.normalized
+    bind_to_customer(normalized, outcome, answers)
     if normalized.capability not in permitted:
         raise InvalidPlan("capability_not_permitted", f"{normalized.capability} is not available to this caller")
     if len(proposal.steps) > max_steps:
@@ -36,6 +37,11 @@ def validate(proposal: PlanProposal, capabilities: list[PlannerCapability], max_
         else:
             _capability_step(step, permitted, target, seen)
         seen[step.id] = step
+    served = [s for s in proposal.steps if s.kind != "evaluate"]
+    if not served or served[-1].capability != normalized.capability:
+        raise InvalidPlan("planner_output_invalid", "The plan must end with the requested capability")
+    if served[-1].kind == "write" and served[-1].input != {k: v for k, v in normalized.input.items() if v is not None}:
+        raise InvalidPlan("planner_output_invalid", "The write step must use exactly the customer's input")
     writes = [s for s in proposal.steps if s.kind == "write"]
     if len(writes) > 1:
         raise InvalidPlan("planner_output_invalid", "At most one write step per plan")
@@ -44,6 +50,22 @@ def validate(proposal: PlanProposal, capabilities: list[PlannerCapability], max_
     if writes and writes[0] is not proposal.steps[-1]:
         raise InvalidPlan("planner_output_invalid", "Nothing may run after the write step")
     return proposal.steps
+
+
+def bind_to_customer(normalized, outcome: dict, answers: dict) -> None:
+    """The planner interprets; it cannot substitute what the customer asked for or said."""
+    supplied = {k: v for k, v in answers.items() if v is not None}
+    if outcome["kind"] == "structured":
+        if normalized.capability != outcome["capability"]:
+            raise InvalidPlan("planner_output_invalid", "The plan changes the requested capability")
+        supplied = {**{k: v for k, v in outcome["input"].items() if v is not None}, **supplied}
+    for key, value in supplied.items():
+        if normalized.input.get(key) != value:
+            raise InvalidPlan("planner_output_invalid", f"The plan changes the customer's {key}")
+    order = normalized.input.get("order_id")
+    if order is not None and outcome["kind"] == "natural_language" and order != supplied.get("order_id") \
+            and order not in outcome["text"]:
+        raise InvalidPlan("planner_output_invalid", "The plan names an order the customer did not mention")
 
 
 def _evaluate(step, seen):

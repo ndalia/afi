@@ -435,7 +435,8 @@ class CompanyAgent:
             self._event(doc, "input.required", {"missing_fields": [m.field for m in proposal.missing_fields]})
             return
         try:
-            steps = validate(proposal, capabilities, doc["constraints"]["max_steps"], set(citable))
+            steps = validate(proposal, capabilities, doc["constraints"]["max_steps"], set(citable),
+                             outcome=doc["outcome"], answers=doc["_answers"])
         except InvalidPlan as exc:
             status = "denied" if exc.code == "capability_not_permitted" else "failed"
             return self._refuse(doc, status, exc.code, exc.message)
