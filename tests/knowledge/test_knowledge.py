@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
@@ -496,8 +497,17 @@ class PolicyRevisionTests(KnowledgeCase):
         with patch.object(self.knowledge.engine, "patch_policy", side_effect=RuntimeError("process killed")):
             with self.assertRaises(RuntimeError):
                 self.knowledge.publish_policy_draft(operator, draft_id)
-        restarted = self.restarted()
-        self.assertEqual(restarted.list_policy_drafts(operator)["drafts"][0]["state"], "draft")
+        restarted, concurrent, engine = self.restarted(), self.restarted(), self.app.state.engine
+
+        def policy_after_a_concurrent_reader(actor):
+            # Another reader settles the same draft between this reader's scan and its update.
+            concurrent.get_policy_draft(actor, draft_id)
+            return engine.policy(actor)
+
+        with patch.object(restarted, "engine", SimpleNamespace(policy=policy_after_a_concurrent_reader)):
+            self.assertEqual(restarted.list_policy_drafts(operator)["drafts"][0]["state"], "draft")
+        events = self.client.get("/v1/knowledge/events", headers=OPERATOR).json()["events"]
+        self.assertEqual([e["kind"] for e in events].count("policy_draft.publish_abandoned"), 1)
         self.assertEqual(self.policy()["version"], 1)
         self.assertEqual(restarted.publish_policy_draft(operator, draft_id)["published_policy_version"], 2)
         self.assertEqual(len(self.published_events(draft_id)), 1)
