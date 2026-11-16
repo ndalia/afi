@@ -415,6 +415,26 @@ class AgentRuntimeTests(TestCase):
         self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_output_invalid"))
         self.assertEqual(self.intents(), 0)
 
+    def test_unknown_or_malformed_structured_input_is_rejected(self):
+        for values in ({"order_id": "ord_1001", "bogus": None}, {"order_id": 1001}):
+            with self.subTest(values):
+                out = self.submit(structured("orders.track", **values), status=422)
+                self.assertEqual(out["detail"]["code"], "invalid_request")
+
+    def test_malformed_planner_identifiers_fail_validation(self):
+        good = FixturePlanner()
+
+        class Numeric:
+            ref = good.ref
+
+            def plan(self, request):
+                p = good.plan(request).model_dump(mode="json")
+                p["normalized"]["input"]["order_id"] = 1001
+                return p
+        self._with_planner(Numeric())
+        out = self.submit(nl("Where is order ord_1001"))
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_output_invalid"))
+
     def test_null_required_input_asks_for_it(self):
         out = self.submit(structured("returns.create", order_id="ord_1001", reason=None))
         self.assertEqual(out["status"], "needs_input")

@@ -69,6 +69,11 @@ class CompanyAgent:
     # ---- public operations -------------------------------------------------------------
 
     def submit(self, actor, req: AgentRequest, key: str) -> AgentRequestView:
+        if req.outcome.kind == "structured":
+            try:  # missing fields are clarified later; unknown or malformed fields fail now
+                INPUT_MODELS[req.outcome.capability].model_validate(req.outcome.input)
+            except ValidationError:
+                raise _error(422, "invalid_request", "The outcome input does not match the capability") from None
         body_hash = _digest(req.model_dump(mode="json"))
         now = self._now()
         doc = {"id": "agr_" + uuid4().hex, "contract": CONTRACT_VERSION, "revision": 1, "status": "planning",
