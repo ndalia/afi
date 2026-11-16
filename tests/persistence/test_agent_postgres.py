@@ -86,6 +86,17 @@ class AgentRequestsPostgresTests(PostgresTestCase):
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertFalse(tables & {"agent_requests", "agent_continuations", "intake_decisions"})
 
+    def test_nul_characters_are_rejected_before_storage(self):
+        bad = self.client.post("/v1/agent/requests", headers={**AGENT, "Idempotency-Key": "nul"},
+                               json=nl("return order ord_1001\x00"))
+        self.assertEqual(bad.status_code, 422, bad.text)
+        first = self.submit(nl("I want to return order ord_1001"))
+        bad = self.client.post(f"/v1/agent/requests/{first['id']}/continuations",
+                               headers={**AGENT, "Idempotency-Key": "c-nul"},
+                               json={"revision": 1, "answers": {"reason": "Wrong\x00size"}})
+        self.assertEqual(bad.status_code, 422, bad.text)
+        self.assertEqual(self.rows("SELECT count(*) FROM agent_requests"), [(1,)])
+
     def test_another_tenant_cannot_see_a_request_even_under_its_own_tenant(self):
         first = self.submit(nl("I want to return order ord_1001"))
         self.assertEqual(self.client.get(f"/v1/agent/requests/{first['id']}", headers=OTHER).status_code, 404)
