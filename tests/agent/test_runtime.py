@@ -502,6 +502,60 @@ class AgentRuntimeTests(TestCase):
         out = self.continue_(first["id"], body, key="c-crash")
         self.assertEqual((out["status"], out["revision"]), ("awaiting_approval", 2))
 
+    def returns_intents(self):
+        with self.app.state.store.tx() as conn:
+            return conn.execute("SELECT COUNT(*) FROM intents WHERE document LIKE '%returns.create%'"
+                                ).fetchone()[0]
+
+    def test_crash_right_after_engine_create_replays_one_intent_and_one_provider_write(self):
+        policy = self.client.get("/v1/policies", headers=OPERATOR).json()
+        self.assertEqual(self.client.patch("/v1/policies", headers=OPERATOR, json={
+            "version": policy["version"], "require_return_approval": False}).status_code, 200)
+        service = self.app.state.company_agent
+        real, crashed = service.engine, []
+
+        class CrashAfterCreate:
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def create(self, actor, req, key, enabled=None, **kwargs):
+                out = real.create(actor, req, key, enabled, **kwargs)
+                if req.capability == "returns.create" and not crashed:
+                    crashed.append(out["id"])
+                    raise RuntimeError("process died after Engine.create returned")
+                return out
+        service.engine = CrashAfterCreate()
+        body = nl("Please return order ord_1001 because it was the wrong size")
+        try:
+            with self.assertRaises(RuntimeError):
+                self.client.post("/v1/agent/requests", headers={**AGENT, "Idempotency-Key": "crash-1"}, json=body)
+        finally:
+            service.engine = real
+        self.assertEqual((self.provider_returns(), self.returns_intents()), (1, 1))
+        out = self.submit(body, key="crash-1")
+        self.assertEqual(out["status"], "completed")
+        self.assertEqual(out["plan"]["steps"][2]["intent_id"], crashed[0])
+        self.assertEqual(self.get(out["id"])["status"], "completed")
+        self.assertEqual((self.provider_returns(), self.returns_intents()), (1, 1))
+
+    def test_plans_with_more_than_one_write_are_refused(self):
+        good = FixturePlanner()
+
+        class TwoWrites:
+            ref = good.ref
+
+            def plan(self, request):
+                p = good.plan(request).model_dump(mode="json")
+                p["steps"].insert(2, {**p["steps"][2], "id": "s3_create_return_twice"})
+                p["steps"][3]["id"] = "s4_create_return"
+                p["steps"][3]["depends_on"] = ["s3_create_return_twice"]
+                return p
+        self._with_planner(TwoWrites())
+        out = self.submit(nl("Please return order ord_1001 because it was the wrong size", max_fee_cents=500))
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_output_invalid"))
+        self.assertIn("fee ceiling", out["error"]["message"])
+        self.assertEqual(self.intents(), 0)
+
     def test_default_demo_still_has_no_mcp_route_and_publishes_agent_paths(self):
         paths = self.app.openapi()["paths"]
         self.assertFalse(any(p.startswith("/mcp") for p in paths))
