@@ -212,7 +212,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     viewer = require_permission(OperatorPermission.VIEWER, operator)
     reviewer = require_permission(OperatorPermission.REVIEWER, operator)
     policy_editor = require_permission(OperatorPermission.POLICY_EDITOR, operator)
-    app.include_router(website_router(websites, viewer, require_permission(OperatorPermission.CONNECTOR_ADMIN, operator)))
+    app.include_router(website_router(websites, viewer))
 
     def reader(actor: Annotated[Principal, Depends(authenticated)]):
         if actor.role == "operator" and OperatorPermission.VIEWER not in actor.permissions:

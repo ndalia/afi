@@ -8,9 +8,11 @@ carries them once the routes land.
 
 | Method/path | Permission | Behavior |
 | --- | --- | --- |
-| `POST /v1/websites` | operator `connector_admin` | Validates the URL, stores a tenant-scoped website record and queues one inspection job. `202` for a new record; `200` when the same URL and descriptor are already registered; `409 website_already_registered` when the URL exists with a different descriptor. |
+| `POST /v1/websites` | operator `viewer` (provisional) | Validates the URL, stores a tenant-scoped website record and queues one inspection job. `202` for a new record; `200` when the same URL and descriptor are already registered; `409 website_already_registered` when the URL exists with a different descriptor. |
 | `GET /v1/websites/{website_id}` | operator `viewer` | The record, its latest inspection and up to 20 inspection summaries. Another tenant's id is `404 website_not_found`. |
-| `POST /v1/websites/{website_id}/inspections` | operator `connector_admin` | Queues a re-inspection, optionally with a different descriptor. |
+| `POST /v1/websites/{website_id}/inspections` | operator `viewer` (provisional) | Queues a re-inspection, optionally with a different descriptor. |
+
+**Provisional permission choice.** The owner decided: "for now anyone can register a website". Any authenticated operator in the tenant (`viewer`) may register and re-inspect. Agents and unauthenticated callers cannot, and records are always tenant-scoped. Authentication, tenant scoping, the egress/SSRF controls and the per-tenant limits are therefore the main safeguards. Revisit this before onboarding non-demo operators.
 
 Tenant and actor come from the authenticated principal, never from the body. Agents get `403`.
 

@@ -14,13 +14,16 @@ ERRORS = {401: {"description": "Missing or invalid credential"},
           429: {"description": "inspection_limit_reached or request rate limit; see Retry-After"}}
 
 
-def website_router(service: WebsiteService, viewer: Callable[..., Any], connector_admin: Callable[..., Any]) -> APIRouter:
+def website_router(service: WebsiteService, viewer: Callable[..., Any]) -> APIRouter:
+    # Provisional owner decision ("for now anyone can register a website"): any authenticated operator with
+    # `viewer` in the tenant may register and re-inspect. Tenant scoping, egress controls and per-tenant limits
+    # remain the safeguards.
     router = APIRouter(prefix="/v1/websites", tags=["Website onboarding"])
 
     @router.post("", response_model=WebsiteResponse, status_code=202,
                  responses={200: {"model": WebsiteResponse, "description": "Already registered with this descriptor"},
                             **{k: v for k, v in ERRORS.items() if k != 404}})
-    def register_website(body: WebsiteCreate, response: Response, actor: Annotated[Any, Depends(connector_admin)]):
+    def register_website(body: WebsiteCreate, response: Response, actor: Annotated[Any, Depends(viewer)]):
         status, view = service.register(actor, body.url, body.descriptor.url if body.descriptor else None)
         response.status_code = status
         return view
@@ -32,7 +35,7 @@ def website_router(service: WebsiteService, viewer: Callable[..., Any], connecto
 
     @router.post("/{website_id}/inspections", response_model=WebsiteResponse, status_code=202,
                  responses={k: v for k, v in ERRORS.items() if k != 409})
-    def reinspect_website(website_id: str, body: InspectionCreate, actor: Annotated[Any, Depends(connector_admin)]):
+    def reinspect_website(website_id: str, body: InspectionCreate, actor: Annotated[Any, Depends(viewer)]):
         return service.reinspect(actor, website_id, body.descriptor.url if body.descriptor else None)
 
     return router
