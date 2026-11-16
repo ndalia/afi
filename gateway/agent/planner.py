@@ -22,7 +22,7 @@ PROMPTS = {"order_id": "Which order is this about? Give the order id, for exampl
 
 
 class FixturePlanner:
-    ref = PlannerRef(id="fixture", version="1", kind="deterministic_fixture")
+    ref = PlannerRef(id="fixture", version="1", evidence_class="deterministic_fixture")
 
     def plan(self, request: PlannerInput) -> PlanProposal | NeedsInputProposal | UnsupportedProposal:
         outcome = request.outcome
@@ -47,8 +47,8 @@ class FixturePlanner:
             else:
                 return UnsupportedProposal(kind="unsupported", reason="The outcome does not match a published "
                                            "capability", summary="No registered capability fits")
-        values.update(request.structured_input)
-        permitted = {c.id: c for c in request.capabilities}
+        values.update(request.structured)
+        permitted = {c.id: c for c in request.permitted}
         if capability not in permitted:
             return UnsupportedProposal(kind="unsupported", reason=f"{capability} is not available to this caller",
                                        summary="Capability not permitted")
@@ -58,7 +58,7 @@ class FixturePlanner:
             return NeedsInputProposal(kind="needs_input", normalized=normalized, summary="Required details missing",
                                       missing_fields=[MissingField(field=f, prompt=PROMPTS.get(f, f"Provide {f}"),
                                                                    capability=capability) for f in missing])
-        citations = [f"{i.source_id}@{i.revision}" for i in request.knowledge.items]
+        citations = [c.citation_id for c in request.knowledge.citations]
         if capability == "products.search":
             steps = [ProposedStep(id="s1_search_products", kind="read", capability=capability, input=values)]
         elif capability == "orders.track":

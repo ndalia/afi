@@ -1823,18 +1823,13 @@
             "type": "integer",
             "title": "Policy Version"
           },
-          "knowledge_revisions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Knowledge Revisions",
-            "description": "source_id@revision used to plan"
+          "knowledge": {
+            "$ref": "#/components/schemas/KnowledgePin"
           },
           "digest": {
             "type": "string",
             "title": "Digest",
-            "description": "sha256 over steps (without status), constraints, policy and binding pins"
+            "description": "sha256 over steps (without status), constraints, policy, knowledge pin, binding pins"
           },
           "created_at": {
             "type": "string",
@@ -1854,6 +1849,7 @@
           "steps",
           "constraints",
           "policy_version",
+          "knowledge",
           "digest",
           "created_at",
           "expires_at"
@@ -1902,12 +1898,8 @@
             "type": "integer",
             "title": "Policy Version"
           },
-          "knowledge_revisions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Knowledge Revisions"
+          "knowledge": {
+            "$ref": "#/components/schemas/KnowledgePin"
           },
           "steps": {
             "items": {
@@ -1945,7 +1937,7 @@
           "status",
           "planner",
           "policy_version",
-          "knowledge_revisions",
+          "knowledge",
           "steps",
           "effects",
           "statement",
@@ -2424,22 +2416,30 @@
       },
       "Citation": {
         "properties": {
+          "citation_id": {
+            "type": "string",
+            "title": "Citation Id",
+            "description": "<revision_id>:p<n>"
+          },
           "source_id": {
             "type": "string",
             "title": "Source Id"
           },
-          "revision": {
+          "revision_id": {
             "type": "string",
-            "title": "Revision"
+            "title": "Revision Id"
+          },
+          "revision_number": {
+            "type": "integer",
+            "title": "Revision Number"
           },
           "title": {
             "type": "string",
             "title": "Title"
           },
-          "excerpt": {
+          "category": {
             "type": "string",
-            "maxLength": 500,
-            "title": "Excerpt"
+            "title": "Category"
           },
           "url": {
             "anyOf": [
@@ -2450,7 +2450,8 @@
                 "type": "null"
               }
             ],
-            "title": "Url"
+            "title": "Url",
+            "description": "Operator-approved URL only"
           },
           "retrieved_at": {
             "type": "string",
@@ -2458,24 +2459,23 @@
           },
           "freshness": {
             "type": "string",
-            "enum": [
-              "fresh",
-              "stale"
-            ],
             "title": "Freshness"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "citation_id",
           "source_id",
-          "revision",
+          "revision_id",
+          "revision_number",
           "title",
-          "excerpt",
+          "category",
           "retrieved_at",
           "freshness"
         ],
-        "title": "Citation"
+        "title": "Citation",
+        "description": "A bot 13 citation as shown to the caller (subset of knowledge-context/v1 ``citations[]``)."
       },
       "Clarification": {
         "properties": {
@@ -3760,6 +3760,58 @@
         ],
         "title": "IntentResponse"
       },
+      "KnowledgePin": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "answerable",
+              "no_evidence",
+              "stale_evidence",
+              "conflicting_evidence"
+            ],
+            "title": "Status"
+          },
+          "citation_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Citation Ids"
+          },
+          "source_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRevisionRef"
+            },
+            "type": "array",
+            "title": "Source Revisions"
+          },
+          "index_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Version"
+          },
+          "executable_policy_version": {
+            "type": "integer",
+            "title": "Executable Policy Version",
+            "description": "Read in-process from the engine; prose never overrides it"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "executable_policy_version"
+        ],
+        "title": "KnowledgePin",
+        "description": "What bot 13's knowledge-context/v1 contributed to a plan; any change produces a new plan."
+      },
       "LabRunCreate": {
         "properties": {
           "connection_id": {
@@ -4199,13 +4251,58 @@
             "type": "string",
             "title": "Version"
           },
-          "kind": {
+          "evidence_class": {
             "type": "string",
             "enum": [
               "deterministic_fixture",
+              "recorded_fixture",
               "model"
             ],
-            "title": "Kind"
+            "title": "Evidence Class"
+          },
+          "prompt_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Revision"
+          },
+          "schema_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Revision"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           }
         },
         "additionalProperties": false,
@@ -4213,7 +4310,7 @@
         "required": [
           "id",
           "version",
-          "kind"
+          "evidence_class"
         ],
         "title": "PlannerRef"
       },
@@ -4553,6 +4650,30 @@
           "expires_at"
         ],
         "title": "SessionResponse"
+      },
+      "SourceRevisionRef": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "title": "Revision Id"
+          },
+          "revision_number": {
+            "type": "integer",
+            "title": "Revision Number"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_id",
+          "revision_id",
+          "revision_number"
+        ],
+        "title": "SourceRevisionRef"
       },
       "StepBinding": {
         "properties": {

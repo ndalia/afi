@@ -19,10 +19,11 @@ from pydantic import TypeAdapter, ValidationError
 
 from gateway.agent.contract import (CONTRACT_VERSION, MAX_PLANNER_CALLS, RECEIPT_VERSION, TERMINAL_STATUSES,
                                     AgentContinuation, AgentRequest, AgentRequestView, CancelRequest, Citation,
-                                    KnowledgeContext, KnowledgeSource, NeedsInputProposal, Planner,
+                                    KnowledgeContext, KnowledgeProvider, NeedsInputProposal, Planner,
                                     PlannerCapability, PlannerInput, PlannerProposal, PlannerUnavailable,
+                                    RetrievalRequest,
                                     UnsupportedProposal)
-from gateway.agent.knowledge import FixtureKnowledge
+from gateway.agent.knowledge import FixtureKnowledge, as_context
 from gateway.agent.planner import FixturePlanner
 from gateway.agent.store import AgentStore
 from gateway.agent.validation import InvalidPlan, validate
@@ -57,11 +58,11 @@ def _digest(value) -> str:
 class CompanyAgent:
     def __init__(self, store: AgentStore, engine, enabled_capabilities: Callable[[str], frozenset[str]],
                  bindings: Callable[[str, str, str], tuple[str, str] | None], *,
-                 planner: Planner | None = None, knowledge: KnowledgeSource | None = None,
+                 planner: Planner | None = None, knowledge: KnowledgeProvider | None = None,
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.store, self.engine, self.enabled, self.bindings = store, engine, enabled_capabilities, bindings
         self.planner = planner or FixturePlanner()
-        self.knowledge = knowledge or FixtureKnowledge()
+        self.knowledge = knowledge or FixtureKnowledge(policy_version=lambda actor: engine.policy(actor)["version"])
         self.clock = clock
         self._locks, self._guard = defaultdict(threading.Lock), threading.Lock()
 
@@ -214,6 +215,8 @@ class CompanyAgent:
             return "plan_expired", "The plan expired before this step could run"
         if self._deadline_passed(doc):
             return "budget_exceeded", "The request's time budget is spent"
+        if self.engine.policy(actor)["version"] != doc["plan"]["policy_version"]:
+            return "plan_stale", "The business policy changed since planning; submit a new request"
         if step["kind"] != "evaluate":
             if doc["budget"]["provider_calls"] >= doc["constraints"]["max_provider_calls"]:
                 return "budget_exceeded", "The request's provider-call budget is spent"
@@ -344,7 +347,7 @@ class CompanyAgent:
         doc["receipt"] = {"id": "arc_" + uuid4().hex, "version": RECEIPT_VERSION, "request_id": doc["id"],
                           "revision": doc["revision"], "plan_id": plan["id"], "plan_digest": plan["digest"],
                           "status": doc["status"], "planner": plan["planner"],
-                          "policy_version": plan["policy_version"], "knowledge_revisions": plan["knowledge_revisions"],
+                          "policy_version": plan["policy_version"], "knowledge": plan["knowledge"],
                           "steps": steps, "effects": effects, "statement": statement, "issued_at": self._now()}
 
     # ---- planning ----------------------------------------------------------------------
@@ -354,32 +357,48 @@ class CompanyAgent:
             return self._refuse(doc, "failed", "budget_exceeded", "The request's planner-call budget is spent")
         capabilities = self._planner_capabilities(actor)
         outcome = doc["outcome"]
-        query = outcome.get("text") or outcome.get("capability")
+        policy = self.engine.policy(actor)  # authoritative, in-process; knowledge prose never overrides it
+        query = (outcome.get("text") or " ".join([outcome["capability"], *map(str, outcome["input"].values())]))[:500]
         try:
-            knowledge = self.knowledge.retrieve(tenant_id=actor.tenant_id, audience="customer", query=query,
-                                                capabilities=[c.id for c in capabilities])
-            knowledge = KnowledgeContext.model_validate(knowledge.model_dump(mode="json"))
+            knowledge = as_context(self.knowledge.context(actor, RetrievalRequest(query=query)))
         except Exception:  # knowledge is informational: its absence never changes authority
-            knowledge = KnowledgeContext(status="no_evidence", items=[])
+            knowledge = KnowledgeContext.model_validate({
+                "schema_version": "knowledge-context/v1", "audience": "customer", "query": query,
+                "status": "no_evidence", "next_step": {"code": "ask_clarification", "reason": "knowledge unavailable"},
+                "executable_policy_version": policy["version"], "index_version": 0, "generated_at": self._now()})
             self._event(doc, "knowledge.unavailable", {})
-        self._event(doc, "knowledge.retrieved", {"status": knowledge.status,
-                                                 "sources": [f"{i.source_id}@{i.revision}" for i in knowledge.items]})
+        self._event(doc, "knowledge.retrieved", {"status": knowledge.status, "index_version": knowledge.index_version,
+                                                 "citation_ids": [c.citation_id for c in knowledge.citations]})
+        deadline = (datetime.fromisoformat(doc["_revision_started_at"])
+                    + timedelta(seconds=doc["constraints"]["max_elapsed_seconds"])).isoformat()
         request = PlannerInput.model_validate({
-            "revision": doc["revision"], "outcome": outcome, "structured_input": doc["_answers"],
-            "constraints": doc["constraints"], "capabilities": [c.model_dump(mode="json") for c in capabilities],
-            "knowledge": knowledge.model_dump(mode="json"), "max_steps": doc["constraints"]["max_steps"]})
+            "request_id": doc["id"], "revision": doc["revision"],
+            "authority": {"tenant_id": actor.tenant_id, "principal_id": actor.principal_id,
+                          "customer_id": actor.customer_id, "scopes": sorted(actor.scopes)},
+            "permitted": [c.model_dump(mode="json") for c in capabilities], "outcome": outcome,
+            "structured": doc["_answers"], "constraints": doc["constraints"],
+            "knowledge": knowledge.model_dump(mode="json"),
+            "policy": {k: policy[k] for k in ("version", "return_window_days", "return_fee_cents",
+                                              "require_return_approval")},
+            "budget": {"max_steps": doc["constraints"]["max_steps"],
+                       "planner_calls_remaining": MAX_PLANNER_CALLS - doc["budget"]["planner_calls"] - 1,
+                       "deadline": deadline}})
         doc["budget"]["planner_calls"] += 1
         try:
             raw = self.planner.plan(request)
             proposal = PROPOSAL.validate_python(raw if isinstance(raw, dict) else raw.model_dump(mode="json"))
-        except PlannerUnavailable:
-            return self._refuse(doc, "failed", "planner_unavailable", "The planner is unavailable; nothing was run")
+        except PlannerUnavailable as exc:
+            return self._refuse(doc, "failed", "planner_unavailable", "The planner is unavailable; nothing was run",
+                                cause=exc.code)
         except (ValidationError, AttributeError, TypeError):
             return self._refuse(doc, "failed", "planner_output_invalid", "The planner's output is not a valid "
                                 "proposal; nothing was run")
         except Exception:
-            return self._refuse(doc, "failed", "planner_unavailable", "The planner failed; nothing was run")
-        citable = {f"{i.source_id}@{i.revision}": i for i in knowledge.items}
+            return self._refuse(doc, "failed", "planner_unavailable", "The planner failed; nothing was run",
+                                cause="provider_unavailable")
+        if proposal.notices:
+            self._event(doc, "planner.notices", {"codes": [n.code for n in proposal.notices]})
+        citable = {c.citation_id: c for c in knowledge.citations}
         if isinstance(proposal, UnsupportedProposal):
             doc["citations"] = []
             return self._refuse(doc, "denied", "unsupported_request", proposal.reason)
@@ -389,7 +408,7 @@ class CompanyAgent:
                 return self._refuse(doc, "denied", "capability_not_permitted",
                                     f"{proposal.normalized.capability} is not available to this caller")
             doc["normalized"] = proposal.normalized.model_dump(mode="json") if proposal.normalized else None
-            doc["citations"] = [self._citation(i) for i in citable.values()]
+            doc["citations"] = [self._citation(c) for c in citable.values()]
             doc["status"] = "needs_input"
             doc["clarification"] = {"revision": doc["revision"],
                                     "missing_fields": [m.model_dump(mode="json") for m in proposal.missing_fields],
@@ -422,27 +441,26 @@ class CompanyAgent:
                 "requires_approval": step.kind == "write" and specs[step.capability].requires_approval,
                 "status": "pending", "intent_id": None, "error": None})
         cited = [citable[c] for c in proposal.citations]
-        revisions = sorted(f"{i.source_id}@{i.revision}" for i in cited)
-        policy = self.engine.policy(actor)
-        expires = (datetime.fromisoformat(doc["_revision_started_at"])
-                   + timedelta(seconds=doc["constraints"]["max_elapsed_seconds"])).isoformat()
+        knowledge_pin = {"status": knowledge.status, "citation_ids": sorted(c.citation_id for c in cited),
+                         "source_revisions": [r.model_dump(mode="json") for r in knowledge.source_revisions],
+                         "index_version": knowledge.index_version, "executable_policy_version": policy["version"]}
         digest = _digest({"steps": [{k: v for k, v in s.items() if k not in ("status", "intent_id", "error")}
                                     for s in plan_steps], "constraints": doc["constraints"],
-                          "policy_version": policy["version"], "knowledge_revisions": revisions})
+                          "policy_version": policy["version"], "knowledge": knowledge_pin})
         doc["plan"] = {"id": "apl_" + uuid4().hex, "revision": doc["revision"],
                        "planner": self.planner.ref.model_dump(mode="json"), "steps": plan_steps,
                        "constraints": doc["constraints"], "policy_version": policy["version"],
-                       "knowledge_revisions": revisions, "digest": digest, "created_at": self._now(),
-                       "expires_at": expires}
+                       "knowledge": knowledge_pin, "digest": digest, "created_at": self._now(),
+                       "expires_at": deadline}
         doc["normalized"] = proposal.normalized.model_dump(mode="json")
-        doc["citations"] = [self._citation(i) for i in cited]
+        doc["citations"] = [self._citation(c) for c in cited]
         doc["budget"]["steps"] = len(plan_steps)
         doc["status"] = "running"
         self._event(doc, "plan.validated", {"plan_id": doc["plan"]["id"], "steps": len(plan_steps),
                                             "planner": self.planner.ref.id, "summary": proposal.summary})
 
-    def _refuse(self, doc, status, code, message):
-        doc.update(status=status, plan=None, error={"code": code, "message": message, "step_id": None, "cause": None})
+    def _refuse(self, doc, status, code, message, cause=None):
+        doc.update(status=status, plan=None, error={"code": code, "message": message, "step_id": None, "cause": cause})
         self._event(doc, "request.refused", {"code": code})
 
     def _planner_capabilities(self, actor) -> list[PlannerCapability]:
@@ -456,9 +474,10 @@ class CompanyAgent:
         return frozenset(actor.scopes) & self.enabled(actor.tenant_id)
 
     @staticmethod
-    def _citation(item) -> dict:
-        return {"source_id": item.source_id, "revision": item.revision, "title": item.title, "excerpt": item.excerpt,
-                "url": item.url, "retrieved_at": item.retrieved_at, "freshness": item.freshness}
+    def _citation(c) -> dict:
+        return {"citation_id": c.citation_id, "source_id": c.source_id, "revision_id": c.revision_id,
+                "revision_number": c.revision_number, "title": c.title, "category": c.category, "url": c.url,
+                "retrieved_at": c.retrieved_at, "freshness": c.freshness}
 
     # ---- views and bookkeeping ---------------------------------------------------------
 

@@ -1,4 +1,5 @@
 """Builds the company-agent service from the gateway's existing engine and connector registry."""
+from gateway.agent.knowledge import AppKnowledge, FixtureKnowledge
 from gateway.agent.router import agent_router
 from gateway.agent.service import CompanyAgent
 from gateway.agent.store import AgentStore
@@ -15,7 +16,8 @@ def company_agent_router(app, store, engine, registry, enabled_capabilities, age
         except (ConnectorUnavailable, KeyError):
             return None
 
+    fixture = FixtureKnowledge(policy_version=lambda actor: engine.policy(actor)["version"])
     service = CompanyAgent(AgentStore(store), engine, enabled_capabilities, bindings,
-                           planner=planner, knowledge=knowledge)
+                           planner=planner, knowledge=knowledge or AppKnowledge(app, fixture))
     app.state.company_agent = service
     return agent_router(service, agent_dependency)
