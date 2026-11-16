@@ -83,7 +83,7 @@ Only the listed holder edits a shared file. The next holder rebases after the pr
 | `pyproject.toml` | 03 `postgres` extra → 06 `ui` extra |
 | `gateway/db.py` | 03 only; no SQLite schema change is needed for connector pinning |
 
-Bots 09 (transport) and 10 (model intake) stay unstarted until their start conditions are met.
+Bot 10 (model intake) stays unstarted until its start conditions are met. Bot 09 (transport) is limited to landing the off-by-default MCP adapter in [#47](https://github.com/ndalia/afi/pull/47) until the protocol is chosen.
 
 ## Open human decisions
 
@@ -97,7 +97,7 @@ These block live or sandbox work. Contract and test work continues without them.
 | Identity provider, client registration, operator login, customer-to-account mapping | 02 provider integration, 06 authenticated console |
 | Database vendor and hosting, secret store, cloud host | 03 production deployment, 07 staging infrastructure |
 | Currency and fee policy beyond USD, region, line-item scope, return window (D8) | Contract v2 `Money` |
-| External agent client and protocol (MCP or A2A) | 09 |
+| External agent client and protocol: not chosen; MCP and A2A are both acceptable (recorded below). An off-by-default MCP adapter may land meanwhile | 09 beyond the off-by-default MCP adapter |
 | Measured need, model provider, data use, spend limit | 10 |
 | Consented cohort, operating staff, live-pilot launch | Release |
 | Guarantee settings for `companies/example-http.json` (idempotent by key, lookup by key, retention), which depend on the real API behind it | Binding `returns.create` on the sample http company; it stays unbound |
@@ -105,6 +105,12 @@ These block live or sandbox work. Contract and test work continues without them.
 | Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
 | Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
 | Who may flip the write kill switch (`policy_editor` for now) and alerting when it is flipped (none for now) | Deployment |
+
+### Recorded owner decisions
+
+| Date | Decision | Owner's words |
+| --- | --- | --- |
+| 2026-11-15 | The external agent protocol is not chosen; MCP and A2A are both acceptable. [#47](https://github.com/ndalia/afi/pull/47)'s MCP adapter may land once fixed, off by default (`GATEWAY_MCP_ENABLED=false`, optional `mcp` extra). No doc may describe MCP as the chosen protocol | "Either MCP or A2A is acceptable, nothing is locked in yet. #47's MCP adapter can land once it's fixed, off by default" |
 
 ## Cross-brief follow-ups
 
@@ -159,7 +165,7 @@ All five rebase cleanly on main `b8c5c63` and pass the suite against PostgreSQL 
 | PR | Bot | Depends on | State |
 | --- | --- | --- | --- |
 | [#46](https://github.com/ndalia/afi/pull/46) OpenAPI onboarding prototype | 11, 12 | none | draft; split (`spec.py` → 11, checks → 12), then close |
-| [#47](https://github.com/ndalia/afi/pull/47) optional `/mcp` adapter over the same routes | 09 | none | draft; land after the owner's protocol decision; its integration-log section is not a decision record |
+| [#47](https://github.com/ndalia/afi/pull/47) optional `/mcp` adapter over the same routes | 09 | none | ready for review after bot 00's fixes (owner allowed it off by default); 07 to ack the `ci.yml` job |
 | [#48](https://github.com/ndalia/afi/pull/48) OIDC sessions, delegation rechecks, website inspection | 02, 11 | #47 | draft; split: inspection → 11, rechecks → 02 from main, identity runtime → 02 after the IdP decision |
 | [#49](https://github.com/ndalia/afi/pull/49) local Keycloak login lab | 02 | #48 | draft; land after fixes and the IdP decision |
 | [#50](https://github.com/ndalia/afi/pull/50) hosted Keycloak staging | 07 | #49 | draft; land after fixes and the hosting decisions |
