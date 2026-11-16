@@ -6,6 +6,185 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/v1/websites": {
+      "post": {
+        "tags": [
+          "Website onboarding"
+        ],
+        "summary": "Register Website",
+        "operationId": "register_website_v1_websites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebsiteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebsiteResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Already registered with this descriptor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebsiteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Operator permission required"
+          },
+          "409": {
+            "description": "website_already_registered"
+          },
+          "422": {
+            "description": "invalid_url, invalid_descriptor_url or invalid_request"
+          },
+          "429": {
+            "description": "inspection_limit_reached or request rate limit; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/websites/{website_id}": {
+      "get": {
+        "tags": [
+          "Website onboarding"
+        ],
+        "summary": "Get Website",
+        "operationId": "get_website_v1_websites__website_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "website_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Website Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebsiteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Operator permission required"
+          },
+          "404": {
+            "description": "website_not_found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/websites/{website_id}/inspections": {
+      "post": {
+        "tags": [
+          "Website onboarding"
+        ],
+        "summary": "Reinspect Website",
+        "operationId": "reinspect_website_v1_websites__website_id__inspections_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "website_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Website Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebsiteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Operator permission required"
+          },
+          "404": {
+            "description": "website_not_found"
+          },
+          "422": {
+            "description": "invalid_url, invalid_descriptor_url or invalid_request"
+          },
+          "429": {
+            "description": "inspection_limit_reached or request rate limit; see Retry-After"
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [
@@ -503,6 +682,710 @@
           }
         ]
       }
+    },
+    "/v1/integrations": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Integrations",
+        "description": "Adapters a connection can bind to. Planned ones are listed as unavailable.",
+        "operationId": "integrations_v1_integrations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/connections": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "List Connections",
+        "operationId": "list_connections_v1_connections_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Create Connection",
+        "operationId": "create_connection_v1_connections_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/connections/{connection_id}": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Get Connection",
+        "operationId": "get_connection_v1_connections__connection_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Update Connection",
+        "operationId": "update_connection_v1_connections__connection_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/authorization": {
+      "post": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Authorize Connection",
+        "description": "Attach a server-provisioned credential by reference. The value never crosses the API.",
+        "operationId": "authorize_connection_v1_connections__connection_id__authorization_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionAuthorize"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/checks": {
+      "post": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Check Connection",
+        "description": "Run the non-mutating checks (GET only) and record a check run.",
+        "operationId": "check_connection_v1_connections__connection_id__checks_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Revisioned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/checks/{run_id}": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Get Check Run",
+        "operationId": "get_check_run_v1_connections__connection_id__checks__run_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/capability-bindings": {
+      "post": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Publish Capability",
+        "description": "Reviewed publication: a capability serves agents only after an explicit publish.",
+        "operationId": "publish_capability_v1_connections__connection_id__capability_bindings_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapabilityPublication"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/disconnect": {
+      "post": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Disconnect Connection",
+        "operationId": "disconnect_connection_v1_connections__connection_id__disconnect_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Revisioned"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/events": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Connection Events",
+        "operationId": "connection_events_v1_connections__connection_id__events_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connections/{connection_id}/report": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Connection Report",
+        "operationId": "connection_report_v1_connections__connection_id__report_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Connection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/lab/runs": {
+      "post": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Create Lab Run",
+        "description": "Inspect, read, preview or execute-and-verify through the gateway's intent engine.",
+        "operationId": "create_lab_run_v1_lab_runs_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabRunCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/lab/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Get Lab Run",
+        "operationId": "get_lab_run_v1_lab_runs__run_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/lab/runs/{run_id}/report": {
+      "get": {
+        "tags": [
+          "Connections and lab"
+        ],
+        "summary": "Lab Run Report",
+        "operationId": "lab_run_report_v1_lab_runs__run_id__report_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -655,6 +1538,209 @@
         ],
         "title": "Capability"
       },
+      "CapabilityPublication": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "capability": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Capability"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "unpublish"
+            ],
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "capability",
+          "action"
+        ],
+        "title": "CapabilityPublication"
+      },
+      "ConnectionAuthorize": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "secret_ref": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$",
+            "title": "Secret Ref",
+            "description": "Name of a credential the server provisioned for this tenant"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision",
+          "secret_ref"
+        ],
+        "title": "ConnectionAuthorize"
+      },
+      "ConnectionCreate": {
+        "properties": {
+          "website_id": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Website Id"
+          },
+          "adapter": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Adapter",
+            "default": "http"
+          },
+          "adapter_version": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Adapter Version",
+            "default": "1"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "fixture",
+              "sandbox",
+              "live"
+            ],
+            "title": "Environment"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Provider",
+            "description": "Human label for the provider"
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Base Url"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "maximum": 30000.0,
+            "minimum": 100.0,
+            "title": "Timeout Ms",
+            "default": 5000
+          },
+          "expected_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Account Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "operator_declared",
+              "discovery_proposal"
+            ],
+            "title": "Source",
+            "default": "operator_declared"
+          },
+          "test_resources": {
+            "$ref": "#/components/schemas/TestResources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "website_id",
+          "environment",
+          "provider",
+          "base_url",
+          "test_resources"
+        ],
+        "title": "ConnectionCreate"
+      },
+      "ConnectionUpdate": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "timeout_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 30000.0,
+                "minimum": 100.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Ms"
+          },
+          "idempotent_writes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotent Writes",
+            "description": "Operator-declared provider guarantee"
+          },
+          "lookup_by_operation": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lookup By Operation",
+            "description": "Operator-declared provider guarantee"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ConnectionUpdate"
+      },
       "Constraints": {
         "properties": {
           "max_fee_cents": {
@@ -668,6 +1754,214 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Constraints"
+      },
+      "DeclaredDescriptor": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "openapi",
+              "mcp"
+            ],
+            "title": "Kind"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "status": {
+            "type": "string",
+            "const": "declared_unverified",
+            "title": "Status"
+          },
+          "fetched": {
+            "type": "boolean",
+            "const": false,
+            "title": "Fetched"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "url",
+          "status",
+          "fetched",
+          "source"
+        ],
+        "title": "DeclaredDescriptor"
+      },
+      "DescriptorAnalysis": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "openapi",
+            "title": "Kind"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "final_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Url"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "analyzed",
+              "fetch_failed",
+              "rejected"
+            ],
+            "title": "Status"
+          },
+          "proposal_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Proposal Only",
+            "default": true
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "spec_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Version"
+          },
+          "declared_base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Base Url",
+            "description": "Untrusted; from the descriptor's servers"
+          },
+          "endpoint_count": {
+            "type": "integer",
+            "title": "Endpoint Count",
+            "default": 0
+          },
+          "external_refs_ignored": {
+            "type": "integer",
+            "title": "External Refs Ignored",
+            "default": 0
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/RouteMatch"
+            },
+            "type": "array",
+            "title": "Matches",
+            "default": []
+          },
+          "guarantees": {
+            "items": {
+              "$ref": "#/components/schemas/GuaranteeObservation"
+            },
+            "type": "array",
+            "title": "Guarantees",
+            "default": []
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing",
+            "default": []
+          },
+          "write": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WriteProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ignored": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ignored",
+            "default": []
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "url",
+          "final_url",
+          "status"
+        ],
+        "title": "DescriptorAnalysis",
+        "description": "OpenAPI analysis of an operator-supplied descriptor. A proposal only: nothing is enabled."
+      },
+      "DescriptorInput": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "openapi",
+            "title": "Kind"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "url"
+        ],
+        "title": "DescriptorInput",
+        "description": "An operator-supplied integration descriptor. Only OpenAPI 3 JSON is analyzed in v1."
       },
       "ErrorDetail": {
         "properties": {
@@ -776,6 +2070,50 @@
         ],
         "title": "ExecutionPlan"
       },
+      "GuaranteeObservation": {
+        "properties": {
+          "setting": {
+            "type": "string",
+            "title": "Setting"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed"
+          },
+          "spec_suggests": {
+            "type": "boolean",
+            "title": "Spec Suggests"
+          },
+          "evidence": {
+            "type": "string",
+            "title": "Evidence"
+          },
+          "confirm": {
+            "type": "string",
+            "title": "Confirm"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "setting",
+          "proposed",
+          "spec_suggests",
+          "evidence",
+          "confirm"
+        ],
+        "title": "GuaranteeObservation"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -788,6 +2126,443 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Inspection": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "website_id": {
+            "type": "string",
+            "title": "Website Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "interrupted"
+            ],
+            "title": "State"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "reachable",
+                  "unreachable",
+                  "blocked_destination",
+                  "unsupported_site",
+                  "integration_candidate"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "egress_profile": {
+            "type": "string",
+            "title": "Egress Profile",
+            "description": "'public', or the named local test configuration that allowed fixtures"
+          },
+          "requested_at": {
+            "type": "string",
+            "title": "Requested At"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "public_inspection_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Public Inspection Only",
+            "default": true
+          },
+          "private_access": {
+            "type": "boolean",
+            "const": false,
+            "title": "Private Access",
+            "default": false
+          },
+          "write_ready": {
+            "type": "boolean",
+            "const": false,
+            "title": "Write Ready",
+            "default": false
+          },
+          "final_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Url"
+          },
+          "final_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Origin"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "redirect_count": {
+            "type": "integer",
+            "title": "Redirect Count",
+            "default": 0
+          },
+          "content_truncated": {
+            "type": "boolean",
+            "title": "Content Truncated",
+            "default": false
+          },
+          "content_sample_bytes": {
+            "type": "integer",
+            "title": "Content Sample Bytes",
+            "default": 0
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "type": "array",
+            "title": "Observations",
+            "default": []
+          },
+          "platform_hints": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformHint"
+            },
+            "type": "array",
+            "title": "Platform Hints",
+            "default": []
+          },
+          "declared_descriptors": {
+            "items": {
+              "$ref": "#/components/schemas/DeclaredDescriptor"
+            },
+            "type": "array",
+            "title": "Declared Descriptors",
+            "default": []
+          },
+          "descriptor_analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "integration_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationCandidate"
+            },
+            "type": "array",
+            "title": "Integration Candidates",
+            "default": []
+          },
+          "tests_not_performed": {
+            "items": {
+              "$ref": "#/components/schemas/NotPerformed"
+            },
+            "type": "array",
+            "title": "Tests Not Performed",
+            "default": []
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_actions": {
+            "items": {
+              "$ref": "#/components/schemas/NextAction"
+            },
+            "type": "array",
+            "title": "Next Actions",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "website_id",
+          "state",
+          "result",
+          "egress_profile",
+          "requested_at",
+          "requested_by",
+          "started_at",
+          "completed_at",
+          "duration_ms"
+        ],
+        "title": "Inspection"
+      },
+      "InspectionCreate": {
+        "properties": {
+          "descriptor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InspectionCreate"
+      },
+      "InspectionSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "interrupted"
+            ],
+            "title": "State"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "reachable",
+                  "unreachable",
+                  "blocked_destination",
+                  "unsupported_site",
+                  "integration_candidate"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "requested_at": {
+            "type": "string",
+            "title": "Requested At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "result",
+          "requested_at",
+          "completed_at"
+        ],
+        "title": "InspectionSummary"
+      },
+      "IntegrationCandidate": {
+        "properties": {
+          "adapter_id": {
+            "type": "string",
+            "title": "Adapter Id"
+          },
+          "adapter_name": {
+            "type": "string",
+            "title": "Adapter Name"
+          },
+          "implementation": {
+            "type": "string",
+            "enum": [
+              "implemented",
+              "planned"
+            ],
+            "title": "Implementation"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "descriptor_match",
+              "partial_descriptor_match",
+              "hint_only"
+            ],
+            "title": "Confidence"
+          },
+          "selected": {
+            "type": "boolean",
+            "const": false,
+            "title": "Selected",
+            "description": "A suggestion; the operator selects and connects",
+            "default": false
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "required_connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequiredConnection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supported_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Supported Capabilities"
+          },
+          "unavailable_capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/UnavailableCapability"
+            },
+            "type": "array",
+            "title": "Unavailable Capabilities"
+          },
+          "missing_requirements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Requirements"
+          },
+          "next_action": {
+            "type": "string",
+            "enum": [
+              "connect_account",
+              "configure_custom_api",
+              "supply_descriptor",
+              "review_descriptor",
+              "retry_inspection",
+              "fix_url",
+              "integration_not_supported"
+            ],
+            "title": "Next Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "adapter_id",
+          "adapter_name",
+          "implementation",
+          "confidence",
+          "evidence",
+          "required_connection",
+          "supported_capabilities",
+          "unavailable_capabilities",
+          "missing_requirements",
+          "next_action"
+        ],
+        "title": "IntegrationCandidate"
       },
       "IntentList": {
         "properties": {
@@ -976,6 +2751,88 @@
         ],
         "title": "IntentResponse"
       },
+      "LabRunCreate": {
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Connection Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "inspect",
+              "read",
+              "preview",
+              "execute"
+            ],
+            "title": "Mode"
+          },
+          "capability": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capability"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
+          },
+          "input": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input"
+          },
+          "preview_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Run Id"
+          },
+          "plan_hash": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 64,
+                "pattern": "^[a-f0-9]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connection_id",
+          "mode"
+        ],
+        "title": "LabRunCreate"
+      },
       "MetricsResponse": {
         "properties": {
           "total_intents": {
@@ -1050,6 +2907,148 @@
           "by_capability"
         ],
         "title": "MetricsResponse"
+      },
+      "NextAction": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "connect_account",
+              "configure_custom_api",
+              "supply_descriptor",
+              "review_descriptor",
+              "retry_inspection",
+              "fix_url",
+              "integration_not_supported"
+            ],
+            "title": "Action"
+          },
+          "adapter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "message"
+        ],
+        "title": "NextAction"
+      },
+      "NotPerformed": {
+        "properties": {
+          "check": {
+            "type": "string",
+            "title": "Check"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "check",
+          "reason"
+        ],
+        "title": "NotPerformed"
+      },
+      "Observation": {
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "URL the check ran against, when one was contacted"
+          },
+          "check": {
+            "type": "string",
+            "title": "Check"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "partial",
+              "skipped"
+            ],
+            "title": "Outcome"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "check",
+          "outcome",
+          "code"
+        ],
+        "title": "Observation"
+      },
+      "PlatformHint": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "confidence": {
+            "type": "string",
+            "const": "hint_only",
+            "title": "Confidence"
+          },
+          "evidence": {
+            "type": "string",
+            "title": "Evidence"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "platform",
+          "confidence",
+          "evidence",
+          "source"
+        ],
+        "title": "PlatformHint"
       },
       "PolicyPatch": {
         "properties": {
@@ -1170,6 +3169,155 @@
         ],
         "title": "ReadReceipt"
       },
+      "RequiredConnection": {
+        "properties": {
+          "adapter_id": {
+            "type": "string",
+            "title": "Adapter Id"
+          },
+          "auth": {
+            "type": "string",
+            "title": "Auth"
+          },
+          "account_verification": {
+            "type": "string",
+            "const": "required",
+            "title": "Account Verification"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "adapter_id",
+          "auth",
+          "account_verification",
+          "description"
+        ],
+        "title": "RequiredConnection"
+      },
+      "Revisioned": {
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "title": "Revisioned"
+      },
+      "RouteMatch": {
+        "properties": {
+          "requirement": {
+            "type": "string",
+            "title": "Requirement"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "capability": {
+            "type": "string",
+            "title": "Capability"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "expected": {
+            "type": "string",
+            "title": "Expected"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "needs_adapter",
+              "partial",
+              "missing"
+            ],
+            "title": "Status"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "alternatives": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alternatives"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requirement",
+          "label",
+          "capability",
+          "role",
+          "expected",
+          "status",
+          "endpoint",
+          "operation_id",
+          "notes",
+          "alternatives"
+        ],
+        "title": "RouteMatch"
+      },
+      "SafeError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SafeError"
+      },
       "SessionResponse": {
         "properties": {
           "tenant_id": {
@@ -1208,6 +3356,55 @@
           "expires_at"
         ],
         "title": "SessionResponse"
+      },
+      "TestResources": {
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Customer Id",
+            "description": "Fixture customer the lab acts for"
+          },
+          "order_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Order Id",
+            "description": "An order owned by customer_id (sample read)"
+          },
+          "denied_customer_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Denied Customer Id",
+            "description": "A different customer who must be denied"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "customer_id",
+          "order_id",
+          "denied_customer_id"
+        ],
+        "title": "TestResources"
+      },
+      "UnavailableCapability": {
+        "properties": {
+          "capability": {
+            "type": "string",
+            "title": "Capability"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capability",
+          "reason"
+        ],
+        "title": "UnavailableCapability"
       },
       "ValidationError": {
         "properties": {
@@ -1248,6 +3445,136 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WebsiteCreate": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "description": "Public HTTPS URL of the business website"
+          },
+          "descriptor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "WebsiteCreate"
+      },
+      "WebsiteResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "website-inspection/v1",
+            "title": "Schema Version",
+            "default": "website-inspection/v1"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "submitted_url": {
+            "type": "string",
+            "title": "Submitted Url"
+          },
+          "normalized_url": {
+            "type": "string",
+            "title": "Normalized Url"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "descriptor_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descriptor Url"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "inspecting",
+              "reachable",
+              "unreachable",
+              "blocked_destination",
+              "unsupported_site",
+              "integration_candidate"
+            ],
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "inspected_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inspected At"
+          },
+          "latest_inspection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Inspection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inspections": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionSummary"
+            },
+            "type": "array",
+            "title": "Inspections",
+            "description": "Most recent first, at most 20"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "submitted_url",
+          "normalized_url",
+          "origin",
+          "descriptor_url",
+          "status",
+          "created_at",
+          "created_by",
+          "inspected_at",
+          "latest_inspection",
+          "inspections"
+        ],
+        "title": "WebsiteResponse"
       },
       "WorkspaceConnector": {
         "properties": {
@@ -1422,6 +3749,38 @@
           "writes_enabled"
         ],
         "title": "WriteControlsUpdate"
+      },
+      "WriteProposal": {
+        "properties": {
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "status": {
+            "type": "string",
+            "const": "not_enabled",
+            "title": "Status"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "endpoint",
+          "status",
+          "reason"
+        ],
+        "title": "WriteProposal"
       },
       "WriteReceipt": {
         "properties": {

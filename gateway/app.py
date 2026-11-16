@@ -11,11 +11,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from .auth import Principal, authenticate_demo
+from .auth import DEMO_PRINCIPALS, Principal, authenticate_demo
 from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory
 from .commerce.demo import demo_factories
 from .company import load_profiles
 from .config import Settings
+from .connections import ConnectionRegistry, ConnectionService, FixtureSecrets, InspectionWebsites
+from .connections.routes import build_router as connection_router
+from .connlab.service import LabService
 from .db import SqliteEngineStore, Store
 from .engine import Engine, api_error
 from .identity import OperatorContext, OperatorPermission
@@ -23,6 +26,7 @@ from .identity.http import permission_error, require_permission, session_view
 from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
+from .websites import EgressPolicy, WebsiteService, website_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
                      WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
@@ -113,6 +117,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             raise RuntimeError("No connector implementation is registered for: " + ", ".join(unsupported)
                                + ". The gateway will not fall back to demo commerce.")
         registry = ConnectorRegistry.from_profiles(profiles.values(), factories)
+        connections = ConnectionService(store, secrets=FixtureSecrets.from_file(config.connection_fixture_secrets))
+        registry = ConnectionRegistry(registry, connections)
     except ConnectorConfigError as exc:
         store.close()
         raise RuntimeError(f"{exc}. The gateway will not fall back to demo commerce.") from exc
@@ -132,14 +138,24 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         except Exception:
             store.close()
             raise
-    engine = Engine(engine_store, config, registry, enabled_capabilities=lambda tenant_id: (
-        profiles[tenant_id].available_capabilities() if tenant_id in profiles else frozenset()))
+    def tenant_capabilities(tenant_id: str) -> frozenset[str]:
+        profile = profiles.get(tenant_id)
+        return registry.enabled(tenant_id, profile.available_capabilities() if profile else frozenset())
+
+    engine = Engine(engine_store, config, registry, enabled_capabilities=tenant_capabilities)
     if config.database_url:
         # In PostgreSQL mode only the outbox worker dispatches, so no write is ever sent twice.
         budget = (ProviderBudget(writes_per_minute=config.limit_provider_writes_per_minute)
                   if config.limit_provider_writes_per_minute > 0 else None)
         worker = Worker(PostgresOperationStore(engine_store.pool), CommerceConnectors(registry), engine,
                         lambda: datetime.now(timezone.utc), owner="gateway-" + uuid4().hex[:8], budget=budget)
+    try:
+        websites = WebsiteService(store, policy=EgressPolicy.named(
+            config.website_egress, config.website_fixture_origins, demo=config.demo), implemented_kinds=factories)
+        connections.websites = InspectionWebsites(websites.lookup)
+    except Exception:
+        store.close()
+        raise
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
@@ -160,6 +176,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
                 loop.stop()
             if worker is not None:
                 engine_store.pool.close()
+            websites.close()
             store.close()
 
     app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
@@ -174,6 +191,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.limiter = limiter
     app.state.profiles = profiles
     app.state.registry = registry
+    app.state.connections = connections
+    app.state.websites = websites
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
@@ -210,6 +229,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     viewer = require_permission(OperatorPermission.VIEWER, operator)
     reviewer = require_permission(OperatorPermission.REVIEWER, operator)
     policy_editor = require_permission(OperatorPermission.POLICY_EDITOR, operator)
+    app.include_router(website_router(websites, viewer))
 
     def reader(actor: Annotated[Principal, Depends(authenticated)]):
         if actor.role == "operator" and OperatorPermission.VIEWER not in actor.permissions:
@@ -221,8 +241,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return {"status": "ok", "mode": "local_demo", "version": "0.1.0"}
 
     def enabled_capabilities(actor: Principal) -> frozenset[str]:
-        profile = profiles.get(actor.tenant_id)
-        return profile.available_capabilities() if profile else frozenset()
+        return tenant_capabilities(actor.tenant_id)
 
     @app.get("/v1/capabilities", response_model=CapabilitiesResponse, tags=["Discovery"])
     def capabilities(actor: Annotated[Principal, Depends(reader)]):
@@ -291,6 +310,9 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     def set_write_controls(body: WriteControlsUpdate, actor: Annotated[Principal, Depends(policy_editor)]):
         """Switch external writes off or on for the caller's business. Reads and reconciliation keep working."""
         return engine.set_write_controls(actor, body)
+
+    lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
+    app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
 
     static = Path(__file__).parent / "static"
     static.mkdir(exist_ok=True)

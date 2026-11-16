@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: setup dev test demo schema provision-demo-grants
+.PHONY: setup dev test demo schema lab provision-demo-grants
 setup:
 	$(PYTHON) -m pip install -e .
 
@@ -15,6 +15,9 @@ demo:
 
 schema:
 	$(PYTHON) scripts/export_openapi.py
+
+lab:
+	$(PYTHON) scripts/connection_lab.py
 
 provision-demo-grants:
 	@test -n "$(TENANT)" || (echo "usage: make provision-demo-grants TENANT=<tenant_id>" >&2; exit 2)
