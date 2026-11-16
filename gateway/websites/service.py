@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 import socket
 import threading
+import time
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -241,6 +242,7 @@ class WebsiteService:
                 pass
 
     def _inspect(self, url, descriptor_url):
+        started = time.monotonic()
         raw = inspection.inspect_website(url, policy=self.policy, resolver=self.resolver, fetcher=self.page_fetcher)
         analysis = self._analyze(descriptor_url) if descriptor_url else None
         candidates, result, actions = catalog.match(raw, analysis, self.implemented_kinds)
@@ -260,7 +262,7 @@ class WebsiteService:
         not_performed.append({"check": "website_ownership", "reason": "public_inspection_cannot_prove_ownership"})
         if raw["declared_descriptors"]:
             not_performed.append({"check": "declared_descriptor_fetch", "reason": "page_declared_links_are_not_fetched"})
-        return {"result": result, "duration_ms": raw["duration_ms"],
+        return {"result": result, "duration_ms": round((time.monotonic() - started) * 1000),
                 "final_url": raw["normalized_url"] if raw["reachable"] else None,
                 "final_origin": raw["origin"], "http_status": raw["http_status"], "redirect_count": raw["redirect_count"],
                 "content_truncated": raw["content_truncated"], "content_sample_bytes": raw["content_sample_bytes"],
