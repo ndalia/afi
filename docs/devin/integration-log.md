@@ -145,13 +145,3 @@ Integrated during the GitHub Actions billing outage (2026-11-13), on full local 
 | [#39](https://github.com/ndalia/afi/pull/39) per-tenant and global `writes_enabled` kill switch | kill-switch session | #35 | merged |
 | [#42](https://github.com/ndalia/afi/pull/42) request ids on intent events; per-tenant, per-connector provider write budget that holds dispatch | 07 | #39, #40 | merged |
 | [#44](https://github.com/ndalia/afi/pull/44) skip the provider eligibility read while the write budget is spent (the row holds); budget holds added to the "approval expires while held" decision | 07 | #42 | merged |
-
-## November 14 update — core MCP interface
-
-The expanded product specification makes inbound MCP a core engineering deliverable. This supersedes the earlier instruction in this log to leave bot 09 unstarted until a commercial client/protocol choice. A configured merchant/client remains necessary for real pilot validation, not for implementing the interface against controlled fixtures.
-
-The `mcp` optional extra pins official SDK 2.3.0. `GATEWAY_MCP_ENABLED=true` enables `/mcp/` with three customer-agent tools: capabilities, typed request, and status. Tools call existing HTTP routes through an in-process ASGI bridge rather than dispatching directly to connectors. The transport reuses the demo credential boundary, refuses operators, retains SDK Host/Origin protections, and preserves request correlation. Non-demo startup still refuses; no OAuth or arbitrary website access is implied.
-
-Validation: 465 discovered tests, 358 passed and 107 skipped in the local Python 3.14 environment with the MCP extra. New SDK/ASGI boundary tests and a separate MCP client → gateway process → HTTP provider process test cover isolation, scopes, exact replay/conflict, missing input, operator separation, write kill switch, commit-then-timeout, authoritative reconciliation and one observed provider effect. Database/browser configuration-dependent suites remain skipped. OpenAPI is unchanged for the default REST application.
-
-Next integration priorities are production identity wiring, the website/OpenAPI onboarding work in PR #46, and the bounded company-agent/knowledge services behind the typed MCP interface. Keep current provider/account selection gates for real external actions.
