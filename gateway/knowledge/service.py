@@ -374,6 +374,9 @@ class KnowledgeService:
                    f" WHERE p.tenant_id=? AND p.audience IN ({marks}) AND s.state='published'"
                    f" AND r.state='published' AND s.published_revision_id=p.revision_id")
             params = [tenant_id, *scope]
+            if request.source_id:
+                sql += " AND s.id=?"
+                params.append(request.source_id)
             if request.categories:
                 sql += f" AND p.category IN ({','.join('?' * len(request.categories))})"
                 params += request.categories

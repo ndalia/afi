@@ -214,3 +214,12 @@ Every query filters by `tenant_id`. The in-process context cache is keyed by ten
 - Retention and deletion of revoked revision metadata is not scheduled. Revoked text is deleted immediately.
 - Customer-specific knowledge (a per-customer audience) is not modelled. Customer facts come only from connectors.
 - No model is used anywhere in this module.
+
+### Optional source-scoped reads
+
+`POST /v1/knowledge/retrieve` accepts optional `source_id` to narrow retrieval to one source.
+It never expands tenant or audience access; a foreign, unpublished or inaccessible source
+returns no evidence. The filter is part of the request used by the knowledge-cache key.
+Omitting it retains the existing workspace-wide behavior. The console's automatic public
+website test sets it to the temporary source so other workspace pages cannot crowd out or
+contaminate that test. Manual console queries continue to search published workspace knowledge.

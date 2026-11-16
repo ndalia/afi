@@ -1,7 +1,7 @@
 "use strict";
 
 // Keep test state in this tab; the existing services own authorization and persistence.
-const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, temporarySource: null, sourcesByPage: new Map(), busy: false };
+const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, generatedQuestion: null, temporarySource: null, sourcesByPage: new Map(), busy: false };
 
 function websiteHistory(action, outcome) {
   const item = element("li");
@@ -91,7 +91,7 @@ async function inspectWebsite(url, originChanges = 0) {
 async function ingestWebsitePage(temporary = false) {
   const url = $("website-page-url").value.trim();
   const pageKey = `${websiteTest.website.id}:${new URL(url).href}`;
-  let existing = null;
+  let existing = temporary && websiteTest.temporarySource?.url === url ? websiteTest.temporarySource : null;
   if (!temporary) {
     existing = websiteTest.sourcesByPage.get(pageKey);
     if (existing) existing = await api(`/v1/knowledge/sources/${existing.id}`);
@@ -110,7 +110,8 @@ async function ingestWebsitePage(temporary = false) {
       audience: "customer", website_id: websiteTest.website.id, url, max_age_seconds: 3600,
     } });
   websiteTest.source = source;
-  if (!temporary) websiteTest.sourcesByPage.set(pageKey, source);
+  if (temporary) websiteTest.temporarySource = source;
+  else websiteTest.sourcesByPage.set(pageKey, source);
   const revision = await api(`/v1/knowledge/sources/${source.id}/revisions/${source.latest_revision_id}`);
   websiteTest.revision = revision;
   const preview = $("website-preview");
@@ -168,6 +169,7 @@ async function retrieveWebsiteKnowledge(query) {
   const box = $("website-answer");
   box.replaceChildren(element("h3", "", `${context.status} · Knowledge cache: ${cache}`));
   box.append(element("p", "", `${context.audience} view · ${context.next_step.reason}`));
+  box.append(element("p", "field-hint", query.body.source_id ? "Read scope: this test source only." : "Read scope: published workspace knowledge."));
   if (!context.passages.length) box.append(element("p", "", "No matching published evidence. Preview pages are excluded. Try a question using words from the published page."));
   for (const passage of context.passages) {
     const citation = context.citations.find((item) => item.citation_id === passage.citation_id);
@@ -189,6 +191,15 @@ async function cleanupWebsiteTestSource() {
   $("website-preview").replaceChildren(element("p", "", "Temporary test source revoked; extracted preview removed."));
   $("website-publication").textContent = "Temporary test content revoked. Displayed citations are historical evidence from this run.";
   return "Temporary source revoked and its knowledge cache invalidated";
+}
+
+function transientWebsiteRead(code) {
+  return ["inspection_timeout", "dns_unavailable", "website_unreachable"].includes(code);
+}
+
+function websiteQuestionForRun() {
+  const value = $("website-question").value.trim();
+  return value === websiteTest.generatedQuestion ? "" : value;
 }
 
 async function runAllWebsiteTests(url, question) {
@@ -228,22 +239,44 @@ async function runAllWebsiteTests(url, question) {
   let query;
   try {
     const inspected = await check("Inspection", async () => {
-      await inspectWebsite(url);
-      const inspection = websiteTest.website?.latest_inspection;
+      let inspection;
+      let retried = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await inspectWebsite(url);
+        inspection = websiteTest.website?.latest_inspection;
+        if (attempt === 0 && inspection?.state === "completed" && transientWebsiteRead(inspection.error?.code)) {
+          retried = true;
+          websiteHistory("Retry inspection", inspection.error.code);
+          continue;
+        }
+        break;
+      }
       if (inspection?.state !== "completed" || !["reachable", "integration_candidate"].includes(inspection.result)) {
         throw new Error(inspection?.error?.code || inspection?.result || "Inspection did not complete");
       }
-      return `HTTP ${inspection.http_status}; ${inspection.result}`;
+      if (inspection.http_status < 200 || inspection.http_status >= 300) throw new Error(`HTTP ${inspection.http_status}; the website did not allow a successful public read`);
+      return `HTTP ${inspection.http_status}; ${inspection.result}${retried ? " (one read retry)" : ""}`;
     });
     const ingested = await check("Ingestion", async () => {
-      await ingestWebsitePage(true);
-      const revision = websiteTest.revision;
+      let revision;
+      let retried = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await ingestWebsitePage(true);
+        revision = websiteTest.revision;
+        if (attempt === 0 && revision?.state === "ingestion_failed" && transientWebsiteRead(revision.error?.code)) {
+          retried = true;
+          websiteHistory("Retry ingestion", revision.error.code);
+          continue;
+        }
+        break;
+      }
       if (revision?.state !== "preview") throw new Error(revision?.error?.code || "No usable preview");
       const suggested = revision.text.split("\n").find((line) => line.trim().length > 20 && !/cookie|subscribe|skip to|sign in/i.test(line));
-      query = { role, body: { query: question || (suggested || revision.title || "company").slice(0, 200), max_results: 8, max_chars: 4000 } };
+      query = { role, body: { query: question || (suggested || revision.title || "company").slice(0, 200), source_id: websiteTest.source.id, max_results: 8, max_chars: 4000 } };
+      websiteTest.generatedQuestion = question ? null : query.body.query;
       $("website-question").value = query.body.query;
       $("website-reader").value = role;
-      return `${revision.char_count} characters ingested`;
+      return `${revision.char_count} characters ingested${retried ? " (one read retry)" : ""}`;
     }, inspected ? null : "Inspection failed");
     const published = await check("Temporary publication", async () => {
       await publishWebsitePage(false);
@@ -300,8 +333,8 @@ $("website-cleanup").addEventListener("click", () => websiteAction("Retry test c
 $("website-run-all").addEventListener("click", () => {
   if (!$("website-url").reportValidity()) return;
   const url = $("website-url").value.trim();
-  const question = $("website-question").value.trim();
-  websiteAction("Run all tests", () => runAllWebsiteTests(url, question));
+  const question = websiteQuestionForRun();
+  websiteAction(`Run all tests: ${url}`, () => runAllWebsiteTests(url, question));
 });
 $("website-inspect-form").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -337,6 +337,23 @@ class UncertaintyTests(KnowledgeCase):
 
 
 class CacheResponseTests(KnowledgeCase):
+    def test_source_filter_is_part_of_cache_and_cannot_expand_authority(self):
+        first = self.publish(self.document("a.md", "Standard shipping takes two days."))
+        second = self.publish(self.document("b.md", "Standard shipping takes seven days."))
+        private = self.publish(self.document("private.md", "Standard shipping internal override.", audience="operator"))
+        query = {"query": "standard shipping", "source_id": first["id"]}
+        a = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=query)
+        self.assertEqual({c["source_id"] for c in a.json()["citations"]}, {first["id"]})
+        b = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json={**query, "source_id": second["id"]})
+        self.assertEqual(b.headers["X-AFI-Knowledge-Cache"], "miss")
+        self.assertEqual({c["source_id"] for c in b.json()["citations"]}, {second["id"]})
+        repeat = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=query)
+        self.assertEqual(repeat.headers["X-AFI-Knowledge-Cache"], "hit")
+        for headers, source_id in ((OTHER_AGENT, first["id"]), (AGENT, private["id"])):
+            hidden = self.client.post("/v1/knowledge/retrieve", headers=headers, json={**query, "source_id": source_id})
+            self.assertEqual(hidden.json()["status"], "no_evidence")
+            self.assertEqual(hidden.json()["citations"], [])
+
     def test_http_cache_outcome_is_per_request_and_authorized(self):
         self.publish(self.page("/help/shipping", title="Shipping"))
         body = {"query": "standard shipping"}

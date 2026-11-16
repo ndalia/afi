@@ -77,6 +77,8 @@ class RetrievalRequest(_Model):
     """Tenant and audience come from the authenticated caller, never from this body."""
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     categories: list[Category] | None = Field(default=None, max_length=5)
+    source_id: str | None = Field(default=None, min_length=1, max_length=64,
+                                 description="Optional source filter within the caller's authorized tenant and audience")
     max_results: int = Field(default=4, ge=1, le=MAX_RESULTS)
     max_chars: int = Field(default=2000, ge=200, le=MAX_CONTEXT_CHARS)
 

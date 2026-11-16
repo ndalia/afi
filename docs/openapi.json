@@ -6671,6 +6671,20 @@
             ],
             "title": "Categories"
           },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id",
+            "description": "Optional source filter within the caller's authorized tenant and audience"
+          },
           "max_results": {
             "type": "integer",
             "maximum": 8.0,

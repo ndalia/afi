@@ -133,3 +133,16 @@ source after reinspection instead of creating another published copy. Automated 
 create a separate temporary source, so cleanup cannot revoke an existing curated source. An
 origin-changing public redirect triggers registration and inspection of the final URL before
 ingestion (at most two origin changes); the same-origin and egress checks remain in place.
+
+When you change URLs, an automatically generated question is regenerated from the new page;
+a question you typed is preserved as an explicit override. History labels include the tested URL.
+A completed inspection or recorded ingestion that fails with `inspection_timeout`, `dns_unavailable`
+or `website_unreachable` receives at most one read retry. Ingestion retry refreshes the same
+temporary source so cleanup still revokes the entire test source. HTTP errors, TLS verification
+failures, blocked destinations and size failures are not retried. A non-2xx page response fails
+the inspection check even when the host itself was reachable. Limits are never relaxed.
+
+Automatic test retrieval is scoped to the run's temporary source (`source_id`); unrelated
+workspace content cannot satisfy or crowd out its citation check. Manual retrieval retains
+workspace-wide search. Live multi-company results and remaining site limits are recorded in
+[public website verification](public-website-verification.md).

@@ -70,7 +70,8 @@ For example, inspect `https://basecamp.com/` and ingest the smaller page
 
 The local sign-in screen has a **Use local demo credentials** button. This test performs public
 reads only; it does not connect a private company account or enable real commerce actions.
-See [the console walkthrough and limits](docs/website-inspection.md#console-public-website-test).
+See [the console walkthrough and limits](docs/website-inspection.md#console-public-website-test)
+and [real-company verification results](docs/public-website-verification.md).
 
 ## Run the external agent example
 

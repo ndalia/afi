@@ -28,25 +28,33 @@ let mode;
 let reads;
 let revoked;
 let independent;
+let inspectCalls;
+let ingestCalls;
 inspectWebsite = async () => {
   websiteTest.source = websiteTest.revision = null;
-  websiteTest.website = { latest_inspection: { state: "completed", result: mode === "inspection" ? "unreachable" : "reachable", http_status: 200 } };
+  inspectCalls += 1;
+  const timeout = mode === "inspect_timeout" || (mode === "inspect_transient" && inspectCalls === 1);
+  const tls = mode === "inspect_tls";
+  websiteTest.website = { latest_inspection: { state: "completed", result: mode === "inspection" || timeout || tls ? "unreachable" : "reachable", http_status: mode === "http403" ? 403 : 200, error: timeout ? {code: "inspection_timeout"} : tls ? {code: "tls_verification_failed"} : null } };
 };
 ingestWebsitePage = async () => {
+  ingestCalls += 1;
+  const timeout = mode === "ingest_timeout" || (mode === "ingest_transient" && ingestCalls === 1);
   websiteTest.source = { id: "temporary" };
-  websiteTest.revision = { id: "this-revision", state: mode === "ingestion" ? "ingestion_failed" : "preview", error: { code: "page_too_large" }, text: "Shipping reaches customers in four business days.", char_count: 48 };
+  websiteTest.revision = { id: "this-revision", state: mode === "ingestion" || timeout ? "ingestion_failed" : "preview", error: { code: timeout ? "inspection_timeout" : "page_too_large" }, text: "Shipping reaches customers in four business days.", char_count: 48 };
 };
 publishWebsitePage = async () => { websiteTest.revision.state = "published"; };
-retrieveWebsiteKnowledge = async () => {
+retrieveWebsiteKnowledge = async (query) => {
+  if (query.body.source_id !== websiteTest.source.id) throw new Error("Automatic read must be scoped to its temporary source");
   reads += 1;
   websiteTest.lastRetrieval = { cache: mode === "cache" || reads === 1 ? "miss" : "hit", context: { status: "answerable", audience: "customer", citations: [{ revision_id: mode === "citations" ? "unrelated" : "this-revision" }] } };
 };
 const runnerInspect = inspectWebsite;
 async function scenario(value) {
-  mode = value; reads = revoked = independent = 0;
+  mode = value; reads = revoked = independent = inspectCalls = ingestCalls = 0;
   websiteTest.temporarySource = null;
   const summary = await runAllWebsiteTests("https://public.example/", "");
-  return { summary, reads, revoked, independent, pendingCleanup: Boolean(websiteTest.temporarySource) };
+  return { summary, reads, revoked, independent, inspectCalls, ingestCalls, pendingCleanup: Boolean(websiteTest.temporarySource) };
 }
 `, context);
 const transportStub = `api = async (url) => {
@@ -82,14 +90,14 @@ const transportStub = `api = async (url) => {
 
   const reuse = await vm.runInContext(`(async () => {
     let creates = 0, refreshes = 0;
-    const source = { id: "manual", kind: "website_page", state: "published", website_id: "site", url: "https://company.example/help", latest_revision_id: "revision", published_revision_id: "previous" };
+    let source = { id: "manual", kind: "website_page", state: "published", website_id: "site", url: "https://company.example/help", latest_revision_id: "revision", published_revision_id: "previous" };
     websiteTest.website = { id: "site" };
     $("website-page-url").value = source.url;
     api = async (url, options = {}) => {
       if (url.endsWith("/revisions/revision")) return { number: 2, state: "preview", text: "Updated shipping takes two days.", char_count: 31 };
       if (url.endsWith("/refresh")) { refreshes += 1; return source; }
       if (url === "/v1/knowledge/sources") {
-        if (options.method === "POST") { creates += 1; return source; }
+        if (options.method === "POST") { creates += 1; source = { ...source, id: creates === 1 ? "manual" : "temporary" }; return source; }
         return { sources: [] };
       }
       return source;
@@ -98,10 +106,13 @@ const transportStub = `api = async (url) => {
     websiteTest.source = websiteTest.revision = null;
     await actualIngest();
     await actualIngest(true);
-    return { creates, refreshes };
+    await actualIngest(true);
+    return { creates, refreshes, curated: websiteTest.sourcesByPage.get("site:https://company.example/help").id, temporary: websiteTest.temporarySource.id };
   })()`, context);
   assert.equal(reuse.creates, 2, 'one manual source plus an isolated temporary source');
-  assert.equal(reuse.refreshes, 1, 'manual reinspection refreshes its existing source');
+  assert.equal(reuse.refreshes, 2, 'manual reinspection and temporary retry each refresh their own source');
+  assert.equal(reuse.curated, 'manual');
+  assert.equal(reuse.temporary, 'temporary');
 
   // Restore the runner transport stub after the focused real-function checks.
   vm.runInContext(transportStub + "\ninspectWebsite = runnerInspect;", context);
@@ -112,12 +123,26 @@ const transportStub = `api = async (url) => {
     ['citations', '6 passed · 1 failed · 1 skipped'],
     ['cache', '7 passed · 1 failed · 0 skipped'],
     ['cleanup', '7 passed · 1 failed · 0 skipped'],
+    ['inspect_transient', '8 passed · 0 failed · 0 skipped'],
+    ['ingest_transient', '8 passed · 0 failed · 0 skipped'],
+    ['inspect_tls', '2 passed · 1 failed · 5 skipped'],
+    ['http403', '2 passed · 1 failed · 5 skipped'],
+    ['inspect_timeout', '2 passed · 1 failed · 5 skipped'],
+    ['ingest_timeout', '4 passed · 1 failed · 3 skipped'],
   ]) {
     const result = await vm.runInContext(`scenario(${JSON.stringify(mode)})`, context);
     assert.equal(result.summary, summary, mode);
     assert.ok(result.independent >= 2, mode + ': independent failures still checked');
-    assert.equal(result.revoked, ['inspection', 'cleanup'].includes(mode) ? 0 : 1, mode);
+    assert.equal(result.revoked, ['inspection', 'inspect_tls', 'http403', 'inspect_timeout', 'cleanup'].includes(mode) ? 0 : 1, mode);
     assert.equal(result.pendingCleanup, mode === 'cleanup', mode);
+    assert.equal(result.inspectCalls, ['inspect_transient', 'inspect_timeout'].includes(mode) ? 2 : 1, mode + ': bounded inspection retry');
+    if (['ingest_transient', 'ingest_timeout'].includes(mode)) assert.equal(result.ingestCalls, 2);
+    if (mode === 'ingestion') assert.equal(result.ingestCalls, 1, 'size failures are not retried');
+    if (mode === 'success') {
+      assert.equal(vm.runInContext('websiteQuestionForRun()', context), '', 'generated question must not carry into another URL');
+      vm.runInContext('$("website-question").value = "A custom question";', context);
+      assert.equal(vm.runInContext('websiteQuestionForRun()', context), 'A custom question');
+    }
     if (mode === 'cleanup') {
       await assert.rejects(vm.runInContext('runAllWebsiteTests("https://public.example/", "")', context), /Retry cleanup/);
       await vm.runInContext('mode = "success"; cleanupWebsiteTestSource()', context);
