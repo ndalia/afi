@@ -157,9 +157,22 @@ class CompanyAgent:
 
     def _advance_and_save(self, actor, doc):
         self._advance(actor, doc)
+        self._recheck_access(actor, doc)
         self._finish(doc)
         self._save(actor, doc)
         return self._view(doc)
+
+    def _recheck_access(self, actor, doc):
+        """Stored results are shown only while the engine still grants access (scopes, order ownership)."""
+        refreshed = set(doc.pop("_refreshed", []))
+        for step in (doc["plan"] or {}).get("steps", []):
+            if step["intent_id"] and step["intent_id"] not in refreshed:
+                try:
+                    self.engine.get(actor, step["intent_id"])
+                except HTTPException as exc:
+                    if exc.status_code == 404:
+                        raise _error(404, "not_found", "Request not found") from None
+                    raise
 
     def _advance(self, actor, doc):
         if doc["status"] in TERMINAL_STATUSES or doc["status"] == "needs_input":
@@ -542,6 +555,7 @@ class CompanyAgent:
         return doc
 
     def _save(self, actor, doc):
+        doc.pop("_refreshed", None)
         doc["updated_at"] = self._now()
         self.store.save(actor, doc)
 
