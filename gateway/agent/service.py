@@ -143,9 +143,11 @@ class CompanyAgent:
             if body.revision != doc["revision"]:
                 raise _error(409, "revision_conflict", f"The current revision is {doc['revision']}")
             steps = (doc["plan"] or {}).get("steps", [])
-            if any(s["status"] in IN_FLIGHT for s in steps):
-                raise _error(409, "not_cancellable", "A step is already with the business; ask the business "
-                             "operator to decline it, or wait for its outcome")
+            if any(s["status"] in IN_FLIGHT and s["status"] != "awaiting_approval" for s in steps):
+                raise _error(409, "not_cancellable", "A step is already with the business; wait for its outcome")
+            for step in steps:
+                if step["status"] == "awaiting_approval":
+                    self._withdraw(actor, doc, step)
             for step in steps:
                 if step["status"] == "pending":
                     step["status"] = "cancelled"
@@ -154,6 +156,19 @@ class CompanyAgent:
             self._finish(doc)
             self._save(actor, doc)
             return self._view(doc)
+
+    def _withdraw(self, actor, doc, step):
+        """Withdraw the engine plan awaiting approval; if the operator decided first, report that instead."""
+        try:
+            out = self.engine.withdraw(actor, step["intent_id"])
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            # Advance as a poll would, so the request reflects the operator's decision (e.g. denied).
+            self._advance_and_save(actor, doc)
+            raise _error(409, "not_cancellable", "The business already decided this step; see its outcome") from None
+        step["intent_id"], step["status"] = out["id"], "cancelled"
+        step["error"] = out.get("error")
 
     # ---- sequencing --------------------------------------------------------------------
 
