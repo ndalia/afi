@@ -32,6 +32,10 @@ class Settings:
     limit_provider_writes_per_minute: int = 60
     # The global write kill switch, read at startup; each tenant also has its own (/v1/controls/writes).
     writes_enabled: bool = True
+    # Named website-inspection egress configuration (gateway/websites/egress.py): "public" or
+    # the local "slice_a_fixture", which also allows the listed loopback fixture origins.
+    website_egress: str = "public"
+    website_fixture_origins: tuple[str, ...] = ()
     # Optional local MCP transport; real production authentication is still a release gate.
     mcp_enabled: bool = False
 
@@ -54,5 +58,8 @@ class Settings:
             worker_poll_seconds=float(os.getenv("GATEWAY_WORKER_POLL_SECONDS", "0.5")),
             limit_provider_writes_per_minute=int(os.getenv("GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE", "60")),
             writes_enabled=_writes_enabled(os.getenv("GATEWAY_WRITES_ENABLED")),
+            website_egress=os.getenv("GATEWAY_WEBSITE_EGRESS", "public"),
+            website_fixture_origins=tuple(o.strip() for o in os.getenv("GATEWAY_WEBSITE_FIXTURE_ORIGINS", "").split(",")
+                                          if o.strip()),
             mcp_enabled=os.getenv("GATEWAY_MCP_ENABLED", "false").lower() == "true",
         )
