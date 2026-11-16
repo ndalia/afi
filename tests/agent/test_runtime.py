@@ -278,6 +278,25 @@ class AgentRuntimeTests(TestCase):
         self.assertEqual((done["status"], done["effects"][0]["state"]), ("completed", "verified"))
         self.assertEqual(self.provider_returns(), 1)
 
+    def test_cancel_after_the_operator_denied_reports_the_denial(self):
+        out = self.awaiting()
+        engine, real = self.app.state.company_agent.engine, self.app.state.company_agent.engine.withdraw
+
+        def denied_first(actor, intent_id):
+            self.decide(intent_id, "deny")
+            return real(actor, intent_id)
+        engine.withdraw = denied_first
+        try:
+            refused = self.cancel(out["id"])
+        finally:
+            engine.withdraw = real
+        self.assertEqual((refused.status_code, refused.json()["detail"]["code"]), (409, "not_cancellable"))
+        for _ in range(2):
+            done = self.get(out["id"])
+            self.assertEqual((done["status"], done["error"]["cause"]), ("denied", "operator_denied"))
+            self.assertIsNone(done["receipt"])
+        self.assertEqual(self.provider_returns(), 0)
+
     def test_only_the_requesting_agent_can_withdraw(self):
         out = self.awaiting()
         intent = out["plan"]["steps"][2]["intent_id"]

@@ -164,8 +164,8 @@ class CompanyAgent:
         except HTTPException as exc:
             if exc.status_code != 409:
                 raise
-            self._apply(doc, step, self.engine.get(actor, step["intent_id"]))
-            self._save(actor, doc)
+            # Advance as a poll would, so the request reflects the operator's decision (e.g. denied).
+            self._advance_and_save(actor, doc)
             raise _error(409, "not_cancellable", "The business already decided this step; see its outcome") from None
         step["intent_id"], step["status"] = out["id"], "cancelled"
         step["error"] = out.get("error")
