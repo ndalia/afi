@@ -194,13 +194,19 @@ class PlannerRef(_Strict):
     model: str | None = None
 
 
+class SourceRevisionRef(_Strict):
+    source_id: str
+    revision_id: str
+    revision_number: int
+
+
 class KnowledgePin(_Strict):
     """What bot 13's knowledge-context/v1 contributed to a plan; any change produces a new plan."""
     status: Literal["answerable", "no_evidence", "stale_evidence", "conflicting_evidence"]
     citation_ids: list[str] = Field(default_factory=list)
-    source_revisions: list[str] = Field(default_factory=list)
-    index_version: int | str | None = None
-    executable_policy_version: int | None = None
+    source_revisions: list[SourceRevisionRef] = Field(default_factory=list)
+    index_version: int | None = None
+    executable_policy_version: int = Field(description="Read in-process from the engine; prose never overrides it")
 
 
 class AgentPlan(_Strict):
@@ -372,7 +378,7 @@ class RetrievalRequest(_Mirror):
 class KnowledgePassage(_Mirror):
     citation_id: str
     text: str = Field(description="Untrusted; URLs replaced with [link]")
-    score: float
+    score: int | float
     freshness: str
     instruction_like: bool
 
@@ -397,11 +403,14 @@ class KnowledgeNextStep(_Mirror):
 
 class KnowledgeConflict(_Mirror):
     topic: str
-    values: list[Any]
+    values: list[int]
+    executable_value: int | None = None
     citation_ids: list[str]
 
 
 class AuthoritativeLookup(_Mirror):
+    """``via`` is advisory for outside callers ('orders.track', 'GET /v1/policies', 'operator_handoff').
+    The runtime never follows it: it reads policy in-process and orders through its own plan."""
     topic: Literal["executable_policy", "order"]
     via: str
     reason: str
@@ -418,9 +427,9 @@ class KnowledgeContext(_Mirror):
     citations: list[KnowledgeCitation] = Field(default_factory=list)
     conflicts: list[KnowledgeConflict] = Field(default_factory=list)
     authoritative_lookups: list[AuthoritativeLookup] = Field(default_factory=list)
-    source_revisions: list[str] = Field(default_factory=list)
-    executable_policy_version: int | None = None
-    index_version: int | str | None = None
+    source_revisions: list[SourceRevisionRef] = Field(default_factory=list)
+    executable_policy_version: int
+    index_version: int
     truncated: bool = False
     untrusted_content: Literal[True] = True
     generated_at: str
@@ -454,6 +463,14 @@ class PlannerAuthority(_Strict):
     scopes: list[str]
 
 
+class ExecutablePolicy(_Strict):
+    """The engine's authoritative policy, read in-process by the runtime and pinned in the plan."""
+    version: int
+    return_window_days: int
+    return_fee_cents: int
+    require_return_approval: bool
+
+
 class PlannerBudget(_Strict):
     max_steps: int = Field(ge=1, le=MAX_STEPS, description="From the request constraints; a planner may use fewer")
     planner_calls_remaining: int = Field(ge=0, le=MAX_PLANNER_CALLS)
@@ -470,6 +487,7 @@ class PlannerInput(_Strict):
     structured: dict[str, Any] = Field(default_factory=dict, description="Clarification answers merged so far")
     constraints: AgentConstraints = Field(description="Copied; a proposal can never change them")
     knowledge: KnowledgeContext
+    policy: ExecutablePolicy = Field(description="Authoritative; knowledge prose never overrides it")
     budget: PlannerBudget
 
 

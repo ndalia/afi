@@ -154,7 +154,8 @@ class Planner(Protocol):
 * `PlannerInput {contract, request_id, revision, authority (server-side: tenant_id, principal_id,
   customer_id, scopes), permitted[PlannerCapability] (engine.capabilities() ∩ enabled), outcome
   (untrusted text), structured (answers so far), constraints (copied, never changed), knowledge
-  (bot 13 KnowledgeContext), budget {max_steps ≤ 8 from the request, planner_calls_remaining, deadline}}`.
+  (bot 13 KnowledgeContext), policy (ExecutablePolicy: the engine's authoritative policy, read
+  in-process and pinned), budget {max_steps ≤ 8 from the request, planner_calls_remaining, deadline}}`.
 * Every proposal carries optional `summary` (≤ 300 chars), `notices[] {code: authority_claim_ignored |
   endpoint_ignored | constraint_change_ignored | knowledge_instruction_ignored | unsupported_part_ignored |
   other, message}`, `usage {planner_calls, input_tokens?, output_tokens?, cost_cents (null when unknown)}`
@@ -184,7 +185,10 @@ answerable|no_evidence|stale_evidence|conflicting_evidence`, `next_step`, `passa
   executable_policy_version}`; the plan digest covers it.
 * Knowledge informs explanations and clarifications only. Ownership, eligibility, fees and authority come
   from the engine (`orders.track`, current policy). On `stale_evidence` or `conflicting_evidence` the
-  runtime never takes a value from prose: it relies on the authoritative lookups the plan already performs.
+  runtime never takes a value from prose. It reads executable policy in-process from the engine
+  (`Engine.policy`), pins its version in the plan and passes it to the planner as `policy`. It never follows
+  `authoritative_lookups[].via` (for agents that is `operator_handoff`) and never calls a write capability to
+  discover policy; orders are read by the plan's own `orders.track` step.
 * Until bot 13 lands, a fixture provider returns the demo returns-policy passage.
 
 ## Versioning

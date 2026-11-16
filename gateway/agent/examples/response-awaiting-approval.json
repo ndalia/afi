@@ -155,7 +155,11 @@
         "rev_policy_3:p1"
       ],
       "source_revisions": [
-        "src_return_policy@3"
+        {
+          "source_id": "src_return_policy",
+          "revision_id": "rev_policy_3",
+          "revision_number": 3
+        }
       ],
       "index_version": 7,
       "executable_policy_version": 1
