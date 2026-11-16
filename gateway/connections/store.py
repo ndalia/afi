@@ -1,8 +1,10 @@
 """Connection, check-run and lab-run records in the gateway's local SQLite store.
 
-Documents are JSON so the record can grow while bot 02's production schema is pending.
-Every read is keyed by tenant: another tenant's id is indistinguishable from a missing one.
+Documents are JSON so the record can grow. Every read is keyed by tenant: another tenant's id is
+indistinguishable from a missing one. In PostgreSQL mode ``gateway.connections.postgres`` (migration 0012)
+implements the same interface.
 """
+from contextlib import contextmanager
 import json
 import sqlite3
 
@@ -33,8 +35,13 @@ class ConnectionStore:
         with store._lock:
             store.conn.executescript(SCHEMA)
 
-    def tx(self):
+    def tx(self, tenant_id: str | None = None):
         return self._store.tx()
+
+    @contextmanager
+    def read(self, tenant_id: str | None = None):
+        with self._store._lock:
+            yield self._store.conn
 
     @staticmethod
     def _doc(row) -> dict | None:

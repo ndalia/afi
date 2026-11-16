@@ -49,6 +49,10 @@ Connections published at runtime (`gateway/connections`) bind connectors that no
 
 In PostgreSQL mode the company-agent runtime keeps its requests in `agent_requests` and its continuation keys in `agent_continuations` (`gateway/agent/postgres.py`), and planner decision records go to `intake_decisions` (`PostgresDecisionLog`). All three are tenant-scoped under row-level security. Request identity columns are immutable, continuation and decision rows are append-only, and nothing is deleted. Changes to one request are serialized across processes with `pg_advisory_xact_lock` on a connection from a separate small pool. Rolling back either migration is refused while its tables hold rows.
 
+## Connection records (`0012`)
+
+In PostgreSQL mode connection records, their check runs and audit events, and connection-lab runs are in `connection_records`, `connection_check_runs`, `connection_events` and `lab_runs` (`gateway/connections/postgres.py`), all under tenant row-level security. Check runs, events and lab runs are append-only, and connections are never deleted (disconnect is a state). Writes for one tenant are serialized with `pg_advisory_xact_lock`, as the SQLite store's lock does, so a revision check, a single-binding publish and a lab idempotency check each see committed state. The store has its own small pool, because the connector overlay reads connections while an engine transaction may hold an engine-pool connection. Rolling back is refused while connections exist.
+
 ## Privileges and tenant isolation
 
 - The migration/owner role owns every table. It provisions tenants and registers workflow/connector versions through `gateway/persistence/admin.py`. The application never connects as this role, because table owners bypass row-level security.
