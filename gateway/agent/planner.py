@@ -48,6 +48,7 @@ class FixturePlanner:
                 return UnsupportedProposal(kind="unsupported", reason="The outcome does not match a published "
                                            "capability", summary="No registered capability fits")
         values.update(request.structured)
+        values = {k: v for k, v in values.items() if v is not None}
         permitted = {c.id: c for c in request.permitted}
         if capability not in permitted:
             return UnsupportedProposal(kind="unsupported", reason=f"{capability} is not available to this caller",
