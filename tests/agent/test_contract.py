@@ -38,7 +38,8 @@ class ContractTrustTest(unittest.TestCase):
         ctx = c.KnowledgeContext.model_validate({
             "schema_version": "knowledge-context/v1", "audience": "customer", "query": "returns",
             "status": "conflicting_evidence", "next_step": {"code": "authoritative_lookup", "reason": "conflict"},
-            "generated_at": "2026-11-16T02:40:00+00:00", "future_field": 1})
+            "generated_at": "2026-11-16T02:40:00+00:00", "executable_policy_version": 1,
+            "index_version": 3, "future_field": 1})
         self.assertEqual(ctx.status, "conflicting_evidence")
 
     def test_request_cannot_carry_identity_or_approval(self):
