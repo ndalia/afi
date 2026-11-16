@@ -31,7 +31,7 @@ make provision-demo-grants TENANT=maison_demo                      # same, actor
 - The command refuses `live` companies and tenants with no demo customers (exit 3 or 2). It writes nothing in those cases.
 - It is idempotent. A rerun creates no duplicate and reports the existing grant under `already_present`.
 - It refuses, and writes nothing, when a demo grant was revoked or another active grant already covers the same agent and customer. A run in that state could not make the demo agent's writes succeed.
-- Every run appends one `demo_grants.provisioned` row to `provisioning_events` (`0007`). The row records the actor, the time, the tenant and which grants were created. The table is append-only, and the application role can only read it under row-level security.
+- Every run appends one `demo_grants.provisioned` row to `provisioning_events` (`0007`). The row records the actor, the time, the tenant and which grants were created. The table is append-only, and the application role can only read it under row-level security. Rolling `0007` back is refused while the table holds any event.
 - The output is a JSON summary of grant ids and the audit event id. It never includes the database URL or a credential.
 - The grants use the demo's labelled ids (`grant_demo_*`) and are tied to the demo agent keys, so they are fixtures, not real customer consent. Revoke them like any other grant. The SQLite demo needs no provisioning: it uses the built-in demo grants.
 

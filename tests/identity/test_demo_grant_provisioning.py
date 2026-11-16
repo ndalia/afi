@@ -220,6 +220,15 @@ class DemoGrantProvisioningTests(PostgresTestCase):
         self.assertIn("revoked", done.stderr)
         self.assertEqual(len(self.rows("SELECT id FROM provisioning_events")), 1)
 
+    def test_rolling_back_the_migration_refuses_to_drop_audit_history(self):
+        import psycopg
+        migrate(self.owner_url, target=6)
+        migrate(self.owner_url)
+        provision_demo_grants(self.owner_url, self.profile, actor="operator-a")
+        with self.assertRaisesRegex(psycopg.Error, "audit history"):
+            migrate(self.owner_url, target=6)
+        self.assertEqual([r[0] for r in self.rows("SELECT actor FROM provisioning_events")], ["operator-a"])
+
     def test_the_audit_trail_is_append_only_and_read_only_for_the_app_role(self):
         provision_demo_grants(self.owner_url, self.profile, actor="operator-a")
         import psycopg
