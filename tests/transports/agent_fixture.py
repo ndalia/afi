@@ -164,15 +164,14 @@ class FixtureAgent:
                              "message": "Specific details are needed before this can be planned",
                              "missing_fields": [{"field": f, "prompt": f"Provide {f} for {capability}",
                                                  "capability": capability} for f in missing]}
-        elif intent:
+        elif intent and intent["status"] != "needs_input":
             step = {"id": self.step_id(record), "kind": "read" if capability != "returns.create" else "write",
                     "capability": capability, "capability_version": "1", "evaluator": None, "binding": None,
                     "input": intent["input"], "depends_on": [], "preconditions": [],
                     "verifier": {"kind": VERIFIERS.get(capability, "authoritative_read"),
                                  "description": "Engine verifier for the step's intent"},
                     "requires_approval": bool(intent.get("approval")),
-                    "status": "cancelled" if record.get("cancelled") and intent["status"] == "pending_approval"
-                    else STEP_STATUS[intent["status"]], "intent_id": intent["id"],
+                    "status": STEP_STATUS[intent["status"]], "intent_id": intent["id"],
                     "error": intent.get("error")}
             pinned = {"steps": [{k: v for k, v in step.items() if k != "status"}], "constraints": record["constraints"],
                       "policy": intent["policy_version"]}
@@ -357,10 +356,16 @@ class FixtureAgent:
             failure = await self.refresh(record, request.headers.get("authorization", ""))
             if failure:
                 return failure
+            status = self.view(record)["status"]
+            if status == "cancelled" and body.revision == record["revision"]:
+                return self.view(record)
+            if status in TERMINAL:
+                return error(409, "not_cancellable", "The request is already finished")
             if body.revision != record["revision"]:
                 return error(409, "revision_conflict", f"The current revision is {record['revision']}")
-            if self.view(record)["status"] in TERMINAL:
-                return error(409, "not_cancellable", "The request is already finished")
+            if status in {"awaiting_approval", "verification_pending"}:  # As bot 14's runtime: in-flight steps.
+                return error(409, "not_cancellable", "A step is already with the business; ask the business "
+                             "operator to decline it, or wait for its outcome")
             record["cancelled"] = True
             record["events"].append({"type": "request.cancelled", "at": now(), "revision": record["revision"],
                                      "data": {}})
@@ -370,6 +375,9 @@ class FixtureAgent:
 
 
 def install(app):
+    """Add the fixture routes unless the gateway already serves bot 14's real ``/v1/agent`` runtime."""
+    if any(path.startswith("/v1/agent/") for path in app.openapi().get("paths", {})):
+        return app
     app.include_router(FixtureAgent(app).router())
     return app
 
