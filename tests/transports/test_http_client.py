@@ -579,6 +579,7 @@ class CompanyAgentRequests(ClientCase):
         self.assertEqual(doc["outcome"], "awaiting_approval")
         code, doc = self.client("agent-cancel", "--request-id", doc["request_id"])
         self.assertEqual((code, doc["outcome"]), (DENIED, "cancelled"))
+        self.assertEqual(self.ledger()[f"{self.gw.origin} agent-cancel"]["status"], "cancelled")
         code, again = self.client("agent-cancel", "--request-id", doc["request_id"])
         self.assertEqual((code, again["error"]["code"]), (CONFLICT, "not_cancellable"))
         self.view(doc["request_id"])
@@ -645,6 +646,13 @@ class ClientUnitTests(TestCase):
                 gateway_client.ClientError("rate_limited", "x", status=429)), Namespace(retries=0), ledger, record,
                 False)
         self.assertEqual(ledger.get(record["gateway"], "k")["status"], "sending")
+        ledger.put({**record, "status": "rejected"})  # A retry of a refused key that may now be accepted.
+        rejected = ledger.get(record["gateway"], "k")
+        with self.assertRaises(gateway_client.ClientError):
+            gateway_client.send_once(lambda: (_ for _ in ()).throw(
+                gateway_client.ClientError("unexpected_response", "non-JSON", status=200)), Namespace(retries=0),
+                ledger, rejected, False)
+        self.assertEqual(ledger.get(record["gateway"], "k")["status"], "sending")
 
     def test_recorded_continuation_is_resent_after_the_request_moved_on(self):
         ledger = gateway_client.Ledger(self.tmp / "l.json")
@@ -669,6 +677,11 @@ class ClientUnitTests(TestCase):
         with __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
             code = gateway_client.cmd_agent_continue(args, stub, ledger, gateway_client.Output(True, "tok"))
         self.assertEqual((code, stub.sent), (WAITING, ("agr_1", body, "c1")))
+        self.assertEqual(ledger.get(stub.origin, "c1")["status"], "awaiting_approval")
+        changed = Namespace(**{**vars(args), "set": ["reason=Wrong colour"]})
+        with self.assertRaises(gateway_client.ClientError) as caught:
+            gateway_client.cmd_agent_continue(changed, stub, ledger, gateway_client.Output(True, "tok"))
+        self.assertEqual(caught.exception.code, "local_key_conflict")
 
     def test_finished_failures_advise_a_new_request_not_a_same_key_retry(self):
         for code in ("provider_throttled", "connector_unavailable", "provider_unreachable", "writes_disabled"):
