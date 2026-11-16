@@ -4,6 +4,11 @@ Build the company-agent product described in [Company agent platform](../company
 
 The product must support: **website URL → integration discovery → authenticated account connection → capability publication → MCP request → company-agent plan → authorized execution → authoritative verification → observable result → evaluated improvement**.
 
+## Where the bots run
+
+- **Software Factory** is the Devin bot that runs this plan. Its [conversation](https://app.devin.ai/sessions/4647616879e146598506d203ac98168a) is the integration lead and starts the session for each brief.
+- **Teams:** discuss afi with the bot and the owners in the [#AFI-AMB channel](https://teams.microsoft.com/l/channel/19%3A93f44bcc221840bf9ca7ec5a3b00def8%40thread.tacv2/AFI-AMB?groupId=fde8aaa3-cd9b-4dcc-990e-649548b4d52a&tenantId=3738c979-7be6-4579-8870-ad081e4121e5) (Ambassadors team).
+
 ## How to assign a bot
 
 Give each Devin session this index, its individual brief, `AGENTS.md`, and the two product specifications above. Start from latest `main` on a separate clone/worktree and `codex/devin-<number>-<topic>` branch. Ask it to deliver a small working vertical slice with an executable walkthrough, tests, evidence, and a PR. Files, diagrams, and placeholder integration cards alone are not completion.
