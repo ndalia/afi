@@ -34,13 +34,15 @@ class ContractTrustTest(unittest.TestCase):
             "planner_not_configured", "planner_disabled", "provider_unavailable", "provider_timeout",
             "budget_exhausted", "malformed_output", "validation_failed"})
 
-    def test_knowledge_mirror_tolerates_bot_13_additions(self):
-        ctx = c.KnowledgeContext.model_validate({
-            "schema_version": "knowledge-context/v1", "audience": "customer", "query": "returns",
-            "status": "conflicting_evidence", "next_step": {"code": "authoritative_lookup", "reason": "conflict"},
-            "generated_at": "2026-11-16T02:40:00+00:00", "executable_policy_version": 1,
-            "index_version": 3, "future_field": 1})
-        self.assertEqual(ctx.status, "conflicting_evidence")
+    def test_knowledge_types_are_bot_13s(self):
+        from gateway.knowledge import schemas
+        self.assertIs(c.KnowledgeContext, schemas.KnowledgeContext)
+        self.assertIs(c.RetrievalRequest, schemas.RetrievalRequest)
+        self.assertIs(c.Citation, schemas.Citation)
+
+    def test_capability_ids_come_from_the_engine_models(self):
+        from gateway.models import IntentRequest
+        self.assertEqual(c.CapabilityId, IntentRequest.model_fields["capability"].annotation)
 
     def test_request_cannot_carry_identity_or_approval(self):
         for field in ("tenant_id", "customer_id", "principal_id", "grant_id", "approval", "plan"):

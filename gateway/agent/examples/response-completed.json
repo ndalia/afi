@@ -13,10 +13,16 @@
       "source_id": "src_return_policy",
       "revision_id": "rev_policy_3",
       "revision_number": 3,
+      "passage": 1,
       "title": "Returns policy",
       "category": "policy_explanation",
+      "audience": "customer",
       "url": null,
+      "document_name": "returns.md",
+      "content_sha256": "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c",
       "retrieved_at": "2026-11-16T02:40:00+00:00",
+      "published_at": "2026-11-01T00:00:00+00:00",
+      "expires_at": "2026-12-01T00:00:00+00:00",
       "freshness": "fresh"
     }
   ],
@@ -79,7 +85,9 @@
         "requires_approval": false,
         "status": "succeeded",
         "intent_id": "int_5a1f",
-        "error": null
+        "error": null,
+        "idempotency_key": "agent:agr_7d1c0b2e:r2:s1_read_order",
+        "engine_plan_hash": null
       },
       {
         "id": "s2_evaluate_return",
@@ -102,7 +110,9 @@
         "requires_approval": false,
         "status": "succeeded",
         "intent_id": null,
-        "error": null
+        "error": null,
+        "idempotency_key": null,
+        "engine_plan_hash": null
       },
       {
         "id": "s3_create_return",
@@ -135,7 +145,9 @@
         "requires_approval": true,
         "status": "succeeded",
         "intent_id": "int_9b2e",
-        "error": null
+        "error": null,
+        "idempotency_key": "agent:agr_7d1c0b2e:r2:s3_create_return",
+        "engine_plan_hash": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
       }
     ],
     "constraints": {

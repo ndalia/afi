@@ -3,7 +3,7 @@
 Typed models only: no routes, persistence or dispatch live here. HTTP (``/v1/agent``) and
 any inbound protocol adapter (MCP, bot 09; A2A if chosen) call the same ``CompanyAgent``
 service with these shapes. Bot 10's planner implements ``Planner``; bot 13 owns ``knowledge-context/v1``
-(``app.state.knowledge.context``), mirrored at the bottom of this file until it lands.
+(``app.state.knowledge.context``); its types are imported from ``gateway.knowledge.schemas``.
 
 Trust rules the shapes encode:
 
@@ -19,6 +19,9 @@ from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gateway.knowledge.schemas import Citation, KnowledgeContext, RetrievalRequest, SourceRevisionRef
+from gateway.models import IntentRequest
+
 CONTRACT_VERSION = "company-agent/v1"
 RECEIPT_VERSION = "company-agent-receipt/v1"
 
@@ -33,7 +36,7 @@ REQUEST_KEY_PATTERN = r"^[A-Za-z0-9._:-]{1,128}$"
 ID_PATTERN = r"^[A-Za-z0-9_-]{1,100}$"
 FIELD_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
-CapabilityId = Literal["products.search", "orders.track", "returns.create"]
+CapabilityId = IntentRequest.model_fields["capability"].annotation  # the engine's registered capability ids
 
 # ---- states ---------------------------------------------------------------------------------
 
@@ -92,7 +95,8 @@ class _Strict(BaseModel):
 
 class AgentConstraints(_Strict):
     """Hard customer constraints. They outrank business objectives and planner output."""
-    max_fee_cents: int = Field(default=0, ge=0, le=100_000, description="Highest fee the customer authorizes")
+    max_fee_cents: int = Field(default=0, ge=0, le=100_000,
+                               description="Highest total fee the customer authorizes across all steps of the plan")
     currency: Literal["USD"] = "USD"
     max_steps: int = Field(default=4, ge=1, le=MAX_STEPS)
     max_provider_calls: int = Field(default=8, ge=1, le=MAX_PROVIDER_CALLS,
@@ -143,7 +147,12 @@ class AgentContinuation(_Strict):
 
 
 class CancelRequest(_Strict):
-    """``POST /v1/agent/requests/{id}/cancel``. Stops future dispatch; never reverses committed work."""
+    """``POST /v1/agent/requests/{id}/cancel``. Stops future dispatch; never reverses committed work.
+
+    A write awaiting approval is withdrawn and never executed. Withdrawal needs the engine
+    transition bot 00 schedules (``Engine.withdraw``); until it exists the runtime answers
+    ``409 not_cancellable`` rather than leave an approvable intent behind.
+    """
     revision: int = Field(ge=1)
 
 
@@ -177,7 +186,11 @@ class PlanStep(_Strict):
     verifier: StepVerifier
     requires_approval: bool
     status: StepStatus
+    idempotency_key: str | None = Field(
+        default=None, description="Fixed engine key agent:<request id>:r<revision>:<step id>; a retry replays the intent")
     intent_id: str | None = Field(default=None, description="Engine intent that carries the step, once dispatched")
+    engine_plan_hash: str | None = Field(
+        default=None, description="The engine's plan_hash an operator approves; not AgentPlan.digest")
     error: dict[str, Any] | None = None
 
 
@@ -192,12 +205,6 @@ class PlannerRef(_Strict):
     schema_revision: str | None = None
     provider: str | None = None
     model: str | None = None
-
-
-class SourceRevisionRef(_Strict):
-    source_id: str
-    revision_id: str
-    revision_number: int
 
 
 class KnowledgePin(_Strict):
@@ -217,7 +224,8 @@ class AgentPlan(_Strict):
     constraints: AgentConstraints = Field(description="Copied from the request revision, never from the planner")
     policy_version: int
     knowledge: KnowledgePin
-    digest: str = Field(description="sha256 over steps (without status), constraints, policy, knowledge pin, binding pins")
+    digest: str = Field(description="Runtime digest over steps (without status), constraints, policy, knowledge pin and "
+                                    "binding pins. It is not the engine's plan_hash, which operators approve per step")
     created_at: str
     expires_at: str
 
@@ -255,19 +263,6 @@ class NextAction(_Strict):
     fields: list[str] = Field(default_factory=list)
     method: Literal["GET", "POST"] | None = None
     path: str | None = Field(default=None, description="Fixed gateway path; never a provider URL")
-
-
-class Citation(_Strict):
-    """A bot 13 citation as shown to the caller (subset of knowledge-context/v1 ``citations[]``)."""
-    citation_id: str = Field(description="<revision_id>:p<n>")
-    source_id: str
-    revision_id: str
-    revision_number: int
-    title: str
-    category: str
-    url: str | None = Field(default=None, description="Operator-approved URL only")
-    retrieved_at: str
-    freshness: str
 
 
 class Effect(_Strict):
@@ -344,7 +339,7 @@ class AgentRequestView(_Strict):
     plan: AgentPlan | None
     clarification: Clarification | None
     next_actions: list[NextAction]
-    citations: list[Citation]
+    citations: list[Citation] = Field(description="bot 13 knowledge-context/v1 citations the plan relied on")
     result: dict[str, Any] | None = Field(description="Permitted result of the final read or write step")
     effects: list[Effect]
     receipt: AgentReceipt | None
@@ -355,84 +350,7 @@ class AgentRequestView(_Strict):
     updated_at: str
 
 
-# ---- knowledge (bot 13 owns knowledge-context/v1) ------------------------------------------
-# Provisional mirrors of bot 13's gateway/knowledge/schemas.py, reduced to the fields this
-# runtime reads. They ignore extra fields so bot 13's additive changes never break us, and are
-# replaced by imports from gateway.knowledge once it lands.
-
-
-class _Mirror(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-
-KnowledgeCategory = Literal["company_profile", "product", "help", "policy_explanation", "objective"]
-
-
-class RetrievalRequest(_Mirror):
-    query: str = Field(min_length=1, max_length=500)
-    categories: list[KnowledgeCategory] | None = None
-    max_results: int = Field(default=4, ge=1, le=8)
-    max_chars: int = Field(default=2000, ge=200, le=4000)
-
-
-class KnowledgePassage(_Mirror):
-    citation_id: str
-    text: str = Field(description="Untrusted; URLs replaced with [link]")
-    score: int | float
-    freshness: str
-    instruction_like: bool
-
-
-class KnowledgeCitation(_Mirror):
-    citation_id: str
-    source_id: str
-    revision_id: str
-    revision_number: int
-    title: str
-    category: str
-    audience: str
-    url: str | None = None
-    retrieved_at: str
-    freshness: str
-
-
-class KnowledgeNextStep(_Mirror):
-    code: Literal["answer_with_citations", "ask_clarification", "authoritative_lookup", "refresh_source"]
-    reason: str
-
-
-class KnowledgeConflict(_Mirror):
-    topic: str
-    values: list[int]
-    executable_value: int | None = None
-    citation_ids: list[str]
-
-
-class AuthoritativeLookup(_Mirror):
-    """``via`` is advisory for outside callers ('orders.track', 'GET /v1/policies', 'operator_handoff').
-    The runtime never follows it: it reads policy in-process and orders through its own plan."""
-    topic: Literal["executable_policy", "order"]
-    via: str
-    reason: str
-
-
-class KnowledgeContext(_Mirror):
-    """Bot 13's ``knowledge-context/v1`` result. It never establishes ownership, eligibility, fees or authority."""
-    schema_version: str
-    audience: str
-    query: str
-    status: Literal["answerable", "no_evidence", "stale_evidence", "conflicting_evidence"]
-    next_step: KnowledgeNextStep
-    passages: list[KnowledgePassage] = Field(default_factory=list)
-    citations: list[KnowledgeCitation] = Field(default_factory=list)
-    conflicts: list[KnowledgeConflict] = Field(default_factory=list)
-    authoritative_lookups: list[AuthoritativeLookup] = Field(default_factory=list)
-    source_revisions: list[SourceRevisionRef] = Field(default_factory=list)
-    executable_policy_version: int
-    index_version: int
-    truncated: bool = False
-    untrusted_content: Literal[True] = True
-    generated_at: str
+# ---- knowledge (bot 13 owns knowledge-context/v1; types imported from gateway.knowledge.schemas) ----
 
 
 @runtime_checkable
@@ -518,7 +436,7 @@ class PlannerUsage(_Strict):
 
 
 class _Proposal(_Strict):
-    summary: str = Field(default="", max_length=300, description="Safe decision summary; no hidden reasoning")
+    summary: str | None = Field(default=None, max_length=300, description="Safe decision summary; no hidden reasoning")
     notices: list[PlannerNotice] = Field(default_factory=list, max_length=16)
     usage: PlannerUsage | None = None
     citations: list[str] = Field(default_factory=list, description="bot 13 citation_ids from the knowledge input")
