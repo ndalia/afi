@@ -21,8 +21,10 @@ from gateway.websites.schemas import SCHEMA_VERSION
 log = logging.getLogger("gateway.websites")
 TERMINAL = ("completed", "interrupted")
 SUMMARY_LIMIT = 20
-# Longer than one inspection's page and descriptor budgets; an unfinished job older than this lost its process.
+# Longer than one inspection's page and descriptor budgets. The owning process renews its jobs' leases while
+# they wait or run, so a lapsed lease means that process stopped.
 LEASE = timedelta(minutes=2)
+RENEW_EVERY = LEASE / 4
 INTERRUPTED = {"error": {"code": "inspection_interrupted",
                          "message": "The inspection stopped before it completed; request it again"}}
 
@@ -40,7 +42,7 @@ class WebsiteService:
     def __init__(self, store, *, policy: EgressPolicy = PUBLIC_POLICY, implemented_kinds=frozenset(),
                  max_inflight_per_tenant=2, max_per_hour_per_tenant=30, workers=2,
                  resolver=socket.getaddrinfo, page_fetcher=inspection.pinned_fetch,
-                 descriptor_fetcher=inspection.descriptor_fetch, clock=_now):
+                 descriptor_fetcher=inspection.descriptor_fetch, clock=_now, lease=LEASE, renew_every=RENEW_EVERY):
         """``store`` is the SQLite demo ``Store`` or a website repository such as ``PostgresWebsiteRepository``."""
         self.repo = store if hasattr(store, "recover") else SqliteWebsiteRepository(store)
         self.policy, self.implemented_kinds = policy, frozenset(implemented_kinds)
@@ -49,8 +51,14 @@ class WebsiteService:
             resolver, page_fetcher, descriptor_fetcher, clock)
         self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="afi-website")
         self._futures, self._futures_lock, self._closed = set(), threading.Lock(), False
-        self._queued = {}  # job id -> tenant id, for jobs this process submitted but has not started
+        self._owned = {}  # job id -> tenant id, for jobs this process submitted and has not finished
+        self.lease, self._stop = lease, threading.Event()
         self.repo.recover(self.clock(), INTERRUPTED)
+        self._renewer = None
+        if self.repo.leases and renew_every:
+            self._renewer = threading.Thread(target=self._renew_loop, args=(renew_every.total_seconds(),),
+                                             name="afi-website-leases", daemon=True)
+            self._renewer.start()
 
     # ---- public operations -------------------------------------------------------------
     def register(self, actor, url: str, descriptor_url: str | None) -> tuple[int, dict]:
@@ -108,12 +116,29 @@ class WebsiteService:
         for future in futures:
             future.result(timeout=timeout)
 
+    def renew_leases(self) -> None:
+        """Keep this process's queued and running jobs from being reported interrupted by other processes."""
+        with self._futures_lock:
+            owned = dict(self._owned)
+        by_tenant = {}
+        for job_id, tenant_id in owned.items():
+            by_tenant.setdefault(tenant_id, []).append(job_id)
+        for tenant_id, job_ids in by_tenant.items():
+            try:
+                with self.repo.tx(tenant_id) as tx:
+                    tx.renew(sorted(job_ids), self.lease)
+            except Exception:
+                log.exception("website inspection lease renewal failed", extra={"tenant_id": tenant_id})
+
     def close(self) -> None:
         self._closed = True
         self._executor.shutdown(wait=True, cancel_futures=True)
+        self._stop.set()
+        if self._renewer is not None:
+            self._renewer.join()
         try:
             with self._futures_lock:
-                queued, self._queued = dict(self._queued), {}
+                queued, self._owned = dict(self._owned), {}  # running jobs have finished; these never started
             for job_id, tenant_id in queued.items():
                 with self.repo.tx(tenant_id) as tx:
                     job = tx.unfinished(job_id)
@@ -155,14 +180,14 @@ class WebsiteService:
         job_id = "insp_" + uuid4().hex[:20]
         tx.insert_inspection({"id": job_id, "website_id": website_id, "descriptor_url": descriptor, "state": "queued",
                               "egress_profile": self.policy.name, "requested_at": now,
-                              "requested_by": actor.principal_id}, now + LEASE)
+                              "requested_by": actor.principal_id}, self.lease)
         return job_id
 
     def _submit(self, tenant_id, job_id):
         if self._closed:
             return
         with self._futures_lock:
-            self._queued[job_id] = tenant_id
+            self._owned[job_id] = tenant_id
         future = self._executor.submit(self._run, tenant_id, job_id)
         with self._futures_lock:
             self._futures.add(future)
@@ -172,9 +197,18 @@ class WebsiteService:
         with self._futures_lock:
             self._futures.discard(future)
 
+    def _renew_loop(self, interval):
+        while not self._stop.wait(interval):
+            self.renew_leases()
+
     def _run(self, tenant_id, job_id):
-        with self._futures_lock:
-            self._queued.pop(job_id, None)
+        try:
+            self._execute(tenant_id, job_id)
+        finally:
+            with self._futures_lock:
+                self._owned.pop(job_id, None)
+
+    def _execute(self, tenant_id, job_id):
         try:
             with self.repo.tx(tenant_id) as tx:
                 queued = tx.unfinished(job_id)
@@ -183,7 +217,7 @@ class WebsiteService:
                 # Website row before inspection row, the lock order every writer follows.
                 website = self._website(tx, queued["website_id"], for_update=True)
                 now = self.clock()
-                job = tx.start(job_id, now, now + LEASE)
+                job = tx.start(job_id, now, self.lease)
                 if job is None:
                     return
                 tx.set_website(job["website_id"], status="inspecting")

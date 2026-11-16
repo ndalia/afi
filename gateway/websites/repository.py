@@ -38,6 +38,7 @@ def _row(row):
 
 class SqliteWebsiteRepository:
     """Single-process demo storage; the store's write transaction serializes the limit checks."""
+    leases = False
 
     def __init__(self, store):
         self.store = store
@@ -71,6 +72,9 @@ class SqliteWebsiteTx:
     def expire(self, now, report):
         """Recovery at startup covers the single SQLite process."""
 
+    def renew(self, job_ids, lease):
+        """No leases: the only process owns every job."""
+
     def website(self, website_id, *, for_update=False):
         return self._one("SELECT * FROM websites WHERE tenant_id=? AND id=?", (website_id,))
 
@@ -101,13 +105,13 @@ class SqliteWebsiteTx:
             "SELECT requested_at FROM website_inspections WHERE tenant_id=? AND requested_at>? ORDER BY requested_at",
             (self.tenant_id, since.isoformat())).fetchall()]
 
-    def insert_inspection(self, row, lease_until):
+    def insert_inspection(self, row, lease):
         values = {**row, "tenant_id": self.tenant_id, "requested_at": row["requested_at"].isoformat()}
         self.conn.execute(f"INSERT INTO website_inspections ({', '.join(_INSPECTION_COLUMNS)}) VALUES"
                           f" ({', '.join('?' * len(_INSPECTION_COLUMNS))})",
                           tuple(values[c] for c in _INSPECTION_COLUMNS))
 
-    def start(self, job_id, now, lease_until):
+    def start(self, job_id, now, lease):
         """The queued job, now marked running, or None if it is no longer queued."""
         job = self._one("SELECT * FROM website_inspections WHERE tenant_id=? AND id=? AND state='queued'", (job_id,))
         if job is not None:
@@ -135,6 +139,6 @@ class SqliteWebsiteTx:
             f"UPDATE website_inspections SET state='interrupted', completed_at=?, report=? WHERE tenant_id=? AND id=?"
             f" AND state IN ({', '.join('?' * len(states))})",
             (now.isoformat(), json.dumps(report), self.tenant_id, job_id, *states)).rowcount
-        if changed:
+        if changed and self.inspections(website_id, 1)[0]["id"] == job_id:  # a newer request keeps its status
             self.set_website(website_id, status="unreachable", only_if_status=("queued", "inspecting"))
         return bool(changed)
