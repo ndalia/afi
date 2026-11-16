@@ -23,6 +23,7 @@ from .identity.http import permission_error, require_permission, session_view
 from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
+from .websites import EgressPolicy, WebsiteService, website_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
                      WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
@@ -133,6 +134,12 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
                   if config.limit_provider_writes_per_minute > 0 else None)
         worker = Worker(PostgresOperationStore(engine_store.pool), CommerceConnectors(registry), engine,
                         lambda: datetime.now(timezone.utc), owner="gateway-" + uuid4().hex[:8], budget=budget)
+    try:
+        websites = WebsiteService(store, policy=EgressPolicy.named(
+            config.website_egress, config.website_fixture_origins, demo=config.demo), implemented_kinds=factories)
+    except Exception:
+        store.close()
+        raise
     limiter = RequestLimiter(principal_per_minute=config.rate_limit_per_minute,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
@@ -149,6 +156,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
                 loop.stop()
             if worker is not None:
                 engine_store.pool.close()
+            websites.close()
             store.close()
 
     app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
@@ -162,6 +170,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.limiter = limiter
     app.state.profiles = profiles
     app.state.registry = registry
+    app.state.websites = websites
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
@@ -203,6 +212,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     viewer = require_permission(OperatorPermission.VIEWER, operator)
     reviewer = require_permission(OperatorPermission.REVIEWER, operator)
     policy_editor = require_permission(OperatorPermission.POLICY_EDITOR, operator)
+    app.include_router(website_router(websites, viewer, require_permission(OperatorPermission.CONNECTOR_ADMIN, operator)))
 
     def reader(actor: Annotated[Principal, Depends(authenticated)]):
         if actor.role == "operator" and OperatorPermission.VIEWER not in actor.permissions:
