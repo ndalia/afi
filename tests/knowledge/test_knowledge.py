@@ -6,6 +6,7 @@ bounded egress; effects (fetches, writes, policy versions) are checked at their 
 from dataclasses import replace
 from datetime import timedelta
 import os
+import subprocess
 import sys
 import tempfile
 from unittest import TestCase
@@ -30,6 +31,28 @@ OTHER_AGENT = {"Authorization": "Bearer demo-other-agent-key"}
 OTHER_OPERATOR = Principal("other_demo", "operator_other", "operator", None, frozenset(),
                            DEMO_PRINCIPALS["demo-operator-key"].permissions)
 MODEL_ENV = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_OPENAI_API_KEY", "GOOGLE_API_KEY", "GATEWAY_MODEL_API_KEY")
+
+
+NO_MODEL_SCRIPT = """
+import os, sys, tempfile
+from dataclasses import replace
+from fastapi.testclient import TestClient
+from gateway.app import create_app
+from gateway.config import Settings
+H = {"Authorization": "Bearer demo-operator-key"}
+with tempfile.TemporaryDirectory() as tmp:
+    app = create_app(settings=replace(Settings(), db_path=os.path.join(tmp, "gateway.db")))
+    with TestClient(app) as client:
+        source = client.post("/v1/knowledge/sources", headers=H, json={
+            "kind": "document", "title": "Returns", "category": "policy_explanation", "audience": "customer",
+            "document": {"name": "returns.md", "content": "You can return unworn items within 30 days of delivery."}}).json()
+        client.post(f"/v1/knowledge/sources/{source['id']}/revisions/{source['latest_revision_id']}/publish",
+                    headers=H, json={})
+        context = client.post("/v1/knowledge/retrieve", headers={"Authorization": "Bearer demo-agent-key"},
+                              json={"query": "How many days do I have to return unworn items?"}).json()
+print(context["status"])
+print("loaded=" + ",".join(m for m in ("openai", "anthropic", "mcp") if m in sys.modules))
+"""
 
 
 class KnowledgeCase(TestCase):
@@ -429,9 +452,15 @@ class ModelFreeTests(KnowledgeCase):
                 "based_on_policy_version": 1, "fields": {"require_return_approval": False}}).json()
             self.assertEqual(self.client.post(f"/v1/knowledge/policy-drafts/{draft['id']}/publish",
                                               headers=OPERATOR).json()["state"], "published")
-        for module in ("openai", "anthropic", "mcp"):
-            self.assertNotIn(module, sys.modules)
         self.assertFalse(any(getattr(route, "path", "").startswith("/mcp") for route in self.app.routes))
+
+    def test_the_knowledge_path_imports_no_model_or_mcp_module(self):
+        # A fresh interpreter: earlier tests in the same process may already have imported mcp.
+        env = {k: v for k, v in os.environ.items() if k not in MODEL_ENV}
+        result = subprocess.run([sys.executable, "-c", NO_MODEL_SCRIPT], env=env, capture_output=True, text=True,
+                                timeout=120, cwd=os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ["answerable", "loaded="])
 
     def test_the_in_process_contract_matches_http(self):
         self.publish(self.document("about.md", fixtures.COMPANY_PROFILE))
