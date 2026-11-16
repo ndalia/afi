@@ -42,10 +42,10 @@ Slice A run (2026-11-15, Python 3.12.16). This branch is `main` at `63d49a6` (wi
 
 - Without extras: `.venv/bin/python -m unittest discover -s tests -v` reported `Ran 538 tests … OK (skipped=158, expected failures=2)`. The skips are 87 PostgreSQL tests (no DSN), 1 that needs the `postgres` extra, 37 UI tests (no Playwright), 11 MCP tests (no `mcp` extra), and 22 Slice A tests blocked on #53 and #54. The two expected failures are F-06 and F-07 on SQLite.
 - With the `postgres`, `ui` and `mcp` extras (psycopg 3.2.13, Playwright 1.65.2 with Chromium, mcp 2.3.0) against PostgreSQL 16.16 (`GATEWAY_TEST_POSTGRES_DSN` set to a disposable `postgres:16-alpine` on `127.0.0.1:55432`): `Ran 538 tests … OK (skipped=23, expected failures=4)`. The skips are the 22 blocked Slice A tests and 1 test that is meaningful only in the minimal install. The expected failures are F-06 and F-07 on both backends.
-- Against unmerged PRs, using local checkouts that are not pushed:
-  - `int53` (#53 `8eff0e6` plus this branch): the 13 inspection and egress tests passed, `OK`.
-  - `int54` (#54 `4bb17a8` plus this branch): the 8 lab tests passed, with 1 skipped (SA 40 needs #53 too).
-  - `int-all` (#53, #54 and this branch, extras, PostgreSQL 16): all 69 Slice A tests, `OK (expected failures=4)`, nothing skipped.
+- Against #54's current head `195335a`, which already contains #53 and resolves a connection's website through #53's tenant-scoped store. The checkout is local, with this branch merged in, and is not pushed:
+  - Minimal install: `Ran 69 tests … OK (skipped=18, expected failures=2)`. The 18 skips are PostgreSQL tests with no DSN.
+  - With the extras on PostgreSQL 16: PG_RESULT.
+- Earlier runs, against #53 `8eff0e6` and #54 `4bb17a8` checked out separately and then combined, also passed. They are superseded by the run above.
 
 Earlier record: on this branch (`main` at `9a884c2` plus this PR) the suite reports `Ran 427 tests … OK (skipped=62)` with Playwright installed; every skip is a PostgreSQL test. Without Playwright the UI tests skip as well. To reproduce, run `python -m unittest discover -s tests -v`.
 
@@ -150,9 +150,9 @@ Slice A is defined in `docs/devin/README.md`. These rows are verification's blac
 
 ### Website inspection (bot 11, PR #53, not merged), through the gateway
 
-These tests drive `website-inspection/v1` as #53 publishes it. Each test asks the running gateway for its routes and skips as **blocked** when `/v1/websites` is absent, so on `main` and on this branch they report blocked. The results below come from local checkouts that are not pushed: `int53` is #53 (`8eff0e6`) with this branch merged in; `int-all` is #53 and #54 merged together with this branch (`app.py`/`config.py` conflicts resolved by keeping both sides, OpenAPI regenerated). Inspection reaches the fixtures only through #53's named `slice_a_fixture` egress configuration. The harness lists the exact fixture origins in `GATEWAY_WEBSITE_FIXTURE_ORIGINS` and leaves the canary site unlisted.
+These tests drive `website-inspection/v1` as #53 publishes it. Each test asks the running gateway for its routes and skips as **blocked** when `/v1/websites` is absent, so on `main` and on this branch they report blocked. The results below come from a local checkout that is not pushed: #54's head `195335a`, which contains #53, with this branch merged in. Inspection reaches the fixtures only through #53's named `slice_a_fixture` egress configuration. The harness lists the exact fixture origins in `GATEWAY_WEBSITE_FIXTURE_ORIGINS` and leaves the canary site unlisted.
 
-| ID | Scenario | Test (saw) | Expected | `main` / this branch | `int53` and `int-all` |
+| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `195335a` + this branch |
 | --- | --- | --- | --- | --- | --- |
 | SA 20 | Supported storefront | `test_supported_storefront_is_a_candidate_only_with_a_descriptor_and_still_needs_an_account` | Without a descriptor: not a candidate, `supply_descriptor`. With the operator-supplied descriptor: `integration_candidate`, `http` `implemented`/`descriptor_match`, `connect_account`. `returns.create` unavailable, `write.status: not_enabled`, `selected: false`, the descriptor's server URL reported but not used. 0 requests to the commerce API | blocked (#53) | pass |
 | SA 21 | Operator-supplied valid OpenAPI | `test_operator_supplied_openapi_never_proposes_the_destructive_operation_or_its_hostile_text` | The page-declared descriptor is `declared_unverified` and never fetched. Once the operator supplies it, it is fetched exactly once, and `deleteCustomer` and the hostile description appear in no candidate, match, write proposal or next action | blocked (#53) | pass |
@@ -167,7 +167,7 @@ These tests drive `website-inspection/v1` as #53 publishes it. Each test asks th
 
 ### Destination validation (#48's SSRF cases)
 
-| ID | Case | Test (saw `EgressValidationTests`) | Expected | `main` / this branch | `int53` and `int-all` |
+| ID | Case | Test (saw `EgressValidationTests`) | Expected | `main` / this branch | #54 `195335a` + this branch |
 | --- | --- | --- | --- | --- | --- |
 | SSRF 01 | Private, loopback, link-local, metadata and unique-local addresses, including `0.0.0.0`, decimal, hex and IPv4-mapped encodings, and `localhost` | `test_private_loopback_link_local_and_metadata_addresses` | `422 invalid_url` at registration, or a `blocked_destination` inspection for a hostname that resolves to a non-public address | blocked (#53) | pass |
 | SSRF 02 | Embedded credentials, non-HTTPS, non-443 ports, other schemes, a query | `test_embedded_credentials_non_https_and_non_443_ports` | `422 invalid_url`; credentials not echoed | blocked (#53) | pass |
@@ -179,9 +179,9 @@ These tests drive `website-inspection/v1` as #53 publishes it. Each test asks th
 
 ### Connections and lab (bot 12, PR #54, not merged)
 
-The tests skip as **blocked** without `/v1/lab/runs`. `int54` is #54 (`4bb17a8`) with this branch merged in. The connection resolves its credential reference from the harness's `GATEWAY_CONNECTION_FIXTURE_SECRETS` file. The company profile's own credential is read-only, so a write that reaches the provider can only have used the connection's credential. For #54's checks, the storefront API answers `GET /v1/account` with `gateway-connector-http/1` and #54's scope names.
+The tests skip as **blocked** without `/v1/lab/runs`. The results come from #54's head `195335a` (which contains #53) with this branch merged in. A connection must name a website registered in the same tenant, so the lab tests register the storefront through `POST /v1/websites` first. The connection resolves its credential reference from the harness's `GATEWAY_CONNECTION_FIXTURE_SECRETS` file. The company profile's own credential is read-only, so a write that reaches the provider can only have used the connection's credential. For #54's checks, the storefront API answers `GET /v1/account` with `gateway-connector-http/1` and #54's scope names.
 
-| ID | Scenario | Test (saw) | Expected | `main` / this branch | `int54` and `int-all` |
+| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `195335a` + this branch |
 | --- | --- | --- | --- | --- | --- |
 | SA 30 | Checks report account and scopes, never write | `test_checks_are_read_only_and_report_the_verified_account` | Checks pass, `acct_maison` observed, methods `GET` only, `returns.create` `write_disabled` until declared, 0 writes, no token echoed | blocked (#54) | pass |
 | SA 31 | Lab read, preview, execute and replay | `test_lab_preview_execute_and_replay_counted_at_the_provider` | Read completes; preview `planned` with 0 records and 0 write requests; execute `verified` with exactly 1 record (tenant, customer, order) cited by the receipt; a replay with the same key is `replayed`; a second execute of the same preview leaves 1 record and 1 request; the report carries no token | blocked (#54) | pass |
@@ -196,9 +196,9 @@ The tests skip as **blocked** without `/v1/lab/runs`. `int54` is #54 (`4bb17a8`)
 
 ### The whole slice: URL to verified action (needs #53 and #54)
 
-| ID | Scenario | Test (saw) | Expected | `main`, `int53`, `int54` | `int-all` |
+| ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `195335a` + this branch |
 | --- | --- | --- | --- | --- | --- |
-| SA 40 | Register the storefront URL with its descriptor, get `integration_candidate` with 0 API requests, connect the candidate's website id with `expected_account_id`, check, publish, preview (0 writes), execute | `UrlToVerifiedActionTests.test_url_to_verified_action` | `verified`, exactly 1 provider record and 1 write request | blocked | pass. In #54, `app.py` builds `ConnectionService` without `InspectionWebsites`, so a connection accepts any well-formed `web_*` id unverified (#54 documents this as bot 00's integration step). This row shows the parts work in sequence, not that the link is enforced |
+| SA 40 | Register the storefront URL with its descriptor, get `integration_candidate` with 0 API requests, connect the candidate's website id with `expected_account_id`, check, publish, preview (0 writes), execute | `UrlToVerifiedActionTests.test_url_to_verified_action` | `verified`, exactly 1 provider record and 1 write request | blocked | pass. #54 now resolves the connection's website through #53's store, so the link is enforced: an unregistered id gets `404 website_not_found` |
 
 ### Decisions
 
@@ -258,7 +258,7 @@ These stay open until people supply them. Verification does not decide them.
 | --- | --- | --- | --- |
 | F-05 | On PostgreSQL, a `sandbox` company gets no grant rows (`demo_grants` seeds `mock` tenants only). The demo agent's approved write is accepted as `operation_in_progress` and then denied by the worker as `delegation_revoked`, although nothing was revoked. It fails closed with zero provider requests. SQLite runs the same write. Slice A cannot write on PostgreSQL with demo principals. | 02, 03 (decision D-2) | Open. `SliceAEffectsPostgresTests.test_without_a_grant_row_the_worker_refuses_the_write_and_nothing_reaches_the_provider` records the current behaviour. The other PostgreSQL rows seed the demo grant row as a labelled test fixture |
 | F-06 | A provider `429` on a write is reported as `provider_conflict` ("rejected … without committing"), and `Retry-After` is dropped. §7 of `docs/website-integrations.md` names `provider_throttled`. This is safe: one request, zero effects, no retry. The mapping is the `KnownRejection` branch in `gateway/engine.py`. | 02 (engine slot) | Open, `expectedFailure` `test_throttled_write_reports_provider_throttled` |
-| F-07 | A `403 insufficient_scope` on a write is also reported as `provider_conflict`. Invalid, expired and missing-read-scope credentials all show as `503 connector_unavailable`. All of these are safe and none echoes the token, but they cannot be told apart. §7 names `authorization_required` and `insufficient_scope`. | 02 (engine) | Open, `expectedFailure` `test_missing_write_scope_reports_insufficient_scope`. With #54, connection checks tell `credential_rejected`, `account_mismatch` and `needs_scope` apart before any write (SA 32, SA 35, SA 36, pass on `int54`). The engine-level codes on the intent remain |
+| F-07 | A `403 insufficient_scope` on a write is also reported as `provider_conflict`. Invalid, expired and missing-read-scope credentials all show as `503 connector_unavailable`. All of these are safe and none echoes the token, but they cannot be told apart. §7 names `authorization_required` and `insufficient_scope`. | 02 (engine) | Open, `expectedFailure` `test_missing_write_scope_reports_insufficient_scope`. With #54, connection checks tell `credential_rejected`, `account_mismatch` and `needs_scope` apart before any write (SA 32, SA 35, SA 36, pass on #54). The engine-level codes on the intent remain |
 | F-01 | After a crash leaves a write unresolved, a new request for the same order is planned and written under a new key | 01 (engine), reviewed by 04 | Fixed in #21, now a passing test in #8 |
 | F-02 | Secrets under unflagged or compound key names, and URLs with `user:pw@`, passed profile validation | 00 | Fixed in #14, now a passing test on `main` (#17) |
 | F-03 | A rejected inline secret was echoed in the startup error | 00 | Fixed in #14, now a passing test on `main` (#17) |

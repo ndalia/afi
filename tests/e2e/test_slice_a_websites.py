@@ -518,6 +518,14 @@ class ConnectionLabTests(LabCase):
         self.assertEqual((self.api.returns(), self.api.attempts("create_return")), ([], 0))
         self.assert_no_tokens(run)
 
+    def test_a_connection_must_name_a_website_registered_in_the_tenant(self):
+        body = {"website_id": "web_" + uuid4().hex[:20], "environment": "fixture", "provider": "Fixture Storefront API",
+                "base_url": self.api.origin,
+                "test_resources": {"customer_id": "cus_alice", "order_id": "ord_1001", "denied_customer_id": "cus_bob"}}
+        refused = self.call("POST", "/v1/connections", body, ok=(404,))
+        self.assertEqual(refused.json()["detail"]["code"], "website_not_found")
+        self.assertEqual(self.api.attempts(), {})
+
     def test_another_store_account_is_an_account_mismatch(self):
         run = self.check(self.authorize(self.create(expected_account_id="acct_maison"), "fixture-other-store"))
         self.assertEqual(self.checks(run)["account_match"]["code"], "account_mismatch")
