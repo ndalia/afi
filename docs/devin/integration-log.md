@@ -82,7 +82,7 @@ Only the listed holder edits a shared file. The next holder rebases after the pr
 | `gateway/models.py`, `docs/openapi.json` | 00 (workspace models); later changes through 00. Wave 1: #53's website routes and #54's connection/lab routes are combined on #54 by 00 (merge commit `75afa6a`, regenerated) |
 | `pyproject.toml` | 03 `postgres` extra → 06 `ui` extra |
 | `gateway/db.py` | 03 only; no SQLite schema change is needed for connector pinning |
-| `gateway/persistence/migrations/` | Numbers are taken in merge order: `0007_provisioning_events` is [#57](https://github.com/ndalia/afi/pull/57)'s (merged). Wave 2: only bot 03 adds migrations: `0008` website records, `0009` runtime connector registration. The #48–#50 identity stack's `0007_identity_login` must be renumbered to `0010` or later when it is rebased |
+| `gateway/persistence/migrations/` | Numbers are taken in merge order: `0007_provisioning_events` is [#57](https://github.com/ndalia/afi/pull/57)'s (merged). Wave 2: only bot 03 adds migrations: `0008` website records, `0009` runtime connector registration; bot 03's `intake_decisions` table gets the next number after `0009` when assigned. The #48–#50 identity stack's `0007_identity_login` must be renumbered to the next free number (`0010` or later) when it is rebased |
 | `pyproject.toml` dependencies (Wave 2) | No new dependency without bot 00 |
 
 Bot 09 may build company tools on the off-by-default MCP adapter. Bot 10 starts with the deterministic planner.
@@ -143,7 +143,9 @@ Engineering gaps that span briefs. None of them needs a human decision.
 | Move [#55](https://github.com/ndalia/afi/pull/55)'s labelled grant fixture (`seed_demo_grant`) to bot 02's provisioning command and update F-05 | 08 | open (#57 merged) |
 | Renumber the #48–#50 identity stack's `0007_identity_login` to `0010` or later (Wave 2 takes `0008` and `0009`) when it is rebased | 02 | open |
 | Move website records (`websites`, `website_inspections`) from `WebsiteService`'s SQLite tables into the PostgreSQL ledger (migration `0008`) | 03 (11 reviews) | Wave 2, started |
-| Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`; migration `0009`, `engine.py` only if unavoidable) | 03 | Wave 2, started; after `0008` |
+| Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`; migration `0009`, `engine.py` only if unavoidable) | 03 | [#66](https://github.com/ndalia/afi/pull/66) open, stacked on [#64](https://github.com/ndalia/afi/pull/64) |
+| PostgreSQL table for `intake_decisions` (bot 10's planner decisions); migration number assigned after `0009` | 03 | open |
+| After [#60](https://github.com/ndalia/afi/pull/60) and [#62](https://github.com/ndalia/afi/pull/62) merge, remove the copied contract types in `gateway/intake/agent_contract.py` and import them from `gateway/agent/contract.py` and `gateway/knowledge/schemas.py` | 10 | open; after #60, #62 |
 | Inspection-duration fix in `gateway/websites/` | 11 | Wave 2, started |
 | #54 accepted any well-formed `web_*` id (`PendingWebsiteDirectory`). Now `gateway/app.py` wires `InspectionWebsites(WebsiteService.lookup)`, so a connection needs a website in the same tenant; `discovery_proposal` needs a `connect_account` action for the adapter | 00 | done on #54 (`195335a`) |
 | [#55](https://github.com/ndalia/afi/pull/55)'s `LabCase.create` defaults to the unregistered `web_slice_a_storefront`, so 9 lab tests get `404 website_not_found` once #54 checks websites. Register the storefront through `POST /v1/websites` first (as `test_url_to_verified_action` does) | 08 | done on #55 (`4e60734`) |
@@ -221,7 +223,7 @@ Nothing failed, so nothing was pushed to #53, #54 or #55. The expected failures 
 
 ### Wave 2 (Slice B, started 2026-11-15)
 
-Integration and merge order: **bot 03 follow-ups ([#64](https://github.com/ndalia/afi/pull/64), then `0009`) → 13 ([#62](https://github.com/ndalia/afi/pull/62)) → 14 ([#60](https://github.com/ndalia/afi/pull/60)) → 10 → 09 ([#61](https://github.com/ndalia/afi/pull/61) → [#63](https://github.com/ndalia/afi/pull/63))**. #63 contains #61, so #61 merges first; both come after bot 10; bot 11's inspection-duration fix is independent. The owner approves and merges; bot 00 does not merge. Rules for every Wave 2 PR:
+Integration and merge order: **bot 03 follow-ups ([#64](https://github.com/ndalia/afi/pull/64), then [#66](https://github.com/ndalia/afi/pull/66) `0009`) → 13 ([#62](https://github.com/ndalia/afi/pull/62)) → 14 ([#60](https://github.com/ndalia/afi/pull/60) contracts, then [#65](https://github.com/ndalia/afi/pull/65) runtime) → 10 ([#67](https://github.com/ndalia/afi/pull/67)) → 09 ([#61](https://github.com/ndalia/afi/pull/61) → [#63](https://github.com/ndalia/afi/pull/63))**. #63 contains #61, so #61 merges first; both come after bot 10; bot 11's inspection-duration fix is independent. The owner approves and merges; bot 00 does not merge. Rules for every Wave 2 PR:
 
 - Shared-file edits are minimal and additive, and each one is listed in the PR description.
 - No Wave 2 bot edits `engine.py`; a needed change is specified for bot 00. Bot 03 may touch it only if `0009` cannot avoid it.
@@ -233,9 +235,9 @@ Integration and merge order: **bot 03 follow-ups ([#64](https://github.com/ndali
 | Slot | Bot | Depends on | State |
 | --- | --- | --- | --- |
 | Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | [#64](https://github.com/ndalia/afi/pull/64) open |
-| Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | started |
+| Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | [#66](https://github.com/ndalia/afi/pull/66) open (stacked on #64) |
 | Business knowledge | 13 | 03 follow-ups | [#62](https://github.com/ndalia/afi/pull/62) open |
-| Company-agent runtime; contracts-only PR first | 14 | 13 | contracts in [#60](https://github.com/ndalia/afi/pull/60), reviewed by bot 00 |
-| Planner, deterministic by default | 10 | 13, 14 contracts | started |
+| Company-agent runtime; contracts-only PR first | 14 | 13 | contracts in [#60](https://github.com/ndalia/afi/pull/60), reviewed by bot 00; runtime in [#65](https://github.com/ndalia/afi/pull/65) open |
+| Planner, deterministic by default | 10 | 13, 14 contracts | [#67](https://github.com/ndalia/afi/pull/67) open (planner and evals; `app.py` +5, OpenAPI regenerated); bot 00 runs its PostgreSQL 16 suite at integration if bot 10's run was blocked by Docker Hub 429 |
 | Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | [#61](https://github.com/ndalia/afi/pull/61) client; [#63](https://github.com/ndalia/afi/pull/63) MCP tools (contains #61) |
 | Inspection-duration fix | 11 | none | started |
