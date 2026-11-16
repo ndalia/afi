@@ -4,6 +4,33 @@ AFI now provides an optional inbound MCP company gateway alongside the HTTP API.
 
 This is a working local transport for the demo service. Authentication still uses the fixed server-mapped demo agent keys; non-demo mode still refuses to start. The transport does not implement production OAuth/delegated consent, a model-driven company agent, live website integrations, or downstream MCP tool connectivity. Enabling MCP does not change those limits.
 
+## Standalone HTTP client
+
+[`examples/clients/gateway_client.py`](../examples/clients/gateway_client.py) is an external customer agent for the published HTTP API (`GET /healthz`, `GET /v1/capabilities`, `POST /v1/intents`, `GET /v1/intents/{id}`). It uses only the Python standard library, needs no extra, and is separate from `scripts/demo.py`: it holds one customer-agent credential and never calls approval, reconciliation, policy, connection or website routes.
+
+```bash
+python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000      # terminal 1: default demo, no /mcp
+export AFI_GATEWAY_URL=http://127.0.0.1:8000                         # terminal 2
+export AFI_AGENT_TOKEN=demo-agent-key   # local fixture key; or AFI_AGENT_TOKEN_FILE=<chmod 600 file>
+python examples/clients/gateway_client.py capabilities
+python examples/clients/gateway_client.py submit --request examples/track-request.json --key track-001
+python examples/clients/gateway_client.py submit --request examples/return-request.json --key return-001 --wait
+python examples/clients/gateway_client.py status --intent <intent-id> --wait
+```
+
+While the last two wait, an operator approves in the workspace or with `scripts/demo.py`'s operator role; the client cannot approve. Add `--json` for machine-readable output. Behaviour:
+
+- **Gateway and identity.** Only an explicit origin (`--gateway` or `AFI_GATEWAY_URL`): `https`, or `http` on loopback, with no path, query or userinfo. `capabilities` prints the origin, the environment (`/healthz` mode), the business, and each capability's version, fields, read/write and approval requirement. A public website is never assumed to host a gateway.
+- **Credentials.** From `AFI_AGENT_TOKEN` or a private `AFI_AGENT_TOKEN_FILE`, never from an argument. The value is redacted from all output and never written to disk. Redirects are refused, so a token is never forwarded to another location, and environment proxies are ignored.
+- **Typed requests only.** A request file is `{capability, input, constraints, note}` for `products.search`, `orders.track` or `returns.create`, checked against the published input schema before sending. Unknown capabilities, fields, URLs or paths are rejected locally and nothing is sent. Unpublished capabilities show as setup state.
+- **Idempotency.** The ledger (`AFI_CLIENT_STATE`, default `~/.afi-client/requests.json`, mode 0600, no secrets) records each key, a SHA-256 payload fingerprint and the returned intent id *before* the request is sent. Retries after an uncertain transport failure reuse the same key and payload. A changed payload under a recorded key is refused (`local_key_conflict`), as the gateway does (`idempotency_conflict`).
+- **Clarification.** `needs_input` lists the missing fields. `revise --from-key <old> --key <new> --set field=value` (or `--interactive`) submits the corrected request as a new logical request with a new key, linked by `revision_of`. Nothing is guessed.
+- **Approval and uncertainty.** `pending_approval` and `verification_pending` are polled on the same intent with bounded exponential back-off (`--wait-timeout`, `--interval`, `--max-interval`), honouring `Retry-After`. `verification_pending` is reported as uncertain. A new key for the same order while a write is unresolved is refused (`unresolved_request_exists`): a lost response never produces a replacement write.
+- **Receipts.** Reads say whether they were fresh (`authoritative_read`) or reused (`cached_read`) and how long they may be reused. A verified return receipt names the provider record and states that a return record is not a refund, shipment or settlement.
+- **Errors.** Stable gateway codes (`unauthorized`, `agent_required`, `scope_required`, `capability_not_enabled`, `rate_limited`, `writes_disabled`, `provider_throttled`, `insufficient_scope`, `authorization_required`, `resource_not_accessible` and others) are shown with a next step and mapped to exit codes: 0 done, 10 needs input, 11 still waiting, 12 denied, 13 setup or business action needed, 14 credential, 15 rate limited, 16 key conflict, 17 uncertain transport, 18 invalid request.
+
+Cross-process coverage is in `tests/transports/test_http_client.py`: client process → gateway process → storefront fixture API process, with effects counted at the provider.
+
 ## Start the gateway
 
 Use the repository virtual environment and install the optional dependency:

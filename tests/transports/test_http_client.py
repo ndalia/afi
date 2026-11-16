@@ -1,0 +1,412 @@
+"""Standalone HTTP client (examples/clients/gateway_client.py) across real processes.
+
+Every party is its own process: the storefront fixture API (bot 01's fake provider behind accounts,
+scopes and throttling), the gateway (``uvicorn gateway.app:app``) and the client, run as a subprocess
+with only a customer-agent credential in its environment. Effects are read from the provider's admin
+API; the test process acts as the business operator only through the gateway's operator routes.
+"""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+from unittest import TestCase
+
+import httpx
+
+from e2e.harness import CREDENTIAL_ENV, OPERATOR, ROOT, Fleet, Gateway, company_profile, free_port, wait_for
+from persistence.support import ADMIN_URL, requires_postgres
+
+CLIENT = ROOT / "examples" / "clients" / "gateway_client.py"
+AGENT_TOKEN = "demo-agent-key"
+ORDER, OTHER_CUSTOMERS_ORDER = "ord_1001", "ord_1003"
+OK, NEEDS_INPUT, WAITING, DENIED, SETUP, AUTH, RATE_LIMITED, CONFLICT, UNCERTAIN, INVALID = (
+    0, 10, 11, 12, 13, 14, 15, 16, 17, 18)
+
+
+def start_gateway(fleet, api, credential="tok-maison", capabilities=None, **env):
+    """Like ``Fleet.start_gateway`` but with per-test gateway settings (limits, write switch)."""
+    profiles = Path(fleet.tmp.name, f"profiles-{free_port()}")
+    profiles.mkdir()
+    profile = company_profile(api.origin)
+    if capabilities is not None:
+        profile["capabilities"] = capabilities
+    (profiles / "maison.json").write_text(json.dumps(profile))
+    port = free_port()
+    settings = {"GATEWAY_DB_PATH": str(Path(fleet.tmp.name, f"gateway-{port}.db")),
+                "GATEWAY_COMPANY_CONFIG": str(profiles), "GATEWAY_DATABASE_URL": "", "GATEWAY_LOG_ACCESS": "false",
+                "GATEWAY_LOG_LEVEL": "WARNING", "GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE": "100000",
+                "GATEWAY_LIMIT_TENANT_PER_MINUTE": "100000", CREDENTIAL_ENV: credential, **env}
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("GATEWAY_", "AFI_"))}
+    process = fleet._spawn([sys.executable, "-m", "uvicorn", "gateway.app:app", "--host", "127.0.0.1",
+                            "--port", str(port), "--log-level", "warning"],
+                           env={**clean, **settings}, name="gateway", inherit=False)
+    gateway = Gateway(f"http://127.0.0.1:{port}", process, fleet.log_path(process))
+    try:
+        wait_for(gateway.origin + "/healthz")
+    except TimeoutError:
+        raise RuntimeError("gateway did not start:\n" + gateway.log()) from None
+    fleet.case.addCleanup(gateway.close)
+    return gateway
+
+
+class ClientCase(TestCase):
+    capabilities = None
+    gateway_env: dict = {}
+    postgres_dsn = None
+
+    def setUp(self):
+        self.fleet = Fleet(self)
+        self.api = self.fleet.start_api()
+        if self.postgres_dsn:  # Harness gateway: fresh database, audited demo grants, outbox worker.
+            self.gw = self.fleet.start_gateway(self.api.origin, "tok-maison", self.postgres_dsn)
+        else:
+            self.gw = start_gateway(self.fleet, self.api, capabilities=self.capabilities, **self.gateway_env)
+        self.state = Path(self.fleet.tmp.name, "client", "requests.json")
+        self.requests = Path(self.fleet.tmp.name, "requests")
+        self.requests.mkdir()
+
+    def env(self, token=AGENT_TOKEN, **extra):
+        base = {k: v for k, v in os.environ.items()
+                if not k.startswith(("GATEWAY_", "AFI_", "MAISON_")) and k not in {CREDENTIAL_ENV}}
+        return {**base, "AFI_CLIENT_STATE": str(self.state), **({"AFI_AGENT_TOKEN": token} if token else {}),
+                **extra}
+
+    def argv(self, *args, gateway=None):
+        polling = ["--interval", "0.1", "--max-interval", "0.3"] if args[0] in {"submit", "revise", "status"} else []
+        return [sys.executable, str(CLIENT), *args, "--gateway", self.gw.origin if gateway is None else gateway, "--json", *polling]
+
+    def client(self, *args, token=AGENT_TOKEN, gateway=None, env=None):
+        done = subprocess.run(self.argv(*args, gateway=gateway), cwd=ROOT, capture_output=True, text=True,
+                              timeout=60, env=env or self.env(token))
+        if token:
+            self.assertNotIn(token, done.stdout + done.stderr)
+        self.assertNotIn("tok-maison", done.stdout + done.stderr)
+        doc = json.loads(done.stdout) if done.stdout.strip() else {}
+        return done.returncode, doc
+
+    def request_file(self, capability, inputs, name=None, **body):
+        path = self.requests / f"{name or capability}-{len(list(self.requests.iterdir()))}.json"
+        path.write_text(json.dumps({"capability": capability, "input": inputs,
+                                    "constraints": {"max_fee_cents": 0}, **body}))
+        return str(path)
+
+    def submit(self, capability, inputs, key, *extra, **body):
+        return self.client("submit", "--request", self.request_file(capability, inputs, **body), "--key", key, *extra)
+
+    def ledger(self):
+        return json.loads(self.state.read_text())["requests"]
+
+    def operator(self, intent_id, action, body=None):
+        response = self.gw.http.post(f"/v1/intents/{intent_id}/{action}", headers=OPERATOR, json=body or {})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def approve(self, intent_id):
+        intent = self.gw.http.get(f"/v1/intents/{intent_id}", headers=OPERATOR).json()
+        self.operator(intent_id, "approval", {"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
+        return self.gw.settle(intent)
+
+    def assert_no_effect(self, write_attempts=0):
+        self.assertEqual(self.api.returns(), [])
+        self.assertEqual(self.api.attempts("create_return"), write_attempts)
+
+
+class DiscoveryAndCredentials(ClientCase):
+    def test_capabilities_show_environment_business_versions_and_schemas(self):
+        code, doc = self.client("capabilities")
+        self.assertEqual(code, OK, doc)
+        self.assertEqual(doc["gateway"], self.gw.origin)
+        self.assertEqual(doc["environment"], "local_demo")
+        self.assertEqual(doc["business"]["id"], "maison_demo")
+        rows = {row["id"]: row for row in doc["capabilities"]}
+        self.assertEqual(rows["orders.track"]["required_fields"], ["order_id"])
+        self.assertEqual(rows["returns.create"]["version"], "1")
+        self.assertTrue(rows["returns.create"]["requires_approval"])
+        self.assertTrue(rows["products.search"]["read_only"])
+
+    def test_token_file_is_accepted_only_when_private(self):
+        token_file = Path(self.fleet.tmp.name, "agent-token")
+        token_file.write_text(AGENT_TOKEN + "\n")
+        token_file.chmod(0o600)
+        code, doc = self.client("capabilities", env=self.env(None, AFI_AGENT_TOKEN_FILE=str(token_file)))
+        self.assertEqual(code, OK, doc)
+        token_file.chmod(0o644)
+        code, doc = self.client("capabilities", env=self.env(None, AFI_AGENT_TOKEN_FILE=str(token_file)))
+        self.assertEqual(doc["error"]["code"], "unsafe_token_file")
+
+    def test_missing_wrong_and_operator_credentials_are_reported_without_echo(self):
+        self.assertEqual(self.client("capabilities", token=None)[1]["error"]["code"], "unauthorized")
+        code, doc = self.client("capabilities", token="not-a-delegation-7f3a")
+        self.assertEqual((code, doc["error"]["code"], doc["error"]["http_status"]), (AUTH, "unauthorized", 401))
+        self.assertTrue(doc["error"]["next_step"])
+        code, doc = self.client("submit", "--request", self.request_file("orders.track", {"order_id": ORDER}),
+                                "--key", "op-cred", token="demo-operator-key")
+        self.assertEqual((code, doc["error"]["code"]), (AUTH, "agent_required"))
+
+    def test_only_explicit_safe_origins_are_accepted(self):
+        for origin in ("http://gateway.example", "https://u:p@gateway.example", "http://127.0.0.1:1/v1",
+                       "ftp://127.0.0.1", "https://shop.example/?gateway=1"):
+            code, doc = self.client("capabilities", gateway=origin)
+            self.assertEqual(doc["error"]["code"], "invalid_gateway", origin)
+        self.assertEqual(self.client("capabilities", env={**self.env(), "AFI_GATEWAY_URL": ""},
+                                     gateway="")[1]["error"]["code"], "gateway_required")
+
+    def test_redirect_is_refused_and_credential_is_never_forwarded(self):
+        seen = []
+
+        class Sink(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        sink = ThreadingHTTPServer(("127.0.0.1", 0), Sink)
+        target = f"http://127.0.0.1:{sink.server_port}"
+
+        class Redirect(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(307)
+                self.send_header("Location", target + self.path)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        redirect = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        for server in (sink, redirect):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+        code, doc = self.client("capabilities", gateway=f"http://127.0.0.1:{redirect.server_port}")
+        self.assertEqual((code, doc["error"]["code"]), (SETUP, "redirect_refused"))
+        self.assertEqual(seen, [])
+
+
+class TypedRequestsAndReads(ClientCase):
+    def test_only_published_typed_capabilities_are_sent(self):
+        before = self.api.attempts()
+        for body in ({"capability": "call_api", "input": {"url": "https://evil.example"}},
+                     {"capability": "orders.track", "input": {"order_id": ORDER}, "url": "https://evil.example"},
+                     {"capability": "orders.track", "input": {"order_id": ORDER, "path": "/_admin/returns"}},
+                     {"capability": "orders.track", "input": {"order_id": ORDER}, "constraints": {"customer": "x"}}):
+            path = self.requests / "bad.json"
+            path.write_text(json.dumps(body))
+            code, doc = self.client("submit", "--request", str(path), "--key", "bad-1")
+            self.assertIn(code, (SETUP, INVALID), doc)
+            self.assertIn(doc["error"]["code"], {"unsupported_capability", "invalid_request", "invalid_input"})
+        self.assertEqual(self.api.attempts(), before)
+        self.assertFalse(self.state.exists())
+
+    def test_read_receipt_distinguishes_fresh_and_cached_reads(self):
+        code, fresh = self.submit("orders.track", {"order_id": ORDER}, "track-1")
+        self.assertEqual(code, OK, fresh)
+        self.assertEqual(fresh["receipt"]["verification"], "authoritative_read")
+        self.assertIn("Fresh read", fresh["receipt_meaning"])
+        self.assertEqual(fresh["result"]["order"]["id"], ORDER)
+        code, cached = self.submit("orders.track", {"order_id": ORDER}, "track-2")
+        self.assertEqual(cached["receipt"]["verification"], "cached_read")
+        self.assertIn("Reused an authorized read", cached["receipt_meaning"])
+        self.assertNotEqual(cached["intent_id"], fresh["intent_id"])
+
+    def test_another_customers_order_is_denied_without_disclosure(self):
+        code, doc = self.submit("orders.track", {"order_id": OTHER_CUSTOMERS_ORDER}, "track-bob")
+        self.assertEqual((code, doc["outcome"], doc["error"]["code"]), (DENIED, "denied", "resource_not_accessible"))
+        self.assertNotIn("cus_bob", json.dumps(doc))
+        self.assertIn("do not try other order ids", doc["next_step"])
+
+    def test_same_key_replays_and_changed_payload_needs_a_new_key(self):
+        code, first = self.submit("orders.track", {"order_id": ORDER}, "track-k")
+        code, again = self.submit("orders.track", {"order_id": ORDER}, "track-k")
+        self.assertEqual(again["intent_id"], first["intent_id"])
+        self.assertEqual(again["fingerprint"], first["fingerprint"])
+        code, doc = self.submit("orders.track", {"order_id": "ord_1002"}, "track-k")
+        self.assertEqual((code, doc["error"]["code"]), (CONFLICT, "local_key_conflict"))
+        self.state.unlink()  # A second client without the ledger still cannot reuse the key: the gateway refuses.
+        code, doc = self.submit("orders.track", {"order_id": "ord_1002"}, "track-k")
+        self.assertEqual((code, doc["error"]["code"], doc["error"]["http_status"]),
+                         (CONFLICT, "idempotency_conflict", 409))
+
+    def test_provider_throttle_and_missing_business_scope_have_stable_codes(self):
+        self.api.throttle("get_order", times=5, retry_after=7)
+        self.api.throttle("order_evidence", times=5, retry_after=7)
+        code, doc = self.submit("orders.track", {"order_id": ORDER}, "track-throttle")
+        code_or_error = doc.get("error", {}).get("code")
+        self.assertEqual((code, code_or_error), (RATE_LIMITED, "provider_throttled"), doc)
+        self.assertIn("same key", doc["error"]["next_step"])
+
+
+class Clarification(ClientCase):
+    def test_needs_input_names_fields_and_revision_is_a_new_logical_request(self):
+        code, doc = self.submit("returns.create", {}, "ret-1")
+        self.assertEqual((code, doc["outcome"]), (NEEDS_INPUT, "needs_input"))
+        self.assertEqual(sorted(doc["missing_fields"]), ["order_id", "reason"])
+        code, doc = self.client("revise", "--from-key", "ret-1", "--key", "ret-2", "--set", "reason=Too small")
+        self.assertEqual((code, doc["error"]["code"]), (NEEDS_INPUT, "needs_input"))
+        self.assertEqual(doc["error"]["missing_fields"], ["order_id"])
+        code, doc = self.client("revise", "--from-key", "ret-1", "--key", "ret-1", "--set", f"order_id={ORDER}",
+                                "--set", "reason=Too small")
+        self.assertEqual((code, doc["error"]["code"]), (CONFLICT, "local_key_conflict"))
+        code, doc = self.client("revise", "--from-key", "ret-1", "--key", "ret-2", "--set", f"order_id={ORDER}",
+                                "--set", "reason=Too small")
+        self.assertEqual((code, doc["outcome"], doc["revision_of"]), (WAITING, "pending_approval", "ret-1"))
+        self.assertEqual(doc["plan"]["order_id"], ORDER)
+        ledger = self.ledger()
+        self.assertEqual(len({r["intent_id"] for r in ledger.values()}), 2)
+        self.assert_no_effect()
+
+
+class ApprovalAndReceipts(ClientCase):
+    def test_client_waits_for_operator_approval_and_reports_a_verified_receipt(self):
+        path = self.request_file("returns.create", {"order_id": ORDER, "reason": "Too small"})
+        process = subprocess.Popen(self.argv("submit", "--request", path, "--key", "ret-wait", "--wait",
+                                             "--wait-timeout", "30"),
+                                   cwd=ROOT, env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        deadline = time.monotonic() + 20
+        while not (self.state.exists() and next(iter(self.ledger().values())).get("intent_id")):
+            self.assertLess(time.monotonic(), deadline, "client never recorded the intent")
+            time.sleep(0.05)
+        intent_id = next(iter(self.ledger().values()))["intent_id"]
+        time.sleep(0.5)
+        self.assertIsNone(process.poll(), "client stopped instead of waiting for approval")
+        self.assert_no_effect()
+        self.approve(intent_id)
+        stdout, stderr = process.communicate(timeout=30)
+        self.assertNotIn(AGENT_TOKEN, stdout + stderr)
+        doc = json.loads(stdout)
+        self.assertEqual((process.returncode, doc["outcome"]), (OK, "succeeded"), doc)
+        self.assertEqual(doc["intent_id"], intent_id)
+        [record] = self.api.returns()
+        self.assertEqual(doc["receipt"]["verification"], "verified")
+        self.assertEqual(doc["receipt"]["resource"]["return_id"], record["id"])
+        self.assertIn("does not mean a refund, shipment or settlement", doc["receipt_meaning"])
+        self.assertEqual(self.api.attempts("create_return"), 1)
+
+    def test_bounded_wait_returns_pending_without_resubmitting(self):
+        code, doc = self.submit("returns.create", {"order_id": ORDER, "reason": "Too small"}, "ret-bounded",
+                                "--wait", "--wait-timeout", "0.6")
+        self.assertEqual((code, doc["outcome"]), (WAITING, "pending_approval"))
+        self.assertIn("cannot approve", doc["next_step"])
+        code, status = self.client("status", "--key", "ret-bounded")
+        self.assertEqual(status["intent_id"], doc["intent_id"])
+        self.assert_no_effect()
+
+    def test_uncertain_write_is_tracked_never_replaced(self):
+        code, doc = self.submit("returns.create", {"order_id": ORDER, "reason": "Too small"}, "ret-unc")
+        intent_id = doc["intent_id"]
+        self.api.fault("create_return", "commit_then_timeout", delay_seconds=1.0)
+        self.api.fault("find_return", "unavailable", times=100)  # Keep the outcome unknown until reconcile.
+        self.assertEqual(self.approve(intent_id)["status"], "verification_pending")
+        code, status = self.client("status", "--intent", intent_id)
+        self.assertEqual((code, status["outcome"], status["uncertain"]), (WAITING, "verification_pending", True))
+        self.assertIn("never submit a replacement", status["next_step"])
+        code, replay = self.submit("returns.create", {"order_id": ORDER, "reason": "Too small"}, "ret-unc")
+        self.assertEqual(replay["intent_id"], intent_id)
+        code, doc = self.submit("returns.create", {"order_id": ORDER, "reason": "Too small"}, "ret-unc-new-key")
+        self.assertEqual((code, doc["error"]["code"], doc["error"]["existing_intent_id"]),
+                         (CONFLICT, "unresolved_request_exists", intent_id))
+        time.sleep(1.2)
+        self.assertEqual(len(self.api.returns()), 1)
+        self.assertEqual(self.api.attempts("create_return"), 1)
+        self.api.admin.delete("/_admin/faults").raise_for_status()
+        self.assertEqual(self.operator(intent_id, "reconcile")["status"], "succeeded")
+        code, final = self.client("status", "--key", "ret-unc")
+        [record] = self.api.returns()
+        self.assertEqual((code, final["receipt"]["resource"]["return_id"]), (OK, record["id"]))
+        self.assertEqual(self.api.attempts("create_return"), 1)
+
+
+class LostResponse(ClientCase):
+    def test_lost_submit_response_is_retried_with_the_same_key(self):
+        upstream, posts = self.gw.origin, []
+
+        class DropFirstPost(BaseHTTPRequestHandler):
+            def forward(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                headers = {k: v for k, v in self.headers.items() if k.lower() not in {"host", "content-length"}}
+                response = httpx.request(self.command, upstream + self.path, headers=headers, content=body)
+                if self.command == "POST":
+                    posts.append(self.headers.get("Idempotency-Key"))
+                    if len(posts) == 1:
+                        self.close_connection = True
+                        return  # Accepted upstream; the reply is lost.
+                self.send_response(response.status_code)
+                for name in ("content-type", "retry-after"):
+                    if name in response.headers:
+                        self.send_header(name, response.headers[name])
+                self.send_header("Content-Length", str(len(response.content)))
+                self.end_headers()
+                self.wfile.write(response.content)
+
+            do_GET = do_POST = forward
+
+            def log_message(self, *args):
+                pass
+
+        proxy = ThreadingHTTPServer(("127.0.0.1", 0), DropFirstPost)
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        self.addCleanup(proxy.server_close)
+        self.addCleanup(proxy.shutdown)
+        path = self.request_file("returns.create", {"order_id": ORDER, "reason": "Too small"})
+        code, doc = self.client("submit", "--request", path, "--key", "ret-lost",
+                                gateway=f"http://127.0.0.1:{proxy.server_port}")
+        self.assertEqual((code, doc["outcome"]), (WAITING, "pending_approval"), doc)
+        self.assertEqual(posts, ["ret-lost", "ret-lost"])
+        same = self.gw.http.post("/v1/intents", headers={"Authorization": f"Bearer {AGENT_TOKEN}",
+                                                          "Idempotency-Key": "ret-lost"},
+                                 json=json.loads(Path(path).read_text())).json()
+        self.assertEqual(same["id"], doc["intent_id"])
+        self.assert_no_effect()
+
+
+class UnpublishedCapability(ClientCase):
+    capabilities = ["products.search", "orders.track"]
+
+    def test_unpublished_capability_shows_setup_state_and_sends_nothing(self):
+        code, doc = self.client("capabilities")
+        row = next(r for r in doc["capabilities"] if r["id"] == "returns.create")
+        self.assertFalse(row["actionable"])
+        self.assertIn("connect", row["setup"])
+        code, doc = self.submit("returns.create", {"order_id": ORDER, "reason": "Too small"}, "ret-off")
+        self.assertEqual((code, doc["error"]["code"]), (SETUP, "capability_unavailable"))
+        self.assertFalse(self.state.exists())
+        self.assert_no_effect()
+
+
+class WritesDisabled(ClientCase):
+    gateway_env = {"GATEWAY_WRITES_ENABLED": "false"}
+
+    def test_disabled_writes_are_reported_and_reads_still_work(self):
+        code, doc = self.submit("returns.create", {"order_id": ORDER, "reason": "Too small"}, "ret-disabled")
+        self.assertEqual((code, doc["error"]["code"], doc["error"]["http_status"]), (SETUP, "writes_disabled", 503))
+        self.assertIn("same key", doc["error"]["next_step"])
+        self.assertEqual(self.submit("orders.track", {"order_id": ORDER}, "track-on")[0], OK)
+        self.assert_no_effect()
+
+
+class RateLimited(ClientCase):
+    gateway_env = {"GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE": "3"}
+
+    def test_rate_limit_reports_retry_after_and_keeps_the_key(self):
+        results = [self.client("capabilities") for _ in range(4)]
+        code, doc = results[-1]
+        self.assertEqual((code, doc["error"]["code"], doc["error"]["http_status"]), (RATE_LIMITED, "rate_limited", 429))
+        self.assertGreaterEqual(doc["error"]["retry_after_seconds"], 1)
+        self.assertIn("same key", doc["error"]["next_step"])
+
+
+@requires_postgres
+class PostgresApprovalAndReceipts(ApprovalAndReceipts):
+    postgres_dsn = ADMIN_URL
+
+
+@requires_postgres
+class PostgresLostResponse(LostResponse):
+    postgres_dsn = ADMIN_URL
