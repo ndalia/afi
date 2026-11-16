@@ -13,8 +13,9 @@ def redact(value, secrets: list[str]) -> dict:
     text = json.dumps(value, sort_keys=True)
     count = 0
     for secret in sorted(set(s for s in secrets if s), key=len, reverse=True):
-        count += text.count(secret)
-        text = text.replace(secret, "[redacted]")
+        needle = json.dumps(secret)[1:-1]  # the secret as it appears inside the serialized report
+        count += text.count(needle)
+        text = text.replace(needle, "[redacted]")
     out = json.loads(text)
     out["redactions"] = count
     return out
