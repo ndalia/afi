@@ -6,6 +6,7 @@ bounded egress; effects (fetches, writes, policy versions) are checked at their 
 from dataclasses import replace
 from datetime import timedelta
 import os
+import subprocess
 import sys
 import tempfile
 from unittest import TestCase
@@ -20,7 +21,7 @@ from gateway.config import Settings
 from gateway.knowledge import fixtures
 from gateway.knowledge.fixtures import KnowledgeFixtureSite
 from gateway.knowledge.schemas import KnowledgeContext, RetrievalRequest, SourceCreate
-from gateway.knowledge.service import _now
+from gateway.knowledge.service import PUBLISH_LEASE_SECONDS, KnowledgeService, _now
 
 OPERATOR = {"Authorization": "Bearer demo-operator-key"}
 VIEWER = {"Authorization": "Bearer demo-viewer-key"}
@@ -30,6 +31,28 @@ OTHER_AGENT = {"Authorization": "Bearer demo-other-agent-key"}
 OTHER_OPERATOR = Principal("other_demo", "operator_other", "operator", None, frozenset(),
                            DEMO_PRINCIPALS["demo-operator-key"].permissions)
 MODEL_ENV = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_OPENAI_API_KEY", "GOOGLE_API_KEY", "GATEWAY_MODEL_API_KEY")
+
+
+NO_MODEL_SCRIPT = """
+import os, sys, tempfile
+from dataclasses import replace
+from fastapi.testclient import TestClient
+from gateway.app import create_app
+from gateway.config import Settings
+H = {"Authorization": "Bearer demo-operator-key"}
+with tempfile.TemporaryDirectory() as tmp:
+    app = create_app(settings=replace(Settings(), db_path=os.path.join(tmp, "gateway.db")))
+    with TestClient(app) as client:
+        source = client.post("/v1/knowledge/sources", headers=H, json={
+            "kind": "document", "title": "Returns", "category": "policy_explanation", "audience": "customer",
+            "document": {"name": "returns.md", "content": "You can return unworn items within 30 days of delivery."}}).json()
+        client.post(f"/v1/knowledge/sources/{source['id']}/revisions/{source['latest_revision_id']}/publish",
+                    headers=H, json={})
+        context = client.post("/v1/knowledge/retrieve", headers={"Authorization": "Bearer demo-agent-key"},
+                              json={"query": "How many days do I have to return unworn items?"}).json()
+print(context["status"])
+print("loaded=" + ",".join(m for m in ("openai", "anthropic", "mcp") if m in sys.modules))
+"""
 
 
 class KnowledgeCase(TestCase):
@@ -372,6 +395,21 @@ class RevocationTests(KnowledgeCase):
         self.assertEqual(states, ["published", "superseded"])
 
 
+    def test_a_refreshed_document_is_cited_under_its_new_file_name(self):
+        source = self.publish(self.document("returns-2025.md", "Gift cards can be returned within 14 days."))
+        refreshed = self.client.post(f"/v1/knowledge/sources/{source['id']}/refresh", headers=OPERATOR, json={
+            "document": {"name": "returns-2026.md", "content": "Gift cards can be returned within 21 days."}}).json()
+        self.assertEqual([r["document_name"] for r in refreshed["revisions"]], ["returns-2026.md", "returns-2025.md"])
+        # Until the new revision is published, the old revision and its own file name are cited.
+        self.assertEqual(self.retrieve("Can gift cards be returned?")["citations"][0]["document_name"], "returns-2025.md")
+        published = self.client.post(f"/v1/knowledge/sources/{source['id']}/revisions/{refreshed['latest_revision_id']}"
+                                     "/publish", headers=OPERATOR,
+                                     json={"expected_published_revision_id": source["published_revision_id"]}).json()
+        self.assertEqual(published["document_name"], "returns-2026.md")
+        citation = self.retrieve("Can gift cards be returned?")["citations"][0]
+        self.assertEqual((citation["revision_id"], citation["document_name"]),
+                         (refreshed["latest_revision_id"], "returns-2026.md"))
+
 class PolicyRevisionTests(KnowledgeCase):
     def submit_return(self):
         response = self.client.post("/v1/intents", headers={**AGENT, "Idempotency-Key": str(uuid4())}, json={
@@ -418,6 +456,64 @@ class PolicyRevisionTests(KnowledgeCase):
             "based_on_policy_version": 2, "fields": {"return_fee_cents": 1}}).status_code, 403)
 
 
+    def draft(self, fields):
+        response = self.client.post("/v1/knowledge/policy-drafts", headers=OPERATOR,
+                                    json={"based_on_policy_version": 1, "fields": fields})
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()["id"]
+
+    def restarted(self):
+        """A fresh service on the same database after the lease, as after a process restart."""
+        later = _now() + timedelta(seconds=PUBLISH_LEASE_SECONDS + 1)
+        return KnowledgeService(self.app.state.store, self.app.state.engine, self.app.state.websites, clock=lambda: later)
+
+    def published_events(self, draft_id):
+        return [e["data"] for e in self.client.get("/v1/knowledge/events", headers=OPERATOR).json()["events"]
+                if e["kind"] == "policy_draft.published" and e["data"]["draft_id"] == draft_id]
+
+    def test_a_crash_after_the_engine_write_is_recovered_with_its_audit_link(self):
+        operator = DEMO_PRINCIPALS["demo-operator-key"]
+        draft_id = self.draft({"return_window_days": 45})
+        with patch.object(self.knowledge, "_mark_published", side_effect=RuntimeError("process killed")):
+            with self.assertRaises(RuntimeError):
+                self.knowledge.publish_policy_draft(operator, draft_id)
+        self.assertEqual(self.policy()["version"], 2, "the engine write committed before the crash")
+        self.assertEqual(self.published_events(draft_id), [])
+        # Inside the lease the publish may still be running, so it is neither reverted nor published twice.
+        self.assertEqual(self.knowledge.get_policy_draft(operator, draft_id)["state"], "publishing")
+        retry = self.client.post(f"/v1/knowledge/policy-drafts/{draft_id}/publish", headers=OPERATOR)
+        self.assertEqual(retry.json()["detail"]["code"], "policy_draft_not_open")
+        recovered = self.restarted().get_policy_draft(operator, draft_id)
+        self.assertEqual((recovered["state"], recovered["published_policy_version"], recovered["published_by"]),
+                         ("published", 2, operator.principal_id))
+        self.assertEqual(self.published_events(draft_id), [
+            {"draft_id": draft_id, "policy_version": 2, "published_by": operator.principal_id, "recovered": True}])
+        self.assertEqual(self.policy()["version"], 2)
+
+    def test_a_crash_before_the_engine_write_returns_the_draft_for_publishing(self):
+        operator = DEMO_PRINCIPALS["demo-operator-key"]
+        draft_id = self.draft({"return_fee_cents": 200})
+        with patch.object(self.knowledge.engine, "patch_policy", side_effect=RuntimeError("process killed")):
+            with self.assertRaises(RuntimeError):
+                self.knowledge.publish_policy_draft(operator, draft_id)
+        restarted = self.restarted()
+        self.assertEqual(restarted.list_policy_drafts(operator)["drafts"][0]["state"], "draft")
+        self.assertEqual(self.policy()["version"], 1)
+        self.assertEqual(restarted.publish_policy_draft(operator, draft_id)["published_policy_version"], 2)
+        self.assertEqual(len(self.published_events(draft_id)), 1)
+
+    def test_an_interrupted_publish_that_cannot_be_confirmed_becomes_stale(self):
+        operator = DEMO_PRINCIPALS["demo-operator-key"]
+        draft_id = self.draft({"return_window_days": 60})
+        with patch.object(self.knowledge, "_mark_published", side_effect=RuntimeError("process killed")):
+            with self.assertRaises(RuntimeError):
+                self.knowledge.publish_policy_draft(operator, draft_id)
+        self.client.patch("/v1/policies", headers=OPERATOR, json={"version": 2, "return_window_days": 20})
+        self.assertEqual(self.restarted().get_policy_draft(operator, draft_id)["state"], "stale")
+        kinds = [e["kind"] for e in self.client.get("/v1/knowledge/events", headers=OPERATOR).json()["events"]]
+        self.assertIn("policy_draft.publish_unverified", kinds)
+        self.assertEqual(self.published_events(draft_id), [])
+
 class ModelFreeTests(KnowledgeCase):
     def test_ingestion_retrieval_and_policy_run_without_model_credentials(self):
         with patch.dict(os.environ, {}, clear=False):
@@ -429,9 +525,15 @@ class ModelFreeTests(KnowledgeCase):
                 "based_on_policy_version": 1, "fields": {"require_return_approval": False}}).json()
             self.assertEqual(self.client.post(f"/v1/knowledge/policy-drafts/{draft['id']}/publish",
                                               headers=OPERATOR).json()["state"], "published")
-        for module in ("openai", "anthropic", "mcp"):
-            self.assertNotIn(module, sys.modules)
         self.assertFalse(any(getattr(route, "path", "").startswith("/mcp") for route in self.app.routes))
+
+    def test_the_knowledge_path_imports_no_model_or_mcp_module(self):
+        # A fresh interpreter: earlier tests in the same process may already have imported mcp.
+        env = {k: v for k, v in os.environ.items() if k not in MODEL_ENV}
+        result = subprocess.run([sys.executable, "-c", NO_MODEL_SCRIPT], env=env, capture_output=True, text=True,
+                                timeout=120, cwd=os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ["answerable", "loaded="])
 
     def test_the_in_process_contract_matches_http(self):
         self.publish(self.document("about.md", fixtures.COMPANY_PROFILE))

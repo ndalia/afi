@@ -19,7 +19,7 @@ RevisionState = Literal["preview", "published", "superseded", "ingestion_failed"
 ContextStatus = Literal["answerable", "no_evidence", "stale_evidence", "conflicting_evidence"]
 NextStepCode = Literal["answer_with_citations", "ask_clarification", "authoritative_lookup", "refresh_source"]
 Freshness = Literal["fresh", "stale"]
-PolicyDraftState = Literal["draft", "published", "rejected", "stale"]
+PolicyDraftState = Literal["draft", "publishing", "published", "rejected", "stale"]
 DocumentFormat = Literal["text/plain", "text/markdown"]
 
 MAX_QUERY_CHARS = 500
@@ -107,6 +107,7 @@ class Revision(_Model):
     retrieved_at: str
     expires_at: str
     final_url: str | None
+    document_name: str | None = Field(description="The uploaded file name of this revision (document sources)")
     char_count: int
     instruction_like_lines: int = Field(description="Lines that look like instructions to a model; kept as inert text")
     suggested_policy_fields: PolicyFields | None = Field(

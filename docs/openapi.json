@@ -4209,6 +4209,7 @@
             "type": "string",
             "enum": [
               "draft",
+              "publishing",
               "published",
               "rejected",
               "stale"
@@ -4677,6 +4678,18 @@
             ],
             "title": "Final Url"
           },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name",
+            "description": "The uploaded file name of this revision (document sources)"
+          },
           "char_count": {
             "type": "integer",
             "title": "Char Count"
@@ -4750,6 +4763,7 @@
           "retrieved_at",
           "expires_at",
           "final_url",
+          "document_name",
           "char_count",
           "instruction_like_lines",
           "suggested_policy_fields",
@@ -4826,6 +4840,18 @@
               }
             ],
             "title": "Final Url"
+          },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name",
+            "description": "The uploaded file name of this revision (document sources)"
           },
           "char_count": {
             "type": "integer",
@@ -4912,6 +4938,7 @@
           "retrieved_at",
           "expires_at",
           "final_url",
+          "document_name",
           "char_count",
           "instruction_like_lines",
           "suggested_policy_fields",
