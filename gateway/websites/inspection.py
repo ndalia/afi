@@ -123,7 +123,8 @@ def _remaining(deadline):
 def _resolve(host, resolver, deadline):
     # DNS has no portable stdlib deadline; a daemon isolates the caller's budget, and a
     # process-wide slot bounds how many lookups may outlive their deadline.
-    if not _DNS_SLOTS.acquire(timeout=min(0.25, _remaining(deadline))):
+    slots = _DNS_SLOTS
+    if not slots.acquire(timeout=min(0.25, _remaining(deadline))):
         raise WebsiteInspectionError("dns_unavailable", "Too many hostname lookups are in progress; retry the inspection later")
     output = queue.Queue(maxsize=1)
     def resolve():
@@ -132,11 +133,11 @@ def _resolve(host, resolver, deadline):
         except Exception:
             output.put((False, None))
         finally:
-            _DNS_SLOTS.release()
+            slots.release()
     try:
         threading.Thread(target=resolve, name="afi-dns", daemon=True).start()
     except RuntimeError:
-        _DNS_SLOTS.release()
+        slots.release()
         raise WebsiteInspectionError("dns_unavailable", "The public hostname could not be resolved") from None
     try:
         success, records = output.get(timeout=_remaining(deadline))

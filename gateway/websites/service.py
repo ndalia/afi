@@ -191,8 +191,11 @@ class WebsiteService:
                              (job["tenant_id"], job["website_id"]))
             report = self._inspect(website["normalized_url"], job["descriptor_url"])
             with self.store.tx() as conn:
-                conn.execute("UPDATE website_inspections SET state='completed', result=?, completed_at=?, report=?"
-                             " WHERE id=?", (report["result"], self.clock().isoformat(), json.dumps(report), job_id))
+                finished = conn.execute("UPDATE website_inspections SET state='completed', result=?, completed_at=?,"
+                                        " report=? WHERE id=? AND state='running'",
+                                        (report["result"], self.clock().isoformat(), json.dumps(report), job_id))
+                if finished.rowcount != 1:
+                    return  # interrupted by a restart while running; keep that outcome
                 conn.execute("UPDATE websites SET status=?, inspected_at=? WHERE tenant_id=? AND id=?",
                              (report["result"], self.clock().isoformat(), job["tenant_id"], job["website_id"]))
         except Exception:
