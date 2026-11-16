@@ -13,10 +13,16 @@
       "source_id": "src_return_policy",
       "revision_id": "rev_policy_3",
       "revision_number": 3,
+      "passage": 1,
       "title": "Returns policy",
       "category": "policy_explanation",
+      "audience": "customer",
       "url": null,
+      "document_name": "returns.md",
+      "content_sha256": "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c",
       "retrieved_at": "2026-11-16T02:40:00+00:00",
+      "published_at": "2026-11-01T00:00:00+00:00",
+      "expires_at": "2026-12-01T00:00:00+00:00",
       "freshness": "fresh"
     }
   ],

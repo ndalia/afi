@@ -125,7 +125,7 @@ See `examples/response-awaiting-approval.json` and `examples/response-completed.
 
 * `NextAction {kind, message, after_seconds, fields, method, path}`; `path` is always a fixed
   gateway path, never a provider URL.
-* `Citation {citation_id, source_id, revision_id, revision_number, title, category, url, retrieved_at, freshness}` (bot 13 citation subset).
+* `citations` are bot 13's `Citation` objects (knowledge-context/v1), unchanged.
 * `Effect {step_id, kind: return_created, state: verified|unknown, intent_id, operation_id, resource}`.
   Reads are not effects. `unknown` means reconciliation is pending.
 * `AgentReceipt` (`company-agent-receipt/v1`) is issued only for `completed` or `partial`.
@@ -177,11 +177,10 @@ fixture (`gateway/agent/planner.py`) is the default; a model planner is opt-in c
 ## Knowledge (bot 13 owns `knowledge-context/v1`)
 
 The runtime calls `app.state.knowledge.context(actor, RetrievalRequest) -> KnowledgeContext`
-(`KnowledgeProvider` protocol); tenant and audience come from the principal. `contract.py` holds
-provisional mirrors of the fields it reads (`RetrievalRequest`, `KnowledgeContext` with `status:
-answerable|no_evidence|stale_evidence|conflicting_evidence`, `next_step`, `passages`, `citations`,
-`conflicts`, `authoritative_lookups`, `source_revisions`, `executable_policy_version`,
-`index_version`); they ignore extra fields and become imports from `gateway.knowledge` when it lands.
+(`KnowledgeProvider` protocol); tenant and audience come from the principal. `contract.py`
+imports `RetrievalRequest`, `KnowledgeContext`, `Citation` and `SourceRevisionRef` from bot 13's
+`gateway/knowledge/schemas.py` (#62; this PR is stacked on it). Statuses are
+`answerable|no_evidence|stale_evidence|conflicting_evidence`; citation ids are `<revision_id>:p<n>`.
 
 * Plans and receipts pin `knowledge: KnowledgePin {status, citation_ids, source_revisions, index_version,
   executable_policy_version}`; the plan digest covers it.
@@ -192,6 +191,33 @@ answerable|no_evidence|stale_evidence|conflicting_evidence`, `next_step`, `passa
   `authoritative_lookups[].via` (for agents that is `operator_handoff`) and never calls a write capability to
   discover policy; orders are read by the plan's own `orders.track` step.
 * Until bot 13 lands, a fixture provider returns the demo returns-policy passage.
+
+## Engine semantics the runtime relies on
+
+* **Fixed step keys.** Each read/write step has `idempotency_key = agent:<request id>:r<revision>:<step id>`,
+  persisted before `Engine.create`. A retry, a crash or a concurrent poll replays the same engine intent;
+  a new revision gets new keys, so earlier approvals are never reused.
+* **Digest vs plan hash.** `AgentPlan.digest` is the runtime's digest of the whole plan. Operators approve the
+  engine's per-intent `plan_hash`, shown as `PlanStep.engine_plan_hash` on a write awaiting approval. They differ.
+* **Approval outcomes** (from the write step's engine intent):
+
+  | Engine result | Step | Request | Next action |
+  |---|---|---|---|
+  | `operator_denied` | `denied` | `denied` (`step_denied`) | `none` |
+  | `approval_expired` (approval TTL passed), or plan deadline passed while still pending | `failed` | `failed` (`step_failed` / `plan_expired`) | `submit_new_request` |
+  | `plan_changed` (approval invalidated) | `denied` | `denied` | `submit_new_request` |
+  | `policy_changed` (policy published after planning) | `denied` | `denied` | `submit_new_request` |
+
+* **Policy publish makes a plan stale.** The plan pins `policy_version`; before every dispatch the runtime compares
+  it with `Engine.policy` and stops with `plan_stale`. A write already awaiting approval is denied by the engine
+  (`policy_changed`) when the operator approves it.
+* **Fee ceiling is a total.** `constraints.max_fee_cents` bounds the sum of fees across all steps;
+  `budget.planned_fee_cents` is that sum. Today a plan holds at most one write (one fee). Each engine write
+  also carries the ceiling, which the engine enforces again.
+* **Cancel and a write awaiting approval.** Cancel withdraws the write and it is never executed. Withdrawal needs
+  `Engine.withdraw(actor, intent_id)` (own agent principal, `pending_approval` only → intent `denied`,
+  `customer_withdrew`), scheduled by bot 00. Until it exists the runtime answers `409 not_cancellable` rather than
+  leave an approvable intent behind.
 
 ## Versioning
 

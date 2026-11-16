@@ -253,8 +253,7 @@ class CompanyAgent:
         try:
             req = IntentRequest(capability=step["capability"], input=step["input"],
                                 constraints=Constraints(max_fee_cents=doc["constraints"]["max_fee_cents"]))
-            out = self.engine.create(actor, req, f"agent:{doc['id']}:r{doc['revision']}:{step['id']}",
-                                     self.enabled(actor.tenant_id))
+            out = self.engine.create(actor, req, step["idempotency_key"], self.enabled(actor.tenant_id))
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {}
             step["status"] = "denied" if exc.status_code in (401, 403, 404) else "failed"
@@ -273,6 +272,7 @@ class CompanyAgent:
             doc["_step_receipts"][step["id"]] = {"receipt": out["receipt"], "capability_version": "1"}
         elif status == "pending_approval":
             step["status"] = "awaiting_approval"
+            step["engine_plan_hash"] = (out.get("approval") or {}).get("plan_hash")
             doc["budget"]["planned_fee_cents"] = (out.get("plan") or {}).get("fee_cents")
             expires = (out.get("approval") or {}).get("expires_at")
             if expires and datetime.fromisoformat(expires) <= self.clock():
@@ -385,7 +385,9 @@ class CompanyAgent:
             knowledge = KnowledgeContext.model_validate({
                 "schema_version": "knowledge-context/v1", "audience": "customer", "query": query,
                 "status": "no_evidence", "next_step": {"code": "ask_clarification", "reason": "knowledge unavailable"},
-                "executable_policy_version": policy["version"], "index_version": 0, "generated_at": self._now()})
+                "passages": [], "citations": [], "conflicts": [], "authoritative_lookups": [], "source_revisions": [],
+                "executable_policy_version": policy["version"], "index_version": 0, "truncated": False,
+                "generated_at": self._now()})
             self._event(doc, "knowledge.unavailable", {})
         self._event(doc, "knowledge.retrieved", {"status": knowledge.status, "index_version": knowledge.index_version,
                                                  "citation_ids": [c.citation_id for c in knowledge.citations]})
@@ -432,7 +434,8 @@ class CompanyAgent:
             doc["status"] = "needs_input"
             doc["clarification"] = {"revision": doc["revision"],
                                     "missing_fields": [m.model_dump(mode="json") for m in proposal.missing_fields],
-                                    "conflicts": proposal.conflicts, "message": proposal.summary}
+                                    "conflicts": proposal.conflicts,
+                                    "message": proposal.summary or "More information is needed"}
             self._event(doc, "input.required", {"missing_fields": [m.field for m in proposal.missing_fields]})
             return
         try:
@@ -460,12 +463,14 @@ class CompanyAgent:
                 "evaluator": step.evaluator, "binding": binding, "input": step.input, "depends_on": step.depends_on,
                 "preconditions": PRECONDITIONS[step.kind], "verifier": {"kind": kind, "description": description},
                 "requires_approval": step.kind == "write" and specs[step.capability].requires_approval,
-                "status": "pending", "intent_id": None, "error": None})
+                "status": "pending", "error": None, "intent_id": None, "engine_plan_hash": None,
+                "idempotency_key": None if step.kind == "evaluate" else
+                f"agent:{doc['id']}:r{doc['revision']}:{step.id}"})
         cited = [citable[c] for c in proposal.citations]
         knowledge_pin = {"status": knowledge.status, "citation_ids": sorted(c.citation_id for c in cited),
                          "source_revisions": [r.model_dump(mode="json") for r in knowledge.source_revisions],
                          "index_version": knowledge.index_version, "executable_policy_version": policy["version"]}
-        digest = _digest({"steps": [{k: v for k, v in s.items() if k not in ("status", "intent_id", "error")}
+        digest = _digest({"steps": [{k: v for k, v in s.items() if k not in ("status", "intent_id", "error", "engine_plan_hash")}
                                     for s in plan_steps], "constraints": doc["constraints"],
                           "policy_version": policy["version"], "knowledge": knowledge_pin})
         doc["plan"] = {"id": "apl_" + uuid4().hex, "revision": doc["revision"],
@@ -496,9 +501,7 @@ class CompanyAgent:
 
     @staticmethod
     def _citation(c) -> dict:
-        return {"citation_id": c.citation_id, "source_id": c.source_id, "revision_id": c.revision_id,
-                "revision_number": c.revision_number, "title": c.title, "category": c.category, "url": c.url,
-                "retrieved_at": c.retrieved_at, "freshness": c.freshness}
+        return c.model_dump(mode="json")
 
     # ---- views and bookkeeping ---------------------------------------------------------
 

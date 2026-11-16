@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from gateway.agent.contract import PlannerUnavailable
+from gateway.agent.knowledge import FixtureKnowledge
 from gateway.agent.planner import FixturePlanner
 from gateway.app import create_app
 
@@ -75,6 +76,7 @@ class AgentRuntimeTests(TestCase):
     # ---- the multi-step workflow -----------------------------------------------------
 
     def test_clarify_plan_approve_create_verify(self):
+        self.app.state.company_agent.knowledge = FixtureKnowledge()
         first = self.submit(nl("I want to return order ord_1001"))
         self.assertEqual(first["status"], "needs_input")
         self.assertEqual([m["field"] for m in first["clarification"]["missing_fields"]], ["reason"])
@@ -107,6 +109,11 @@ class AgentRuntimeTests(TestCase):
         self.assertEqual(done["result"]["order_id"], "ord_1001")
         again = self.get(out["id"])
         self.assertEqual((again["status"], self.provider_returns()), ("completed", 1))
+
+    def test_default_uses_bot_13_knowledge_and_unpublished_sources_change_nothing(self):
+        out = self.awaiting()
+        self.assertEqual((out["plan"]["knowledge"]["status"], out["citations"]), ("no_evidence", []))
+        self.assertIn("knowledge.retrieved", [e["type"] for e in out["events"]])
 
     def test_structured_track_is_a_one_step_read_with_receipt(self):
         out = self.submit(structured("orders.track", order_id="ord_1001"))
@@ -360,6 +367,7 @@ class AgentRuntimeTests(TestCase):
                                        "citation_ids": ["rev_x:p1"]}],
                         "authoritative_lookups": [{"topic": "executable_policy", "via": "operator_handoff",
                                                    "reason": "agents cannot read policy"}],
+                        "citations": [], "source_revisions": [], "truncated": False,
                         "executable_policy_version": 1, "index_version": 9}
         self._with_planner(Spy())
         self.app.state.company_agent.knowledge = Conflicting()
