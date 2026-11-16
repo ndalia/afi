@@ -5,7 +5,9 @@ scopes and throttling), the gateway (``uvicorn gateway.app:app``) and the client
 with only a customer-agent credential in its environment. Effects are read from the provider's admin
 API; the test process acts as the business operator only through the gateway's operator routes.
 """
+from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -21,6 +23,9 @@ from e2e.harness import CREDENTIAL_ENV, OPERATOR, ROOT, Fleet, Gateway, company_
 from persistence.support import ADMIN_URL, requires_postgres
 
 CLIENT = ROOT / "examples" / "clients" / "gateway_client.py"
+_spec = importlib.util.spec_from_file_location("gateway_client", CLIENT)
+gateway_client = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gateway_client)
 AGENT_TOKEN = "demo-agent-key"
 ORDER, OTHER_CUSTOMERS_ORDER = "ord_1001", "ord_1003"
 OK, NEEDS_INPUT, WAITING, DENIED, SETUP, AUTH, RATE_LIMITED, CONFLICT, UNCERTAIN, INVALID = (
@@ -215,6 +220,16 @@ class TypedRequestsAndReads(ClientCase):
         self.assertIn("Reused an authorized read", cached["receipt_meaning"])
         self.assertNotEqual(cached["intent_id"], fresh["intent_id"])
 
+    def test_default_output_shows_the_read_result(self):
+        path = self.request_file("orders.track", {"order_id": ORDER})
+        done = subprocess.run([sys.executable, str(CLIENT), "submit", "--request", path, "--key", "track-text",
+                               "--gateway", self.gw.origin], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                              env=self.env())
+        self.assertEqual(done.returncode, OK, done.stderr)
+        self.assertIn(f"Order {ORDER}: delivered", done.stdout)
+        self.assertIn(f"tracking DEMO-{ORDER}", done.stdout)
+        self.assertNotIn(AGENT_TOKEN, done.stdout + done.stderr)
+
     def test_another_customers_order_is_denied_without_disclosure(self):
         code, doc = self.submit("orders.track", {"order_id": OTHER_CUSTOMERS_ORDER}, "track-bob")
         self.assertEqual((code, doc["outcome"], doc["error"]["code"]), (DENIED, "denied", "resource_not_accessible"))
@@ -390,6 +405,14 @@ class WritesDisabled(ClientCase):
         self.assertEqual(self.submit("orders.track", {"order_id": ORDER}, "track-on")[0], OK)
         self.assert_no_effect()
 
+    def test_an_outright_rejection_does_not_block_a_corrected_request(self):
+        self.submit("returns.create", {"order_id": ORDER, "reason": "Too small"}, "ret-refused")
+        self.assertEqual(self.ledger()[f"{self.gw.origin} ret-refused"]["status"], "rejected")
+        for key in ("ret-refused", "ret-refused-2"):  # Changed reason under the same key, then a new key.
+            code, doc = self.submit("returns.create", {"order_id": ORDER, "reason": "Wrong colour"}, key)
+            self.assertEqual(doc["error"]["code"], "writes_disabled", doc)
+        self.assert_no_effect()
+
 
 class RateLimited(ClientCase):
     gateway_env = {"GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE": "3"}
@@ -410,3 +433,53 @@ class PostgresApprovalAndReceipts(ApprovalAndReceipts):
 @requires_postgres
 class PostgresLostResponse(LostResponse):
     postgres_dsn = ADMIN_URL
+
+
+class ClientUnitTests(TestCase):
+    """In-process checks of client logic that no gateway reply can trigger on demand."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(__import__("tempfile").TemporaryDirectory()))
+
+    def record(self, key):
+        return {"gateway": "http://127.0.0.1:1", "key": key, "fingerprint": "sha256:x", "capability": "orders.track",
+                "request": {}, "status": "sending", "intent_id": None}
+
+    def test_concurrent_ledgers_keep_each_others_records(self):
+        first, second = gateway_client.Ledger(self.tmp / "l.json"), gateway_client.Ledger(self.tmp / "l.json")
+        first.put(self.record("a"))
+        second.put(self.record("b"))  # Its snapshot predates "a".
+        first.put({**self.record("a"), "status": "succeeded"})
+        stored = gateway_client.Ledger(self.tmp / "l.json").data["requests"]
+        self.assertEqual(sorted(r["key"] for r in stored.values()), ["a", "b"])
+        self.assertEqual(oct((self.tmp / "l.json").stat().st_mode & 0o777), "0o600")
+
+    def test_recorded_key_is_replayed_even_if_discovery_no_longer_lists_it(self):
+        body = {"capability": "returns.create", "input": {"order_id": ORDER, "reason": "x"}, "constraints": {}}
+        ledger = gateway_client.Ledger(self.tmp / "l.json")
+        ledger.put({**self.record("k"), "capability": "returns.create", "request": body,
+                    "fingerprint": gateway_client.fingerprint(body)})
+        intent = {"id": "int_1", "status": "pending_approval", "capability": "returns.create", "approval": {}}
+
+        class Stub:
+            origin = "http://127.0.0.1:1"
+
+            def capabilities(self):
+                raise AssertionError("discovery must not gate a recorded key")
+
+            def submit(self, sent, key):
+                self.sent = (sent, key)
+                return intent
+
+        stub = Stub()
+        out = gateway_client.Output(True, "tok")
+        with __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
+            code = gateway_client.submit(Namespace(retries=0, wait=False), stub, ledger, out, body, "k")
+        self.assertEqual((code, stub.sent), (WAITING, (body, "k")))
+
+    def test_finished_failures_advise_a_new_request_not_a_same_key_retry(self):
+        for code in ("provider_throttled", "connector_unavailable", "provider_unreachable", "writes_disabled"):
+            doc = gateway_client.describe({"id": "int_1", "status": "failed", "capability": "returns.create",
+                                           "error": {"code": code, "message": "m"}})
+            self.assertNotIn("same key", doc["next_step"], code)
+            self.assertIn("new request with a new key", doc["next_step"], code)
