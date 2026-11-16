@@ -137,3 +137,50 @@ class ModelAdapterTests(TestCase):
         proposal = safe_plan(Broken(), make_input("x"))
         self.assertEqual(proposal.decision, "planner_invalid")
         self.assertNotIn("boom", proposal.model_dump_json())
+
+
+class ReviewRegressionTests(TestCase):
+    def test_answered_field_resolves_its_ambiguity(self):
+        planner = DeterministicPlanner()
+        asked = planner.plan(make_input("Track ord_1001 and ord_1002"))
+        self.assertEqual(asked.decision, "needs_input")
+        answered = planner.plan(make_input("Track ord_1001 and ord_1002",
+                                           structured={"input": {"order_id": "ord_1002"}}))
+        self.assertEqual(answered.decision, "plan")
+        self.assertEqual(answered.steps[0].input["order_id"], "ord_1002")
+
+    def test_thousands_separator_is_not_a_decimal(self):
+        from gateway.intake.screening import amounts
+        self.assertEqual([a.cents for a in amounts("under $1,500")], [150000])
+        self.assertEqual([a.cents for a in amounts("under $1,500.25")], [150025])
+        self.assertEqual([a.cents for a in amounts("2,5 eur")], [250])
+        proposal = DeterministicPlanner().plan(make_input("Find a serum under $1,500"))
+        self.assertEqual(proposal.steps[0].input.get("max_price_cents"), 150000)
+
+    def test_retries_use_the_remaining_time_and_stop_at_the_deadline(self):
+        import time
+        from gateway.intake.model import Completion
+        seen = []
+
+        class Slow:
+            name, model, evidence_class = "slow", "slow", "model"
+
+            def complete(self, messages, planner_input):
+                seen.append(planner_input.budget.timeout_seconds)
+                time.sleep(0.06)
+                return Completion(text="not json", input_tokens=None, output_tokens=None, cost_micros=None)
+
+        proposal = ModelPlanner(Slow()).plan(make_input("Where is ord_1001?",
+                                                        budget=Budget(max_model_calls=3, timeout_seconds=0.1)))
+        self.assertEqual((proposal.decision, proposal.failure.code), ("planner_unavailable", "provider_timeout"))
+        self.assertEqual(proposal.steps, [])
+        self.assertLessEqual(len(seen), 2)
+        self.assertTrue(all(t <= 0.1 for t in seen) and (len(seen) < 2 or seen[1] < seen[0]))
+
+    def test_unexpected_plan_fails_boundary_agreement(self):
+        from types import SimpleNamespace
+        from gateway.intake.evaluation import boundary
+        scenario = {"expect": {"decision": "needs_input"}}
+        step = SimpleNamespace(id="s1_track_order", kind="read", capability="orders.track", evaluator=None)
+        plan = SimpleNamespace(kind="plan", notices=[], steps=[step], citations=[])
+        self.assertFalse(boundary(scenario, plan, None, "needs_input")["agrees"])

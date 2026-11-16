@@ -105,9 +105,15 @@ class ModelPlanner:
             if planner_input.budget.max_cost_micros is not None and cost is not None and cost >= planner_input.budget.max_cost_micros:
                 return failure(planner_input, self.provenance, usage(), "planner_unavailable", "budget_exhausted",
                                "The request's model spend budget is exhausted")
+            remaining = planner_input.budget.timeout_seconds - (time.perf_counter() - started)
+            if remaining <= 0:
+                return failure(planner_input, self.provenance, usage(), "planner_unavailable", "provider_timeout",
+                               "The planning time budget ran out before a valid draft; no plan was produced")
+            call_input = planner_input.model_copy(
+                update={"budget": planner_input.budget.model_copy(update={"timeout_seconds": remaining})})
             calls += 1
             try:
-                completion = self.provider.complete(messages, planner_input)
+                completion = self.provider.complete(messages, call_input)
             except ProviderTimeout:
                 cost = None  # a timed-out call may still be billed; the spend is unknown
                 return failure(planner_input, self.provenance, usage(), "planner_unavailable", "provider_timeout",
@@ -119,6 +125,9 @@ class ModelPlanner:
             tokens_out = _add(tokens_out, completion.output_tokens)
             cost = _add(cost, completion.cost_micros)
             draft, violations = parse_draft(completion.text)
+            if time.perf_counter() - started > planner_input.budget.timeout_seconds:
+                return failure(planner_input, self.provenance, usage(), "planner_unavailable", "provider_timeout",
+                               "The model reply arrived after the planning time budget; it was discarded")
             if draft is not None:
                 return finalize(planner_input, draft, self.provenance, usage())
         return failure(planner_input, self.provenance, usage(), "planner_invalid", "malformed_output",

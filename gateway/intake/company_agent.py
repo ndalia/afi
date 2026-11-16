@@ -231,6 +231,8 @@ class CompanyAgentPlanner:
                 raise ac.PlannerUnavailable("budget_exhausted", "The planning deadline has passed")
             core_input = to_core(request)
             core = self.core.plan(core_input)
+            if remaining_seconds(request) <= 0:
+                raise ac.PlannerUnavailable("provider_timeout", "The planning deadline passed before a proposal was ready")
             proposal = to_proposal(request, core_input, core, started)
         except ac.PlannerUnavailable as error:
             self._record(request, None, error.code, started, core)
