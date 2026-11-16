@@ -23,7 +23,7 @@ Deliver worker commands, state-transition/retry rules, crash-test evidence, and 
 
 ## Company-agent and lab execution integration
 
-The company agent behind MCP and the connection lab are callers of this service. Extend plan/operation contracts with connection/provider-account/binding revisions, capability/connector/workflow versions, resource bounds and step dependencies. A mapping/account/scope change invalidates affected undispatched approvals; it cannot redirect an unresolved operation to a replacement account.
+The company agent behind the inbound agent protocol (MCP or A2A, not yet chosen) and the connection lab are callers of this service. Extend plan/operation contracts with connection/provider-account/binding revisions, capability/connector/workflow versions, resource bounds and step dependencies. A mapping/account/scope change invalidates affected undispatched approvals; it cannot redirect an unresolved operation to a replacement account.
 
 Coordinate bounded multi-step lifecycle with bot 14, including required input, approval wait, cancellation, partial effects, and permitted next steps. Persist each operation before dispatch and stop dependent mutations when a prior postcondition is uncertain. A preview never writes and cannot be reused as approval after its facts change. Reconciliation checks the original pinned provider reference.
 

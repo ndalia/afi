@@ -32,6 +32,8 @@ class Settings:
     limit_provider_writes_per_minute: int = 60
     # The global write kill switch, read at startup; each tenant also has its own (/v1/controls/writes).
     writes_enabled: bool = True
+    # Optional local MCP transport; real production authentication is still a release gate.
+    mcp_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -52,4 +54,5 @@ class Settings:
             worker_poll_seconds=float(os.getenv("GATEWAY_WORKER_POLL_SECONDS", "0.5")),
             limit_provider_writes_per_minute=int(os.getenv("GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE", "60")),
             writes_enabled=_writes_enabled(os.getenv("GATEWAY_WRITES_ENABLED")),
+            mcp_enabled=os.getenv("GATEWAY_MCP_ENABLED", "false").lower() == "true",
         )

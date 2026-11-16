@@ -8,7 +8,7 @@
 
 ## Scope update — company agent, MCP, and website integrations
 
-The expanded build target is a **company agent behind a required MCP interface**, connected to reviewed business integrations and testable through website onboarding and a connection lab. The six required product pillars are intent understanding, business knowledge, trust/execution, observability, caching/routing, and evaluated optimization.
+The expanded build target is a **company agent behind a required inbound agent-protocol interface (MCP or A2A; the protocol is not yet chosen)**, connected to reviewed business integrations and testable through website onboarding and a connection lab. The six required product pillars are intent understanding, business knowledge, trust/execution, observability, caching/routing, and evaluated optimization.
 
 Read [Company-agent platform requirements](company-agent-platform.md) and [Website integrations and action testing](website-integrations.md) with this PRD. Those specifications supersede earlier target-scope statements below that defer MCP, company-agent planning, or the complete feedback loop. The starter descriptions below remain a record of existing implementation; the new specifications do not claim those features are built. A2A and unrestricted browser automation remain separate work.
 
