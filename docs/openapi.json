@@ -1386,6 +1386,84 @@
           }
         }
       }
+    },
+    "/v1/intake/planner": {
+      "get": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Planner Status",
+        "description": "Which planner is selected and whether it can run. Names missing settings, never their values.",
+        "operationId": "planner_status_v1_intake_planner_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannerStatusView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/intake/decisions": {
+      "get": {
+        "tags": [
+          "intake"
+        ],
+        "summary": "Decisions",
+        "description": "This tenant's recent planner decisions: codes, capabilities and usage. Never outcome text or prose.",
+        "operationId": "decisions_v1_intake_decisions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1754,6 +1832,168 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Constraints"
+      },
+      "DecisionList": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionView"
+            },
+            "type": "array",
+            "title": "Decisions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decisions"
+        ],
+        "title": "DecisionList"
+      },
+      "DecisionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "principal_id": {
+            "type": "string",
+            "title": "Principal Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "input_digest": {
+            "type": "string",
+            "title": "Input Digest"
+          },
+          "outcome_kind": {
+            "type": "string",
+            "enum": [
+              "structured",
+              "natural_language"
+            ],
+            "title": "Outcome Kind"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "needs_input",
+              "unsupported",
+              "unavailable"
+            ],
+            "title": "Decision"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities"
+          },
+          "step_kinds": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "evaluate",
+                "write"
+              ]
+            },
+            "type": "array",
+            "title": "Step Kinds"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
+          "citations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "planner_id": {
+            "type": "string",
+            "title": "Planner Id"
+          },
+          "planner_version": {
+            "type": "string",
+            "title": "Planner Version"
+          },
+          "evidence_class": {
+            "type": "string",
+            "enum": [
+              "deterministic_fixture",
+              "recorded_fixture",
+              "model"
+            ],
+            "title": "Evidence Class"
+          },
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "known_cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Cost Micros"
+          },
+          "latency_ms": {
+            "type": "number",
+            "title": "Latency Ms"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "principal_id",
+          "revision",
+          "input_digest",
+          "outcome_kind",
+          "decision",
+          "code",
+          "capabilities",
+          "step_kinds",
+          "notices",
+          "citations",
+          "planner_id",
+          "planner_version",
+          "evidence_class",
+          "model_calls",
+          "known_cost_micros",
+          "latency_ms",
+          "created_at"
+        ],
+        "title": "DecisionView"
       },
       "DeclaredDescriptor": {
         "properties": {
@@ -3026,6 +3266,93 @@
           "code"
         ],
         "title": "Observation"
+      },
+      "PlannerStatusView": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "missing_config",
+              "disabled",
+              "invalid_mode"
+            ],
+            "title": "State"
+          },
+          "evidence_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deterministic_fixture",
+                  "recorded_fixture",
+                  "model"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Class"
+          },
+          "missing_settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Settings"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "planner_id": {
+            "type": "string",
+            "title": "Planner Id"
+          },
+          "planner_version": {
+            "type": "string",
+            "title": "Planner Version"
+          },
+          "planner_contract": {
+            "type": "string",
+            "title": "Planner Contract"
+          },
+          "knowledge_contract": {
+            "type": "string",
+            "title": "Knowledge Contract"
+          },
+          "record_contract": {
+            "type": "string",
+            "title": "Record Contract"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "state",
+          "evidence_class",
+          "missing_settings",
+          "model",
+          "planner_id",
+          "planner_version",
+          "planner_contract",
+          "knowledge_contract",
+          "record_contract"
+        ],
+        "title": "PlannerStatusView"
       },
       "PlatformHint": {
         "properties": {

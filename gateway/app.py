@@ -23,6 +23,9 @@ from .db import SqliteEngineStore, Store
 from .engine import Engine, api_error
 from .identity import OperatorContext, OperatorPermission
 from .identity.http import permission_error, require_permission, session_view
+from .intake import IntakeService, resolve as resolve_planner
+from .intake.decisions import DecisionLog
+from .intake.routes import build_router as intake_router
 from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
@@ -313,6 +316,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
     app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
+    app.state.intake = IntakeService(*resolve_planner(), DecisionLog(store))
+    app.include_router(intake_router(app.state.intake, viewer))
 
     static = Path(__file__).parent / "static"
     static.mkdir(exist_ok=True)
