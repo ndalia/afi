@@ -43,8 +43,10 @@ def demo_grants_for(tenant_id: str):
 def provision_demo_grants(owner_dsn: str, profile, *, actor: str) -> ProvisioningResult:
     """Create the labelled demo grants for ``profile``'s demo customers and record one audit event.
 
-    Idempotent: a grant that already exists (or an active grant for the same agent and customer) is
-    left alone and reported under ``already_present``. Concurrent runs serialize on the tenant row.
+    Idempotent: an active demo grant that already exists is left alone and reported under
+    ``already_present``. A revoked demo grant, or another active grant for the same agent and customer,
+    refuses the whole run, since the demo agent key would still be denied. Concurrent runs serialize on
+    the tenant row.
     """
     if profile.environment not in PROVISIONABLE_ENVIRONMENTS:
         raise ProvisioningRefused(f"tenant {profile.tenant_id!r} is a {profile.environment} company; demo grants "
@@ -68,6 +70,12 @@ def provision_demo_grants(owner_dsn: str, profile, *, actor: str) -> Provisionin
                  grant.consented_at, grant.expires_at)).fetchone()
             if row:
                 created.append(row[0])
+            elif conn.execute("SELECT 1 FROM grants WHERE tenant_id = %s AND id = %s AND client_id = %s "
+                              "AND customer_id = %s AND revoked_at IS NULL",
+                              (grant.tenant_id, grant.id, grant.client_id, grant.customer_id)).fetchone() is None:
+                raise ProvisioningRefused(
+                    f"demo grant {grant.id!r} could not be provisioned: it was revoked, or another active grant "
+                    f"covers {grant.client_id!r} and {grant.customer_id!r}; nothing was written")
         present = tuple(g.id for g in grants if g.id not in created)
         audit_id, ran_at = conn.execute(
             "INSERT INTO provisioning_events (tenant_id, type, actor, data) VALUES (%s, %s, %s, %s) "

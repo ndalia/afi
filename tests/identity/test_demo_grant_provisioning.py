@@ -202,6 +202,24 @@ class DemoGrantProvisioningTests(PostgresTestCase):
         self.assertEqual(self.run_script("--tenant", "nobody").returncode, 2)
         self.assertEqual(self.rows("SELECT id FROM provisioning_events"), [])
 
+    def test_a_revoked_or_shadowed_demo_grant_refuses_the_run_instead_of_reporting_it_present(self):
+        with self.owner() as conn:
+            conn.execute("INSERT INTO grants (tenant_id, id, client_id, customer_id, scopes, consented_at, expires_at) "
+                         "VALUES ('maison_demo', 'grant_real_alice', 'agent_alice', 'cus_alice', '{orders:read}', "
+                         "now(), now() + interval '1 day')")
+        with self.assertRaisesRegex(ProvisioningRefused, "grant_demo_alice"):
+            provision_demo_grants(self.owner_url, self.profile, actor="operator-a")
+        self.assertEqual(self.rows("SELECT id FROM grants"), [("grant_real_alice",)])
+        with self.owner() as conn:
+            conn.execute("UPDATE grants SET revoked_at = now() WHERE id = 'grant_real_alice'")
+        provision_demo_grants(self.owner_url, self.profile, actor="operator-a")
+        with self.owner() as conn:
+            conn.execute("UPDATE grants SET revoked_at = now() WHERE id = 'grant_demo_alice'")
+        done = self.run_script("--tenant", "maison_demo")
+        self.assertEqual((done.returncode, done.stdout), (3, ""))
+        self.assertIn("revoked", done.stderr)
+        self.assertEqual(len(self.rows("SELECT id FROM provisioning_events")), 1)
+
     def test_the_audit_trail_is_append_only_and_read_only_for_the_app_role(self):
         provision_demo_grants(self.owner_url, self.profile, actor="operator-a")
         import psycopg
