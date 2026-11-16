@@ -57,8 +57,12 @@ REQUIRED_FIELDS = {
 
 
 class ErrorDetail(StrictModel):
-    code: str
-    message: str
+    code: str = Field(description=(
+        "Stable machine-readable reason. Connector access codes: authorization_required, "
+        "reauthorization_required, insufficient_scope, provider_throttled. Others include "
+        "provider_conflict, provider_unreachable, connector_unavailable and policy denials."),
+        examples=["insufficient_scope", "provider_throttled", "provider_conflict"])
+    message: str = Field(description="Safe explanation; never contains credentials or provider bodies")
 
 
 class Approval(StrictModel):

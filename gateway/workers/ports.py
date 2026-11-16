@@ -94,6 +94,8 @@ class DispatchResult:
     outcome: Outcome
     provider_ref: str | None = None
     retry_after_seconds: float | None = None
+    # For a known rejection: the connector's access code (gateway.commerce.contract.ACCESS_CODES), if any.
+    error_class: str | None = None
 
 
 @dataclass(frozen=True)

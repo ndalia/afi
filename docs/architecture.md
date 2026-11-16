@@ -86,6 +86,8 @@ The connector creates the mock return and then the verifier reads it by operatio
 
 The `ord_1004` fixture commits a return and raises an ambiguous-write exception. Its intent remains `verification_pending`. An operator reconciliation reads the committed return and completes the original intent. It never issues another create call.
 
+A caller that must never cause a write, such as a lab preview, passes `plan_only=True` to `Engine.create`: the plan always waits for approval, even if approval is switched off while the plan is made. When the company refuses the connector itself, the intent or HTTP error names why with a stable code (`authorization_required`, `reauthorization_required`, `insufficient_scope`, `provider_throttled`) instead of `provider_conflict` or `connector_unavailable`; see [connector access errors](commerce-connectors.md#connector-access-errors).
+
 If a prepared operation has no observable result, reconciliation leaves it pending. The starter deliberately has no generic automatic replay for this situation. The production adapter must distinguish safe retry, eventual-consistency delay, known rejection, and unknowable outcome using provider-specific evidence.
 
 ## 6 Boundaries that remain in production

@@ -1,5 +1,5 @@
 """Commerce connector boundary: typed contract, outcome classes and per-tenant bindings."""
-from .contract import (CAPABILITY_ROLES, CONTRACT_VERSION, AmbiguousOutcome, CommerceContext,
+from .contract import (ACCESS_CODES, CAPABILITY_ROLES, CONTRACT_VERSION, AmbiguousOutcome, CommerceContext,
                        CommerceReader, ConnectorError, Guarantees, InvalidEvidence, KnownRejection,
                        Order, OrderEvidence, Product, ProductQuery, ReturnRecord, ReturnRequest,
                        ReturnVerifier, ReturnWriter, Role, SafePreDispatchFailure,

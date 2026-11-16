@@ -121,6 +121,8 @@ An operator missing the required permission gets 403 `{"detail": {"code": "permi
 
 The generated contract is in [docs/openapi.json](docs/openapi.json). Refresh it with `python scripts/export_openapi.py`.
 
+Errors carry a stable `code`. When the company's own system refuses the connector, the code says why: `authorization_required`, `reauthorization_required`, `insufficient_scope` or `provider_throttled` (see [connector access errors](docs/commerce-connectors.md#connector-access-errors)); other connector failures stay `connector_unavailable`, and other provider rejections `provider_conflict`.
+
 The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. An optional, off-by-default [MCP interface](docs/agent-integration.md) exposes the same typed service; A2A is not implemented.
 
 ## Connect an external MCP agent
