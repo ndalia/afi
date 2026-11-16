@@ -56,6 +56,19 @@ GATEWAY_DB_PATH=./data/fresh-demo.db python -m uvicorn gateway.app:app --host 12
 
 The `note` field is inert context. It does not grant permission, change policy, invoke arbitrary tools, or alter the typed workflow.
 
+## Test a public website in the console
+
+Choose **Public website test** in the sidebar. Enter a public HTTPS URL, inspect it, ingest a
+page preview, explicitly publish the reviewed content locally, then ask a question and repeat
+it to see measured knowledge-cache hits. Citations include source URLs and freshness. Built-in
+checks demonstrate blocked destinations and no matching evidence; ingestion failures stay visible.
+For example, inspect `https://basecamp.com/` and ingest the smaller page
+`https://basecamp.com/reliable`, then ask `automatic failover`.
+
+The local sign-in screen has a **Use local demo credentials** button. This test performs public
+reads only; it does not connect a private company account or enable real commerce actions.
+See [the console walkthrough and limits](docs/website-inspection.md#console-public-website-test).
+
 ## Run the external agent example
 
 With the server running in one terminal, run this in another:

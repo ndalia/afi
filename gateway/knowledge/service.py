@@ -331,7 +331,11 @@ class KnowledgeService:
 
     # ---- retrieval ---------------------------------------------------------------------
     def context(self, actor, request: RetrievalRequest) -> dict:
-        """The bounded ``knowledge-context/v1`` for this caller. Scope is checked before any cache lookup."""
+        """The bounded ``knowledge-context/v1`` for this caller."""
+        return self.context_with_cache(actor, request)[0]
+
+    def context_with_cache(self, actor, request: RetrievalRequest) -> tuple[dict, str]:
+        """Report this request's cache outcome after resolving its authorized scope."""
         scope = audiences(actor)
         now = self.clock()
         policy = self.engine.policy(actor)
@@ -343,7 +347,7 @@ class KnowledgeService:
             cached = self._cache.get(key)
             if cached is not None and now.timestamp() < cached[0]:
                 self.cache_hits += 1
-                return cached[1]
+                return cached[1], "hit"
         result = self._retrieve(actor.tenant_id, scope, request, policy, index_version, now)
         with self._cache_lock:
             if len(self._cache) >= CACHE_ENTRIES:
@@ -351,7 +355,7 @@ class KnowledgeService:
             fresh_until = min((_parse(c["expires_at"]).timestamp() for c in result["citations"]
                                if c["freshness"] == "fresh"), default=float("inf"))
             self._cache[key] = (fresh_until, result)
-        return result
+        return result, "miss"
 
     def _retrieve(self, tenant_id, scope, request, policy, index_version, now):
         query_terms = extract.terms(request.query)

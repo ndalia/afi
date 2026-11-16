@@ -82,3 +82,26 @@ curl -s -X POST localhost:8000/v1/websites -H 'Authorization: Bearer demo-operat
   -d '{"url":"http://127.0.0.1:8091/storefront","descriptor":{"kind":"openapi","url":"http://127.0.0.1:8091/openapi.json"}}'
 curl -s localhost:8000/v1/websites/<id> -H 'Authorization: Bearer demo-viewer-key'
 ```
+
+## Console public website test
+
+Open the console and choose **Public website test**. In the default local demo, sign in with
+**Use local demo credentials**. The screen uses the authenticated website and knowledge APIs:
+
+1. Enter a public HTTPS URL and inspect it. Inspection evidence, sampled content, errors and
+   checks not performed are shown. A private destination test demonstrates the egress refusal.
+2. Choose a page on that origin and ingest a preview. The extracted text, hash and freshness
+   are available for review. Pages larger than 64 KiB are refused; use a smaller HTML page.
+3. Explicitly publish the reviewed revision into the local workspace. This requires
+   `knowledge_publisher`; preview content cannot be retrieved before publication.
+4. Ask a question as the signed-in customer agent or operator. Retrieval searches published
+   workspace knowledge, not just the selected page. Citations show their source URL, revision,
+   retrieval time and expiry. Repeat the exact request to test the cache; the UI displays the
+   server's `X-AFI-Knowledge-Cache` response header (`hit` or `miss`), never infers a hit from
+   equal text. Cache entries are process-local and may expire between requests.
+
+Test history stays in the tab; website and source records remain persisted in the workspace.
+Re-ingesting the same page in the tab creates a new preview; publication checks the currently
+published revision. The page contains retrieved passages rather than a generated answer.
+This flow performs anonymous public GETs only. It does not connect private business accounts,
+publish commerce capabilities, or change the mock commerce playground into a live integration.

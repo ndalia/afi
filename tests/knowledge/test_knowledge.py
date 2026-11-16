@@ -336,6 +336,23 @@ class UncertaintyTests(KnowledgeCase):
         self.assertEqual(self.retrieve("Where is my order ord_1001?")["next_step"]["code"], "authoritative_lookup")
 
 
+class CacheResponseTests(KnowledgeCase):
+    def test_http_cache_outcome_is_per_request_and_authorized(self):
+        self.publish(self.page("/help/shipping", title="Shipping"))
+        body = {"query": "standard shipping"}
+        first = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=body)
+        second = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=body)
+        self.assertEqual(first.headers["X-AFI-Knowledge-Cache"], "miss")
+        self.assertEqual(second.headers["X-AFI-Knowledge-Cache"], "hit")
+        self.assertEqual(first.json(), second.json())
+        other = self.client.post("/v1/knowledge/retrieve", headers=OTHER_AGENT, json=body)
+        self.assertEqual(other.headers["X-AFI-Knowledge-Cache"], "miss")
+        self.assertEqual(other.json()["status"], "no_evidence")
+        denied = self.client.post("/v1/knowledge/retrieve", json=body)
+        self.assertEqual(denied.status_code, 401)
+        self.assertNotIn("X-AFI-Knowledge-Cache", denied.headers)
+
+
 class RevocationTests(KnowledgeCase):
     def test_revoking_a_source_excludes_it_from_later_retrieval_and_cache(self):
         source = self.publish(self.page("/help/shipping", title="Shipping"))

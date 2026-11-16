@@ -1690,6 +1690,18 @@
         "responses": {
           "200": {
             "description": "Successful Response",
+            "headers": {
+              "X-AFI-Knowledge-Cache": {
+                "description": "This authorized request's knowledge cache outcome",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "hit",
+                    "miss"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

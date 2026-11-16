@@ -18,7 +18,7 @@ const CAPABILITY_LABELS = {
   "orders.track": "Track an order",
   "returns.create": "Start a return",
 };
-const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies", workspace: "Company setup" };
+const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies", workspace: "Company setup", websites: "Public website test" };
 const ENVIRONMENTS = {
   mock: { label: "Mock", sidebar: "Local development", detail: "Fixture data. No real orders, refunds or messages." },
   sandbox: { label: "Sandbox", sidebar: "Sandbox", detail: "Provider test accounts. No real customers or money." },
@@ -95,7 +95,7 @@ function apiError(body, response) {
   return `Request failed (${response.status}).`;
 }
 
-async function api(path, { role = "operator", profile = state.profile, method = "GET", body, key } = {}) {
+async function api(path, { role = "operator", profile = state.profile, method = "GET", body, key, includeResponse = false } = {}) {
   const token = role === "operator" ? state.session?.operator.token : state.session?.agents[profile]?.token;
   if (!token) throw new Error(role === "operator" ? "Sign in to continue." : "Sign in with an agent credential to use the playground.");
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
@@ -127,7 +127,7 @@ async function api(path, { role = "operator", profile = state.profile, method = 
     throw error;
   }
   if (!data || typeof data !== "object") throw new Error("The gateway returned an empty or invalid response. Refresh to retry.");
-  return data;
+  return includeResponse ? { data, headers: response.headers } : data;
 }
 
 function connection(online) {
