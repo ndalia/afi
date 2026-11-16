@@ -177,9 +177,9 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         finally:
             if loop is not None:
                 loop.stop()
+            websites.close()
             if worker is not None:
                 engine_store.pool.close()
-            websites.close()
             store.close()
 
     app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
