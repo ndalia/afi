@@ -225,6 +225,32 @@ class PostgresWebsiteTest(PostgresTestCase):
         self.assertEqual(later.get(OPERATOR, view["id"])["latest_inspection"]["state"], "interrupted")
         self.assertEqual(later.get(OPERATOR, view["id"])["status"], "unreachable")
 
+    def test_polling_an_expired_job_does_not_deadlock_with_a_reinspection(self):
+        release, started, fetch = self.blocking()
+        stopped = self.service(page_fetcher=fetch)
+        _, view = stopped.register(OPERATOR, self.url("/marketing"), None)
+        self.assertTrue(started.wait(5))
+        later_now = datetime.now(timezone.utc) + timedelta(minutes=3)
+        later = self.service(clock=lambda: later_now)
+        polled, errors = [], []
+        def poll():
+            try:
+                polled.append(later.get(OPERATOR, view["id"])["latest_inspection"]["state"])
+            except Exception as exc:  # a deadlock surfaces here as psycopg.errors.DeadlockDetected
+                errors.append(exc)
+        repo = PostgresWebsiteRepository(later.repo.pool)
+        with repo.tx("maison_demo") as tx:  # a re-inspection's order: limit lock, website row, then expiry
+            tx.lock_limits()
+            tx.website(view["id"], for_update=True)
+            poller = threading.Thread(target=poll)
+            poller.start()
+            time.sleep(1.5)  # past deadlock_timeout (1s), so a lock-order cycle would be detected
+            tx.expire(later_now, {"error": {"code": "inspection_interrupted", "message": "test"}})
+        poller.join(10)
+        self.assertEqual((errors, polled), ([], ["interrupted"]))
+        release.set()
+        stopped.wait_idle()
+
 
 @requires_postgres
 class PostgresGatewayWebsiteTest(PostgresTestCase):

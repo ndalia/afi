@@ -177,11 +177,15 @@ class WebsiteService:
             self._queued.pop(job_id, None)
         try:
             with self.repo.tx(tenant_id) as tx:
+                queued = tx.unfinished(job_id)
+                if queued is None or queued["state"] != "queued":
+                    return
+                # Website row before inspection row, the lock order every writer follows.
+                website = self._website(tx, queued["website_id"], for_update=True)
                 now = self.clock()
                 job = tx.start(job_id, now, now + LEASE)
                 if job is None:
                     return
-                website = self._website(tx, job["website_id"])
                 tx.set_website(job["website_id"], status="inspecting")
             report = self._inspect(website["normalized_url"], job["descriptor_url"])
             with self.repo.tx(tenant_id) as tx:

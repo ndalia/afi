@@ -51,9 +51,15 @@ class PostgresWebsiteTx:
                           (self.tenant_id,))
 
     def expire(self, now, report):
-        for row in self.conn.execute(
-                "SELECT id, website_id FROM website_inspections WHERE tenant_id=%s AND state IN ('queued', 'running')"
-                " AND lease_expires_at < %s FOR UPDATE", (self.tenant_id, now)).fetchall():
+        # Lock order everywhere: tenant limit lock, then website rows, then inspection rows.
+        lapsed = ("SELECT id, website_id FROM website_inspections WHERE tenant_id=%s"
+                  " AND state IN ('queued', 'running') AND lease_expires_at < %s")
+        if self.conn.execute(lapsed + " LIMIT 1", (self.tenant_id, now)).fetchone() is None:
+            return
+        self.lock_limits()
+        self.conn.execute(f"SELECT id FROM websites WHERE tenant_id=%s AND id IN (SELECT website_id FROM ({lapsed}) l)"
+                          " ORDER BY id FOR UPDATE", (self.tenant_id, self.tenant_id, now))
+        for row in self.conn.execute(lapsed + " ORDER BY id FOR UPDATE", (self.tenant_id, now)).fetchall():
             self.interrupt(row["id"], row["website_id"], now, report)
 
     def website(self, website_id, *, for_update=False):
@@ -116,6 +122,7 @@ class PostgresWebsiteTx:
                          " ('queued', 'running')", (job_id,))
 
     def interrupt(self, job_id, website_id, now, report, *, states=UNFINISHED):
+        self.website(website_id, for_update=True)
         changed = self.conn.execute(
             "UPDATE website_inspections SET state='interrupted', completed_at=%s, report=%s, lease_expires_at=NULL"
             " WHERE tenant_id=%s AND id=%s AND state = ANY(%s)",
