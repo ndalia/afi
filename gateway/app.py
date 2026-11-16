@@ -2,6 +2,7 @@
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import cache
 from pathlib import Path
 from typing import Annotated
 import re
@@ -347,4 +348,14 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     return app
 
 
-app = create_app(configure_logs=True)
+
+@cache
+def _default_app() -> FastAPI:
+    return create_app(configure_logs=True)
+
+
+def __getattr__(name: str):
+    # `gateway.app:app` is built on first access, so importing this module opens no database.
+    if name == "app":
+        return _default_app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

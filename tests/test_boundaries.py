@@ -2,7 +2,10 @@
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
@@ -280,6 +283,20 @@ class ExecutionBoundaryTests(TestCase):
     def test_non_demo_mode_refuses_startup(self):
         with self.assertRaisesRegex(RuntimeError, "only supports local demo mode"):
             create_app(settings=Settings(db_path=":memory:", demo=False))
+
+    def test_importing_the_app_opens_no_database_until_the_app_is_loaded(self):
+        root = str(Path(__file__).resolve().parents[1])
+        script = ("import os, gateway.app; assert not os.path.exists('data'), 'import created data/'; "
+                  "from gateway.app import app; "
+                  "print(app.state.store.conn.execute('SELECT COUNT(*) FROM tenants').fetchone()[0])")
+        with TemporaryDirectory() as directory:
+            env = {**os.environ, "GATEWAY_DB_PATH": "./data/gateway.db", "PYTHONPATH": root}
+            env.pop("GATEWAY_COMPANY_CONFIG", None)
+            result = subprocess.run([sys.executable, "-c", script], cwd=directory, env=env,
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "2")
+            self.assertTrue((Path(directory) / "data" / "gateway.db").exists())
 
 
 if __name__ == "__main__":
