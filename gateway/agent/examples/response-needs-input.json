@@ -1,0 +1,117 @@
+{
+  "contract": "company-agent/v1",
+  "constraints": {
+    "max_fee_cents": 0,
+    "currency": "USD",
+    "max_steps": 4,
+    "max_provider_calls": 8,
+    "max_elapsed_seconds": 3600
+  },
+  "citations": [
+    {
+      "citation_id": "rev_policy_3:p1",
+      "source_id": "src_return_policy",
+      "revision_id": "rev_policy_3",
+      "revision_number": 3,
+      "passage": 1,
+      "title": "Returns policy",
+      "category": "policy_explanation",
+      "audience": "customer",
+      "url": null,
+      "document_name": "returns.md",
+      "content_sha256": "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c",
+      "retrieved_at": "2026-11-16T02:40:00+00:00",
+      "published_at": "2026-11-01T00:00:00+00:00",
+      "expires_at": "2026-12-01T00:00:00+00:00",
+      "freshness": "fresh"
+    }
+  ],
+  "created_at": "2026-11-16T02:40:00+00:00",
+  "updated_at": "2026-11-16T02:40:00+00:00",
+  "id": "agr_7d1c0b2e",
+  "revision": 1,
+  "status": "needs_input",
+  "outcome": {
+    "kind": "structured",
+    "capability": "returns.create",
+    "input": {
+      "order_id": "ord_1001"
+    }
+  },
+  "normalized": {
+    "kind": "structured",
+    "capability": "returns.create",
+    "input": {
+      "order_id": "ord_1001"
+    }
+  },
+  "plan": null,
+  "clarification": {
+    "revision": 1,
+    "missing_fields": [
+      {
+        "field": "reason",
+        "prompt": "Why is order ord_1001 being returned?",
+        "capability": "returns.create"
+      }
+    ],
+    "conflicts": [],
+    "message": "One detail is needed before a return can be planned"
+  },
+  "next_actions": [
+    {
+      "kind": "provide_input",
+      "message": "Answer the missing fields with a continuation",
+      "after_seconds": null,
+      "fields": [
+        "reason"
+      ],
+      "method": "POST",
+      "path": "/v1/agent/requests/agr_7d1c0b2e/continuations"
+    }
+  ],
+  "result": null,
+  "effects": [],
+  "receipt": null,
+  "error": null,
+  "budget": {
+    "steps": 0,
+    "planner_calls": 1,
+    "provider_calls": 0,
+    "elapsed_seconds": 0,
+    "authorized_fee_cents": 0,
+    "planned_fee_cents": null
+  },
+  "events": [
+    {
+      "type": "request.received",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 1,
+      "data": {
+        "outcome_kind": "structured"
+      }
+    },
+    {
+      "type": "knowledge.retrieved",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 1,
+      "data": {
+        "status": "answerable",
+        "citation_ids": [
+          "rev_policy_3:p1"
+        ],
+        "index_version": 7
+      }
+    },
+    {
+      "type": "input.required",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 1,
+      "data": {
+        "missing_fields": [
+          "reason"
+        ]
+      }
+    }
+  ]
+}

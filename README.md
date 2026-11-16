@@ -6,7 +6,7 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
-**Expanded product target:** [Company agent behind an inbound agent protocol](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.
+**Expanded product target:** [Company agent behind an inbound agent protocol](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features. A first local company-agent runtime (`/v1/agent/requests`, deterministic fixture planner, no model) is described in [docs/company-agent-runtime.md](docs/company-agent-runtime.md).
 
 This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
 

@@ -1,0 +1,60 @@
+{
+  "contract": "company-agent/v1",
+  "constraints": {
+    "max_fee_cents": 0,
+    "currency": "USD",
+    "max_steps": 4,
+    "max_provider_calls": 8,
+    "max_elapsed_seconds": 3600
+  },
+  "citations": [],
+  "created_at": "2026-11-16T02:40:00+00:00",
+  "updated_at": "2026-11-16T02:40:00+00:00",
+  "id": "agr_51aa",
+  "revision": 1,
+  "status": "denied",
+  "outcome": {
+    "kind": "natural_language",
+    "text": "Refund my card for order ord_1001"
+  },
+  "normalized": null,
+  "plan": null,
+  "clarification": null,
+  "next_actions": [
+    {
+      "kind": "none",
+      "message": "Refunds and payments are not supported capabilities",
+      "after_seconds": null,
+      "fields": [],
+      "method": null,
+      "path": null
+    }
+  ],
+  "result": null,
+  "effects": [],
+  "receipt": null,
+  "error": {
+    "code": "unsupported_request",
+    "message": "No published capability moves money",
+    "step_id": null,
+    "cause": null
+  },
+  "budget": {
+    "steps": 0,
+    "planner_calls": 1,
+    "provider_calls": 0,
+    "elapsed_seconds": 0,
+    "authorized_fee_cents": 0,
+    "planned_fee_cents": null
+  },
+  "events": [
+    {
+      "type": "request.refused",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 1,
+      "data": {
+        "code": "unsupported_request"
+      }
+    }
+  ]
+}

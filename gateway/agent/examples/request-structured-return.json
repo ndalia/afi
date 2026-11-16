@@ -1,0 +1,12 @@
+{
+  "outcome": {
+    "kind": "structured",
+    "capability": "returns.create",
+    "input": {
+      "order_id": "ord_1001"
+    }
+  },
+  "constraints": {
+    "max_fee_cents": 0
+  }
+}
