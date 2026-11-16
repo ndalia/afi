@@ -29,6 +29,10 @@ import re
 import socket
 import stat
 import sys
+try:
+    import fcntl
+except ImportError:  # Windows: no advisory lock; one command at a time.
+    fcntl = None
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
@@ -308,14 +312,28 @@ class Ledger:
         return [r for r in self.data["requests"].values() if r["gateway"] == origin]
 
     def put(self, record):
+        """Merge one record into the file as it is now, so concurrent commands never drop each other's."""
         record["updated_at"] = now()
-        self.data["requests"][self._id(record["gateway"], record["key"])] = record
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            json.dump(self.data, handle, indent=2, sort_keys=True)
-        os.replace(tmp, self.path)
+        lock_fd = os.open(self.path.with_name(self.path.name + ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+        try:
+            if fcntl:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            try:
+                current = json.loads(self.path.read_text())
+            except FileNotFoundError:
+                current = {"version": 1, "requests": {}}
+            except (OSError, ValueError):
+                raise ClientError("state_unreadable", f"The request ledger {self.path} is unreadable") from None
+            current.setdefault("requests", {})[self._id(record["gateway"], record["key"])] = record
+            tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as handle:
+                json.dump(current, handle, indent=2, sort_keys=True)
+            os.replace(tmp, self.path)
+            self.data = current
+        finally:
+            os.close(lock_fd)  # Closing releases the lock.
 
     def track(self, record, intent):
         record.update(intent_id=intent["id"], status=intent["status"])
