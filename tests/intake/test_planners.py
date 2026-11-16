@@ -165,8 +165,8 @@ class ReviewRegressionTests(TestCase):
         class Slow:
             name, model, evidence_class = "slow", "slow", "model"
 
-            def complete(self, messages, planner_input):
-                seen.append(planner_input.budget.timeout_seconds)
+            def complete(self, messages, planner_input, *, timeout=None):
+                seen.append(timeout)
                 time.sleep(0.06)
                 return Completion(text="not json", input_tokens=None, output_tokens=None, cost_micros=None)
 
@@ -184,3 +184,9 @@ class ReviewRegressionTests(TestCase):
         step = SimpleNamespace(id="s1_track_order", kind="read", capability="orders.track", evaluator=None)
         plan = SimpleNamespace(kind="plan", notices=[], steps=[step], citations=[])
         self.assertFalse(boundary(scenario, plan, None, "needs_input")["agrees"])
+
+    def test_digest_keyed_recording_survives_retries(self):
+        from gateway.intake.validation import input_digest
+        given = make_input("Where is ord_1001?", request_id="req_digest", budget=Budget(max_model_calls=2))
+        planner = ModelPlanner(RecordedProvider(recordings={input_digest(given): {"text": TRACK}}))
+        self.assertEqual(planner.plan(given).decision, "plan")

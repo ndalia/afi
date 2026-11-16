@@ -202,9 +202,9 @@ class UnavailableTests(TestCase):
         seen = []
 
         class Spy(RecordedProvider):
-            def complete(self, messages, planner_input):
+            def complete(self, messages, planner_input, *, timeout=None):
                 seen.append((json.dumps(messages), planner_input.authority))
-                return super().complete(messages, planner_input)
+                return super().complete(messages, planner_input, timeout=timeout)
         self.assertUnavailable(CompanyAgentPlanner(ModelPlanner(Spy(recordings={"k": {"error": "unavailable"}}, key="k"))),
                                "provider_unavailable")
         self.assertEqual(len(seen), 1)

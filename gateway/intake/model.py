@@ -51,7 +51,7 @@ class Provider(Protocol):
     model: str
     evidence_class: str
 
-    def complete(self, messages: list[dict], planner_input: PlannerInput) -> Completion: ...
+    def complete(self, messages: list[dict], planner_input: PlannerInput, *, timeout: float | None = None) -> Completion: ...
 
 
 def build_messages(planner_input: PlannerInput) -> list[dict]:
@@ -109,11 +109,9 @@ class ModelPlanner:
             if remaining <= 0:
                 return failure(planner_input, self.provenance, usage(), "planner_unavailable", "provider_timeout",
                                "The planning time budget ran out before a valid draft; no plan was produced")
-            call_input = planner_input.model_copy(
-                update={"budget": planner_input.budget.model_copy(update={"timeout_seconds": remaining})})
             calls += 1
             try:
-                completion = self.provider.complete(messages, call_input)
+                completion = self.provider.complete(messages, planner_input, timeout=remaining)
             except ProviderTimeout:
                 cost = None  # a timed-out call may still be billed; the spend is unknown
                 return failure(planner_input, self.provenance, usage(), "planner_unavailable", "provider_timeout",
@@ -149,7 +147,7 @@ class RecordedProvider:
         data = json.loads(Path(path).read_text())
         return cls(recordings=data["recordings"], model=data.get("model", "recorded-fixture"))
 
-    def complete(self, messages: list[dict], planner_input: PlannerInput) -> Completion:
+    def complete(self, messages: list[dict], planner_input: PlannerInput, *, timeout: float | None = None) -> Completion:
         entry = self.recordings.get(self.key or "") or self.recordings.get(input_digest(planner_input)) \
             or self.recordings.get(planner_input.request_id)
         if entry is None:
@@ -215,11 +213,11 @@ class OpenAICompatibleProvider:
         self.model = settings.model or ""
         self.client = client
 
-    def complete(self, messages: list[dict], planner_input: PlannerInput) -> Completion:
+    def complete(self, messages: list[dict], planner_input: PlannerInput, *, timeout: float | None = None) -> Completion:
         headers = {"Authorization": f"Bearer {self.settings.api_key}"} if self.settings.api_key else {}
         body = {"model": self.model, "messages": messages, "temperature": 0,
                 "max_tokens": planner_input.budget.max_output_tokens, "response_format": {"type": "json_object"}}
-        timeout = min(self.settings.timeout_seconds, planner_input.budget.timeout_seconds)
+        timeout = min(self.settings.timeout_seconds, planner_input.budget.timeout_seconds, timeout or float("inf"))
         client = self.client or httpx.Client(timeout=timeout)
         try:
             response = client.post(self.settings.base_url.rstrip("/") + "/chat/completions", json=body,
