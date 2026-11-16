@@ -8,6 +8,7 @@ import re
 
 MAX_TEXT_CHARS = 20_000
 PASSAGE_CHARS = 600
+MAX_FEE_CENTS = 100_000  # PolicyFields.return_fee_cents bound
 _SKIPPED = {"script", "style", "template", "noscript", "iframe", "object", "embed", "svg", "head"}
 _BLOCK = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "br", "tr", "dd", "dt"}
 _URL = re.compile(r"\b(?:https?|ftp|file|javascript|data):[^\s<>\"')]*|\bwww\.[^\s<>\"')]+", re.I)
@@ -114,7 +115,9 @@ def facts(text: str) -> dict[str, set[int]]:
             found.setdefault("return_window_days", set()).add(days)
     for match in _FEE.finditer(text):
         dollars, cents = (match.group(1), match.group(2)) if match.group(1) else (match.group(3), match.group(4))
-        found.setdefault("return_fee_cents", set()).add(int(dollars) * 100 + int(cents or 0))
+        fee = int(dollars) * 100 + int(cents or 0)
+        if fee <= MAX_FEE_CENTS:
+            found.setdefault("return_fee_cents", set()).add(fee)
     if _FREE.search(text):
         found.setdefault("return_fee_cents", set()).add(0)
     return found
