@@ -57,7 +57,9 @@ class McpTests(IsolatedAsyncioTestCase):
     async def test_sdk_discovery_and_output_schemas_expose_no_operator_power(self):
         async with self.connect() as client:
             tools = (await client.list_tools()).tools
-            self.assertEqual({t.name for t in tools}, {"afi_capabilities", "afi_request", "afi_request_status"})
+            self.assertEqual({t.name for t in tools}, {"afi_capabilities", "afi_request", "afi_request_status",
+                                                       "afi_agent_request", "afi_agent_status", "afi_agent_continue",
+                                                       "afi_agent_cancel"})
             self.assertTrue(all(t.output_schema for t in tools))
             for tool in tools:
                 self.assertNotIn("ctx", tool.input_schema.get("properties", {}))

@@ -4,7 +4,7 @@ The in-process ASGI bridge deliberately runs the same routes, validation, limits
 policy, operation ledger, and verifier as REST. Credentials never go downstream.
 """
 import json
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
 from fastapi import HTTPException
@@ -20,6 +20,7 @@ from ..auth import authenticate_demo
 from ..limits import RequestLimiter
 from ..models import CapabilitiesResponse, IntentRequest, IntentResponse
 from ..observability import current_request_id
+from .agent_contract import REQUEST_ID, REQUEST_KEY, AgentContinuation, AgentRequest
 
 
 class AgentGate:
@@ -73,7 +74,8 @@ def create_mcp(gateway):
             response = await client.request(method, path, headers=headers, json=body)
         if response.status_code >= 400:
             # Gateway errors are already redacted; never reflect a raw provider exception.
-            detail = response.json().get("detail", {"code": "request_failed"})
+            body = response.json()
+            detail = body.get("detail") or body.get("error") or {"code": "request_failed"}
             error = {"status": response.status_code, "detail": detail,
                      "request_id": response.headers.get("x-request-id")}
             if retry_after := response.headers.get("retry-after"):
@@ -123,6 +125,50 @@ def create_mcp(gateway):
         provider write and cannot access another customer's or tenant's intent.
         """
         return IntentResponse.model_validate(await call_api(ctx, "GET", f"/v1/intents/{intent_id}"))
+
+    # company-agent/v1 (bot 14): the same fixed paths HTTP clients use. Approval stays operator-only.
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=True))
+    async def afi_agent_request(request: AgentRequest, request_key: REQUEST_KEY, ctx: Context) -> dict[str, Any]:
+        """Ask the company agent for a business outcome (company-agent/v1).
+
+        The outcome is structured (a published capability and its input) or untrusted natural
+        language. Constraints are hard limits. Tenant, customer, grant and approval come only from
+        your credential. The result is an AgentRequestView: needs_input with specific fields,
+        awaiting_approval, verification_pending (unknown; poll, never resubmit), or a terminal
+        state with a versioned receipt. Reuse the same request_key AND body to retry.
+        """
+        return await call_api(ctx, "POST", "/v1/agent/requests", body=request.model_dump(mode="json"),
+                              key=request_key)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=True))
+    async def afi_agent_status(request_id: REQUEST_ID, ctx: Context) -> dict[str, Any]:
+        """Read your company-agent request: state, plan, next actions, effects and receipt.
+
+        Poll while awaiting_approval, queued, running or verification_pending. This never
+        resends a write and cannot read another customer's request.
+        """
+        return await call_api(ctx, "GET", f"/v1/agent/requests/{request_id}")
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=True))
+    async def afi_agent_continue(request_id: REQUEST_ID, continuation: AgentContinuation,
+                                 continuation_key: REQUEST_KEY, ctx: Context) -> dict[str, Any]:
+        """Answer a needs_input clarification with the customer's values.
+
+        Send the clarification's revision and only the named fields. A new revision is planned;
+        earlier plans and approvals are never reused. Accepted only in needs_input.
+        """
+        return await call_api(ctx, "POST", f"/v1/agent/requests/{request_id}/continuations",
+                              body=continuation.model_dump(mode="json", exclude_none=True), key=continuation_key)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                             idempotentHint=True, openWorldHint=True))
+    async def afi_agent_cancel(request_id: REQUEST_ID, revision: Annotated[int, Field(ge=1)],
+                               ctx: Context) -> dict[str, Any]:
+        """Stop future steps of your request at its current revision. Committed effects stay and are reported."""
+        return await call_api(ctx, "POST", f"/v1/agent/requests/{request_id}/cancel", body={"revision": revision})
 
     app = server.streamable_http_app(streamable_http_path="/", stateless_http=True,
                                       json_response=True, max_request_body_size=16_384)
