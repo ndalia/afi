@@ -42,3 +42,22 @@ class PublicWebsiteConsole(ConsoleTestCase):
         self.page.get_by_text("Inspection blocked_destination.", exact=True).wait_for()
         self.assertIn("destination_blocked", self.page.locator("#website-inspection").inner_text())
         self.assertTrue(self.page.get_by_role("button", name="Ingest preview").is_disabled())
+
+    def test_run_all_checks_and_revokes_temporary_source(self):
+        self.open("websites")
+        self.page.get_by_label("Public website URL").fill(self.site.origin + "/help/shipping")
+        self.page.get_by_role("button", name="Run all tests", exact=True).click()
+        self.page.locator("#website-run-summary").get_by_text("8 passed · 0 failed · 0 skipped", exact=True).wait_for(timeout=30000)
+        self.assertEqual(self.page.locator('#website-run-checks [data-status="Passed"]').count(), 8)
+        sources = self.http.get("/v1/knowledge/sources", headers={"Authorization": "Bearer demo-operator-key"}).json()["sources"]
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(sources[0]["state"], "revoked")
+        self.assertIn("historical evidence", self.page.locator("#website-publication").inner_text())
+
+    def test_run_all_skips_content_checks_after_ingestion_failure(self):
+        self.open("websites")
+        self.page.get_by_label("Public website URL").fill(self.site.origin + "/help/large")
+        self.page.get_by_role("button", name="Run all tests", exact=True).click()
+        self.page.locator("#website-run-summary").get_by_text("4 passed · 1 failed · 3 skipped", exact=True).wait_for(timeout=30000)
+        self.assertIn("page_too_large", self.page.locator("#website-run-checks").inner_text())
+        self.assertEqual(self.page.locator('#website-run-checks [data-status="Skipped"]').count(), 3)

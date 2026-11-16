@@ -105,3 +105,25 @@ Re-ingesting the same page in the tab creates a new preview; publication checks 
 published revision. The page contains retrieved passages rather than a generated answer.
 This flow performs anonymous public GETs only. It does not connect private business accounts,
 publish commerce capabilities, or change the mock commerce playground into a live integration.
+
+### Run all tests
+
+Enter a public page URL and choose **Run all tests**. This runs inspection, ingestion,
+temporary publication, citation retrieval, a measured repeated-query cache check, private-address
+refusal, no-evidence retrieval, and temporary-source cleanup. The button requires the knowledge
+publisher permission. If an agent credential is available, retrieval uses it; otherwise it uses
+the signed-in operator, and the result states the audience.
+
+The run uses Question if supplied, otherwise chooses a query from the fetched page. Use a small
+HTML page such as `https://basecamp.com/reliable`; a large homepage may fail ingestion. Dependent
+checks are marked skipped after a failure; the independent refusal checks still run. Each row
+reports passed, failed or skipped, with a final count. Only a citation for this run's revision
+passes the citation check; unrelated workspace results do not count.
+
+Clicking the button explicitly authorizes temporary local publication for the test. Cleanup
+revokes that source (including after failed ingestion), removes its preview, and invalidates
+its knowledge cache. Displayed citations remain historical run evidence. If cleanup cannot be
+confirmed, the run reports failure and offers **Retry test cleanup**; do that before another
+run. A closed tab or stopped server can interrupt cleanup, so unfinished test sources should
+be reviewed before treating the local workspace as curated knowledge. No external writes or
+private business access are enabled by the run.

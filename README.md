@@ -58,7 +58,10 @@ The `note` field is inert context. It does not grant permission, change policy, 
 
 ## Test a public website in the console
 
-Choose **Public website test** in the sidebar. Enter a public HTTPS URL, inspect it, ingest a
+Choose **Public website test** in the sidebar. Enter a public page URL and click **Run all tests**
+to run inspection, ingestion, temporary publication, citations, caching, failure checks and cleanup
+together. Results show passed, failed and skipped checks. The temporary source is revoked afterward.
+You can also use the manual steps: enter a public HTTPS URL, inspect it, ingest a
 page preview, explicitly publish the reviewed content locally, then ask a question and repeat
 it to see measured knowledge-cache hits. Citations include source URLs and freshness. Built-in
 checks demonstrate blocked destinations and no matching evidence; ingestion failures stay visible.

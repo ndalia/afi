@@ -1,7 +1,7 @@
 "use strict";
 
 // Keep test state in this tab; the existing services own authorization and persistence.
-const websiteTest = { website: null, source: null, revision: null, lastQuery: null, busy: false };
+const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, temporarySource: null, busy: false };
 
 function websiteHistory(action, outcome) {
   const item = element("li");
@@ -14,6 +14,9 @@ function websiteButtons() {
   $("website-ingest").disabled = websiteTest.busy || !["reachable", "integration_candidate"].includes(websiteTest.website?.latest_inspection.result) || !can("knowledge_publisher");
   $("website-publish").disabled = websiteTest.busy || websiteTest.revision?.state !== "preview" || !can("knowledge_publisher");
   $("website-repeat").disabled = websiteTest.busy || !websiteTest.lastQuery;
+  $("website-run-all").disabled = websiteTest.busy || !can("knowledge_publisher");
+  $("website-cleanup").hidden = !websiteTest.temporarySource;
+  document.querySelectorAll("#page-websites input, #page-websites select").forEach((field) => { field.disabled = websiteTest.busy; });
 }
 
 async function websiteAction(label, action) {
@@ -109,7 +112,7 @@ async function ingestWebsitePage() {
   return "Page ingested. Review the preview before publishing.";
 }
 
-async function publishWebsitePage() {
+async function publishWebsitePage(reviewed = true) {
   const source = websiteTest.source;
   const revision = websiteTest.revision;
   const published = await api(`/v1/knowledge/sources/${source.id}/revisions/${revision.id}/publish`, {
@@ -119,7 +122,7 @@ async function publishWebsitePage() {
   websiteTest.revision = { ...revision, state: "published" };
   $("website-preview").querySelector("h3").textContent = `Revision ${revision.number} · published`;
   $("website-publication").textContent = `Published revision ${revision.number} to this local workspace. Customer agents may now retrieve it.`;
-  return "Reviewed page published locally. No external action was performed.";
+  return reviewed ? "Reviewed page published locally. No external action was performed." : "Test page published temporarily.";
 }
 
 function safeCitationLink(citation) {
@@ -144,6 +147,7 @@ async function retrieveWebsiteKnowledge(query) {
   websiteTest.lastQuery = query;
   const context = response.data;
   const cache = response.headers.get("X-AFI-Knowledge-Cache") || "not reported";
+  websiteTest.lastRetrieval = { context, cache };
   const box = $("website-answer");
   box.replaceChildren(element("h3", "", `${context.status} · Knowledge cache: ${cache}`));
   box.append(element("p", "", `${context.audience} view · ${context.next_step.reason}`));
@@ -159,6 +163,129 @@ async function retrieveWebsiteKnowledge(query) {
   return `Retrieval ${context.status}; knowledge cache ${cache}.`;
 }
 
+async function cleanupWebsiteTestSource() {
+  const source = websiteTest.temporarySource;
+  const revoked = await api(`/v1/knowledge/sources/${source.id}/revoke`, { method: "POST", body: { reason: "Run all tests completed; temporary public content removed" } });
+  if (revoked.state !== "revoked") throw new Error("Source revocation was not confirmed");
+  websiteTest.temporarySource = null;
+  websiteTest.source = websiteTest.revision = websiteTest.lastQuery = null;
+  $("website-preview").replaceChildren(element("p", "", "Temporary test source revoked; extracted preview removed."));
+  $("website-publication").textContent = "Temporary test content revoked. Displayed citations are historical evidence from this run.";
+  return "Temporary source revoked and its knowledge cache invalidated";
+}
+
+async function runAllWebsiteTests(url, question) {
+  if (websiteTest.temporarySource) throw new Error("Retry cleanup of the previous test source before starting a new run.");
+  const labels = ["Inspection", "Ingestion", "Temporary publication", "Citations", "Knowledge cache", "Blocked destination", "No matching evidence", "Test source cleanup"];
+  const rows = new Map();
+  $("website-run-results").hidden = false;
+  $("website-run-checks").replaceChildren();
+  $("website-run-summary").textContent = "Running read-only website checks…";
+  $("website-answer").replaceChildren();
+  websiteTest.lastQuery = websiteTest.lastRetrieval = null;
+  for (const label of labels) {
+    const row = element("li");
+    row.append(element("strong", "", label), element("span", "", " — Pending"));
+    $("website-run-checks").append(row);
+    rows.set(label, { row, status: "Pending" });
+  }
+  function result(label, status, detail) {
+    const item = rows.get(label);
+    item.status = status;
+    item.row.lastChild.textContent = ` — ${status}${detail ? `: ${detail}` : ""}`;
+    item.row.dataset.status = status;
+  }
+  async function check(label, action, skip) {
+    if (skip) { result(label, "Skipped", skip); return false; }
+    result(label, "Running");
+    $("website-message").textContent = `Run all tests: ${label}…`;
+    try {
+      result(label, "Passed", await action());
+      return true;
+    } catch (error) {
+      result(label, "Failed", error.message);
+      return false;
+    }
+  }
+  const role = state.session?.agents[state.profile]?.token ? "agent" : "operator";
+  let query;
+  try {
+    const inspected = await check("Inspection", async () => {
+      await inspectWebsite(url);
+      const inspection = websiteTest.website?.latest_inspection;
+      if (inspection?.state !== "completed" || !["reachable", "integration_candidate"].includes(inspection.result)) {
+        throw new Error(inspection?.error?.code || inspection?.result || "Inspection did not complete");
+      }
+      return `HTTP ${inspection.http_status}; ${inspection.result}`;
+    });
+    const ingested = await check("Ingestion", async () => {
+      await ingestWebsitePage();
+      const revision = websiteTest.revision;
+      if (revision?.state !== "preview") throw new Error(revision?.error?.code || "No usable preview");
+      const suggested = revision.text.split("\n").find((line) => line.trim().length > 20 && !/cookie|subscribe|skip to|sign in/i.test(line));
+      query = { role, body: { query: question || (suggested || revision.title || "company").slice(0, 200), max_results: 8, max_chars: 4000 } };
+      $("website-question").value = query.body.query;
+      $("website-reader").value = role;
+      return `${revision.char_count} characters ingested`;
+    }, inspected ? null : "Inspection failed");
+    const published = await check("Temporary publication", async () => {
+      await publishWebsitePage(false);
+      $("website-publication").textContent = "Temporarily published for this run; cleanup will revoke this source.";
+      return "Published locally for this test only";
+    }, ingested ? null : "Ingestion failed or was skipped");
+    const cited = await check("Citations", async () => {
+      await retrieveWebsiteKnowledge(query);
+      const context = websiteTest.lastRetrieval.context;
+      if (context.status !== "answerable" || !context.citations.some((citation) => citation.revision_id === websiteTest.revision.id)) {
+        throw new Error("No answerable citation for this test revision; try a question using words from the page");
+      }
+      return `Test page cited in ${context.audience} view`;
+    }, published ? null : "No test page was published");
+    await check("Knowledge cache", async () => {
+      // A minute-boundary cache expiry can make the first repeat miss; only a measured hit passes.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await retrieveWebsiteKnowledge(query);
+        if (websiteTest.lastRetrieval.cache === "hit") return "Measured server cache hit on repeated query";
+      }
+      throw new Error("Server did not report a cache hit");
+    }, cited ? null : "Citation check failed or was skipped");
+    await check("Blocked destination", async () => {
+      let view = await api("/v1/websites", { method: "POST", body: { url: "https://127.0.0.1/" } });
+      if (["completed", "interrupted"].includes(view.latest_inspection.state)) {
+        view = await api(`/v1/websites/${view.id}/inspections`, { method: "POST", body: {} });
+      }
+      for (let attempt = 0; attempt < 40 && ["queued", "running"].includes(view.latest_inspection.state); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        view = await api(`/v1/websites/${view.id}`);
+      }
+      if (view.latest_inspection.result !== "blocked_destination" || view.latest_inspection.http_status !== null) {
+        throw new Error("Expected a private-address refusal before an HTTP response");
+      }
+      return "Private loopback address refused";
+    });
+    await check("No matching evidence", async () => {
+      const context = await api("/v1/knowledge/retrieve", { method: "POST", role, body: { query: `unmatched-${crypto.randomUUID()}` } });
+      if (context.status !== "no_evidence" || context.citations.length) throw new Error("Expected no evidence and no citations");
+      return "Unmatched question returned no evidence";
+    });
+  } finally {
+    websiteTest.temporarySource = websiteTest.source;
+    const cleaned = await check("Test source cleanup", cleanupWebsiteTestSource, websiteTest.temporarySource ? null : "No source was created");
+    if (!cleaned && websiteTest.temporarySource) $("website-publication").textContent = "Cleanup failed; test content may remain available. Use Retry test cleanup.";
+    const counts = { Passed: 0, Failed: 0, Skipped: 0 };
+    for (const item of rows.values()) if (item.status in counts) counts[item.status] += 1;
+    $("website-run-summary").textContent = `${counts.Passed} passed · ${counts.Failed} failed · ${counts.Skipped} skipped`;
+  }
+  return $("website-run-summary").textContent;
+}
+
+$("website-cleanup").addEventListener("click", () => websiteAction("Retry test cleanup", cleanupWebsiteTestSource));
+$("website-run-all").addEventListener("click", () => {
+  if (!$("website-url").reportValidity()) return;
+  const url = $("website-url").value.trim();
+  const question = $("website-question").value.trim();
+  websiteAction("Run all tests", () => runAllWebsiteTests(url, question));
+});
 $("website-inspect-form").addEventListener("submit", (event) => {
   event.preventDefault();
   websiteAction("Inspect website", () => inspectWebsite($("website-url").value.trim()));
@@ -182,4 +309,5 @@ $("website-no-evidence").addEventListener("click", () => {
   websiteAction("No evidence test", () => retrieveWebsiteKnowledge({ role: $("website-reader").value, body: { query: $("website-question").value } }));
 });
 window.addEventListener("hashchange", websiteButtons);
+window.addEventListener("afi-session-change", websiteButtons);
 websiteButtons();

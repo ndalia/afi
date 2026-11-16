@@ -891,6 +891,7 @@ function renderOperatorMode() {
 function applyOperatorSession(view) {
   if (!Array.isArray(view?.permissions)) return;
   state.session.operator.permissions = view.permissions;
+  window.dispatchEvent(new Event("afi-session-change"));
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(state.session)); } catch { /* Kept in memory. */ }
   renderOperatorMode();
   renderPolicyAccess();
