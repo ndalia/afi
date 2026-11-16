@@ -906,7 +906,8 @@ def cmd_agent_continue(args, gateway, ledger, out):
     if recorded and recorded.get("continues") == args.request_id and recorded.get("status") != "rejected":
         # A continuation sent before (its reply may have been lost): resend exactly it under the same key.
         body = recorded["request"]
-        if args.set and dict(parse_assignment(item) for item in args.set) != body["answers"]:
+        explicit = dict(parse_assignment(item) for item in args.set or [])
+        if any(body["answers"].get(name) != value for name, value in explicit.items()):
             raise ClientError("local_key_conflict", f"Key {args.key} already carries different answers; use a new "
                               "key for a new continuation, or omit --set to resend the recorded one")
         view = send_once(lambda: gateway.agent_continue(args.request_id, body, args.key), args, ledger, recorded,
