@@ -237,8 +237,11 @@ class UncertaintyTests(KnowledgeCase):
         self.assertEqual(conflicts["return_window_days"]["executable_value"], 30)
         self.assertEqual(conflicts["return_fee_cents"]["values"], [0, 500])
         self.assertEqual(len(set(conflicts["return_window_days"]["citation_ids"])), 2)
-        self.assertIn({"topic": "executable_policy", "via": "GET /v1/policies"},
+        self.assertIn({"topic": "executable_policy", "via": "returns.create"},
                       [{k: v for k, v in lookup.items() if k != "reason"} for lookup in context["authoritative_lookups"]])
+        operator = self.retrieve("Can unworn items be returned and is there a return fee?", headers=VIEWER)
+        self.assertIn("GET /v1/policies", [lookup["via"] for lookup in operator["authoritative_lookups"]
+                                           if lookup["topic"] == "executable_policy"])
 
     def test_prose_that_disagrees_with_executable_policy_is_a_conflict(self):
         self.publish(self.document("returns.md", "You can return items within 30 days of delivery.",

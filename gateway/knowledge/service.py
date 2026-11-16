@@ -344,7 +344,9 @@ class KnowledgeService:
                                                               revision_number=row["number"])
         conflicts = self._conflicts(passages, policy)
         if any(extract.facts(p.text).keys() & _POLICY_TOPICS for p in passages) or conflicts:
-            lookups.append(AuthoritativeLookup(topic="executable_policy", via="GET /v1/policies", reason=(
+            # Agents cannot read GET /v1/policies; the returns.create preview applies the executable policy for them.
+            via = "GET /v1/policies" if audience == "operator" else "returns.create"
+            lookups.append(AuthoritativeLookup(topic="executable_policy", via=via, reason=(
                 f"Executable policy version {policy['version']} decides eligibility and fees; cited prose only explains it")))
         status, next_step = self._status(passages, conflicts, lookups)
         return KnowledgeContext(

@@ -73,7 +73,7 @@ Matching is deterministic: query terms are intersected with passage terms, after
 | `stale_evidence` | every matched passage is past `retrieved_at + max_age_seconds` | `refresh_source` |
 | `answerable` | fresh, consistent evidence | `answer_with_citations`, or `authoritative_lookup` when the query is about an order |
 
-Precedence runs from top to bottom: `no_evidence`, then `conflicting_evidence`, then `stale_evidence`, then `answerable`. Any query that mentions an order adds `{"topic": "order", "via": "orders.track"}`. Any cited policy statement adds `{"topic": "executable_policy", "via": "GET /v1/policies"}`.
+Precedence runs from top to bottom: `no_evidence`, then `conflicting_evidence`, then `stale_evidence`, then `answerable`. Any query that mentions an order adds `{"topic": "order", "via": "orders.track"}`. Any cited policy statement adds `{"topic": "executable_policy", "via": ...}`. For agents, `via` is `returns.create`, whose preview applies the executable policy. For operators, it is `GET /v1/policies`.
 
 ### Rules for consumers (bots 14 and 10)
 
@@ -106,7 +106,7 @@ Precedence runs from top to bottom: `no_evidence`, then `conflicting_evidence`, 
                  "content_sha256": "…", "retrieved_at": "2026-11-16T02:45:23.150Z", "published_at": "2026-11-16T02:45:23.180Z",
                  "expires_at": "2026-11-23T02:45:23.150Z", "freshness": "fresh"}],
   "conflicts": [],
-  "authoritative_lookups": [{"topic": "executable_policy", "via": "GET /v1/policies",
+  "authoritative_lookups": [{"topic": "executable_policy", "via": "returns.create",
                              "reason": "Executable policy version 1 decides eligibility and fees; cited prose only explains it"}],
   "source_revisions": [{"source_id": "ks_8d2e61f0a4b94c17", "revision_id": "krv_3f0c9a1e2b7d4c65", "revision_number": 1}],
   "executable_policy_version": 1,

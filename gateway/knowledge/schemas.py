@@ -216,7 +216,7 @@ class Conflict(_Model):
 
 class AuthoritativeLookup(_Model):
     topic: Literal["executable_policy", "order"]
-    via: str = Field(description="'GET /v1/policies' or the typed capability, e.g. 'orders.track'")
+    via: str = Field(description="A typed capability the caller may use ('orders.track', 'returns.create'), or 'GET /v1/policies' for operators")
     reason: str
 
 
