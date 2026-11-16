@@ -6,6 +6,7 @@ from gateway.models import INPUT_MODELS, REQUIRED_FIELDS
 
 EVALUATORS = {"return_eligibility@1": {"order"}}
 ORDER_REF = "$s1_read_order.result.order"
+MAX_WRITES_WITHOUT_FEE_SPLIT = 1
 
 
 class InvalidPlan(Exception):
@@ -43,8 +44,12 @@ def validate(proposal: PlanProposal, capabilities: list[PlannerCapability], max_
     if served[-1].kind == "write" and served[-1].input != {k: v for k, v in normalized.input.items() if v is not None}:
         raise InvalidPlan("planner_output_invalid", "The write step must use exactly the customer's input")
     writes = [s for s in proposal.steps if s.kind == "write"]
-    if len(writes) > 1:
-        raise InvalidPlan("planner_output_invalid", "At most one write step per plan")
+    if len(writes) > MAX_WRITES_WITHOUT_FEE_SPLIT:
+        # Each engine write is checked against the whole max_fee_cents. Until the runtime passes each
+        # write only the remaining total (ceiling minus fees already planned), a second write could
+        # spend the ceiling again, so such plans are refused before any dispatch.
+        raise InvalidPlan("planner_output_invalid", "Plans with more than one write are not supported: the fee "
+                          "ceiling is not split as a remaining total across writes")
     if writes and writes[0].capability != normalized.capability:
         raise InvalidPlan("planner_output_invalid", "The write step must serve the requested outcome")
     if writes and writes[0] is not proposal.steps[-1]:
