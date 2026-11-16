@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: setup dev test demo schema
+.PHONY: setup dev test demo schema lab
 setup:
 	$(PYTHON) -m pip install -e .
 
@@ -15,3 +15,6 @@ demo:
 
 schema:
 	$(PYTHON) scripts/export_openapi.py
+
+lab:
+	$(PYTHON) scripts/connection_lab.py

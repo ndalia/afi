@@ -16,6 +16,9 @@ from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory
 from .commerce.demo import demo_factories
 from .company import load_profiles
 from .config import Settings
+from .connections import ConnectionRegistry, ConnectionService, FixtureSecrets
+from .connections.routes import build_router as connection_router
+from .connlab.service import LabService
 from .db import SqliteEngineStore, Store
 from .engine import Engine, api_error
 from .identity import OperatorContext, OperatorPermission
@@ -106,6 +109,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             raise RuntimeError("No connector implementation is registered for: " + ", ".join(unsupported)
                                + ". The gateway will not fall back to demo commerce.")
         registry = ConnectorRegistry.from_profiles(profiles.values(), factories)
+        connections = ConnectionService(store, secrets=FixtureSecrets.from_file(config.connection_fixture_secrets))
+        registry = ConnectionRegistry(registry, connections)
     except ConnectorConfigError as exc:
         store.close()
         raise RuntimeError(f"{exc}. The gateway will not fall back to demo commerce.") from exc
@@ -125,8 +130,11 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         except Exception:
             store.close()
             raise
-    engine = Engine(engine_store, config, registry, enabled_capabilities=lambda tenant_id: (
-        profiles[tenant_id].available_capabilities() if tenant_id in profiles else frozenset()))
+    def tenant_capabilities(tenant_id: str) -> frozenset[str]:
+        profile = profiles.get(tenant_id)
+        return registry.enabled(tenant_id, profile.available_capabilities() if profile else frozenset())
+
+    engine = Engine(engine_store, config, registry, enabled_capabilities=tenant_capabilities)
     if config.database_url:
         # In PostgreSQL mode only the outbox worker dispatches, so no write is ever sent twice.
         budget = (ProviderBudget(writes_per_minute=config.limit_provider_writes_per_minute)
@@ -162,6 +170,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.limiter = limiter
     app.state.profiles = profiles
     app.state.registry = registry
+    app.state.connections = connections
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
@@ -214,8 +223,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return {"status": "ok", "mode": "local_demo", "version": "0.1.0"}
 
     def enabled_capabilities(actor: Principal) -> frozenset[str]:
-        profile = profiles.get(actor.tenant_id)
-        return profile.available_capabilities() if profile else frozenset()
+        return tenant_capabilities(actor.tenant_id)
 
     @app.get("/v1/capabilities", response_model=CapabilitiesResponse, tags=["Discovery"])
     def capabilities(actor: Annotated[Principal, Depends(reader)]):
@@ -284,6 +292,9 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     def set_write_controls(body: WriteControlsUpdate, actor: Annotated[Principal, Depends(policy_editor)]):
         """Switch external writes off or on for the caller's business. Reads and reconciliation keep working."""
         return engine.set_write_controls(actor, body)
+
+    lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
+    app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
 
     static = Path(__file__).parent / "static"
     static.mkdir(exist_ok=True)
