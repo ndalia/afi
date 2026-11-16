@@ -93,7 +93,7 @@ class KnowledgeService:
         self.store, self.engine, self.websites = store, engine, websites
         self.policy, self.resolver, self.clock = policy, resolver, clock
         self.page_fetcher = partial(page_fetcher, accept=inspection.HTML_ACCEPT, max_body=inspection.MAX_BODY)
-        self._cache: dict[tuple, tuple[float, dict]] = {}
+        self._cache: dict[tuple, tuple[float, dict]] = {}  # key -> (valid until, context)
         self._cache_lock = threading.Lock()
         self.cache_hits = 0
         with store.tx() as conn:
@@ -276,14 +276,16 @@ class KnowledgeService:
                int(now.timestamp()) // CACHE_SECONDS)
         with self._cache_lock:
             cached = self._cache.get(key)
-            if cached is not None:
+            if cached is not None and now.timestamp() < cached[0]:
                 self.cache_hits += 1
                 return cached[1]
         result = self._retrieve(actor.tenant_id, scope, request, policy, index_version, now)
         with self._cache_lock:
             if len(self._cache) >= CACHE_ENTRIES:
                 self._cache.clear()
-            self._cache[key] = (now.timestamp(), result)
+            fresh_until = min((_parse(c["expires_at"]).timestamp() for c in result["citations"]
+                               if c["freshness"] == "fresh"), default=float("inf"))
+            self._cache[key] = (fresh_until, result)
         return result
 
     def _retrieve(self, tenant_id, scope, request, policy, index_version, now):
