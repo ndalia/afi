@@ -6,7 +6,7 @@
 
 Give a company one agent-facing interface. Outside agents submit an outcome, authenticated delegation, and constraints. A company-side agent understands the request, consults scoped business knowledge, proposes a bounded plan, coordinates approved integrations, and returns a verified result, receipt, or explicit next step. External agents do not need to learn each internal API or carry business-operator credentials.
 
-MCP is a core inbound interface. The agent behind MCP is a persistent application runtime with typed planning and orchestration; exposing existing API functions as tools alone does not complete this requirement. REST remains available for the console, testing, and direct clients. A2A is a separate later adapter.
+An inbound agent protocol is a core interface; MCP and A2A are both acceptable and none is chosen yet (see the [integration log](devin/integration-log.md)). This document uses MCP as the worked example. The agent behind that interface is a persistent application runtime with typed planning and orchestration; exposing existing API functions as tools alone does not complete this requirement. REST remains available for the console, testing, and direct clients. An A2A adapter would call the same service.
 
 The company agent can reason about supported outcomes and coordinate several reviewed steps. It cannot invent integrations or authority. Deterministic authorization, policy, exact approval binding, dispatch, and verification remain outside model control. Planning can be model-assisted; local tests use a deterministic planner fixture. Do not require a paid model to run the default demo.
 
