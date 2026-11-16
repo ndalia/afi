@@ -6,6 +6,8 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
+**Expanded product target:** [Company agent behind an inbound agent protocol](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features. A local company-agent runtime (`/v1/agent/requests`, deterministic `CompanyAgentPlanner` by default, no model) is merged and described in [docs/company-agent-runtime.md](docs/company-agent-runtime.md).
+
 This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
 
 ## Run locally
@@ -103,24 +105,51 @@ Approve the returned plan in the console. For a retry, reuse the original key an
 | GET | `/healthz` | Public local health | Process health and demo mode |
 | GET | `/v1/capabilities` | Authenticated | Discover business outcomes and input schemas |
 | POST | `/v1/intents` | Agent | Submit a typed request; requires `Idempotency-Key` |
-| GET | `/v1/intents/{id}` | Owning agent or tenant operator | Read current status, result, receipt, and events |
-| GET | `/v1/intents` | Tenant operator | Read the latest 200 intents |
-| POST | `/v1/intents/{id}/approval` | Tenant operator | Approve or deny the referenced plan hash |
-| POST | `/v1/intents/{id}/reconcile` | Tenant operator | Read back an ambiguous provider outcome |
-| GET | `/v1/policies` | Tenant operator | Read active business policy |
-| PATCH | `/v1/policies` | Tenant operator | Update with optimistic version checking |
-| GET | `/v1/metrics` | Tenant operator | Read persisted intent/cache/write counts |
+| GET | `/v1/intents/{id}` | Owning agent or operator with `viewer` | Read current status, result, receipt, and events |
+| GET | `/v1/intents` | Operator with `viewer` | Read the latest 200 intents |
+| POST | `/v1/intents/{id}/approval` | Operator with `reviewer` | Approve or deny the referenced plan hash |
+| POST | `/v1/intents/{id}/reconcile` | Operator with `reviewer` | Read back an ambiguous provider outcome |
+| GET | `/v1/policies` | Operator with `viewer` | Read active business policy |
+| PATCH | `/v1/policies` | Operator with `policy_editor` | Update with optimistic version checking |
+| GET | `/v1/controls/writes` | Operator with `viewer` | Read the global and tenant write kill switches |
+| PUT | `/v1/controls/writes` | Operator with `policy_editor` | Switch the tenant's external writes off or on |
+| GET | `/v1/metrics` | Operator with `viewer` | Read persisted intent/cache/write counts |
+| GET | `/v1/workspace` | Operator with `viewer` | Read the company profile without settings or credential references |
+| GET | `/v1/session` | Operator | Read the operator's tenant, id, permissions and session expiry |
+
+An operator missing the required permission gets 403 `{"detail": {"code": "permission_required", "permission": "<name>"}}`.
 
 The generated contract is in [docs/openapi.json](docs/openapi.json). Refresh it with `python scripts/export_openapi.py`.
 
-The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. These are custom application semantics. This repository does **not** implement MCP or A2A wire protocols.
+Errors carry a stable `code`. When the company's own system refuses the connector, the code says why: `authorization_required`, `reauthorization_required`, `insufficient_scope` or `provider_throttled` (see [connector access errors](docs/commerce-connectors.md#connector-access-errors)); other connector failures stay `connector_unavailable`, and other provider rejections `provider_conflict`.
+
+The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. An optional, off-by-default [MCP interface](docs/agent-integration.md) exposes the same typed service; A2A is not implemented.
+
+## Connect an external MCP agent
+
+```bash
+python -m pip install -e '.[mcp]'
+GATEWAY_MCP_ENABLED=true python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000
+```
+
+Connect an MCP client to `http://127.0.0.1:8000/mcp/` using a local customer-agent bearer key. The three tools discover company capabilities, submit an idempotent typed request, and retrieve its current result/receipt. Operator powers stay in the separately authenticated console/HTTP routes.
+
+In another terminal, run the independent SDK client:
+
+```bash
+AFI_AGENT_TOKEN=demo-agent-key python examples/clients/mcp_client.py --scenario track --key first-mcp-request
+```
+
+See [setup, schemas, retries, and current limits](docs/agent-integration.md). This implements the transport over the deterministic service; model-assisted planning and production OAuth remain separate work. MCP is disabled by default, uses the existing local demo identities, and retains the SDK's localhost Host/Origin protection.
 
 ## Local identities
 
 | Demo bearer key | Tenant | Identity | Permission |
 | --- | --- | --- | --- |
 | `demo-agent-key` | `maison_demo` | `cus_alice` through `agent_alice` | The three capabilities for Alice's resources |
-| `demo-operator-key` | `maison_demo` | Business operator | Review, approve, reconcile, and change demo policy |
+| `demo-operator-key` | `maison_demo` | Business operator | Every operator permission: review, approve, reconcile, and change demo policy |
+| `demo-viewer-key` | `maison_demo` | Business operator | `viewer` only: read intents, metrics, policies and workspace |
+| `demo-reviewer-key` | `maison_demo` | Business operator | `viewer` and `reviewer`: also approve, deny and reconcile |
 | `demo-other-agent-key` | `other_demo` | `cus_bob` through `agent_bob` | A separate tenant used to test isolation |
 
 These deliberately public keys are fixtures, not deployable authentication. The console contains both local roles so one person can demonstrate the flow. Run it on localhost with fictional data only. The API derives tenant and customer identity from the server mapping; request JSON cannot assert or replace them.
@@ -137,10 +166,29 @@ set -a; . ./.env; set +a
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `GATEWAY_DEMO` | `true` | Local demo only; setting another value fails startup |
+| `GATEWAY_MCP_ENABLED` | `false` | Serve the optional MCP endpoint; requires the `mcp` extra |
 | `GATEWAY_DB_PATH` | `./data/gateway.db` | SQLite file for gateway and mock commerce state |
-| `GATEWAY_RATE_LIMIT_PER_MINUTE` | `120` | Requests per tenant/principal, in this process |
+| `GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE` | `120` | Requests per authenticated principal, in this process (`GATEWAY_RATE_LIMIT_PER_MINUTE` is still read as a fallback) |
+| `GATEWAY_LIMIT_TENANT_PER_MINUTE` | `600` | Requests per tenant across all its principals, in this process |
+| `GATEWAY_LIMIT_MAX_INFLIGHT_WRITES` | `8` | Concurrent write requests per tenant before `429 write_concurrency_exceeded` |
+| `GATEWAY_LOG_LEVEL` | `INFO` | Level for the JSON logs the served app writes to stderr |
+| `GATEWAY_LOG_ACCESS` | `true` | One redacted access line per request (request id, route template, status, tenant, principal; never headers, bodies or query strings) |
 | `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
 | `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
+| `GATEWAY_DATABASE_URL` | unset | PostgreSQL URL for the application role (needs the `postgres` extra). Set, the engine keeps intents, events, policy, cache and operations in the ledger and only the outbox worker dispatches writes; the demo connectors still use the SQLite fixture at `GATEWAY_DB_PATH` |
+| `GATEWAY_MIGRATION_DATABASE_URL` | unset | Owner-role URL; with `GATEWAY_DATABASE_URL`, startup provisions the profiles' tenants and pinned versions. Unset, startup fails if they are missing. Demo grants are seeded for mock companies only; a sandbox company gets them from `scripts/provision_demo_grants.py` (see `gateway/persistence/migrations/README.md`) |
+| `GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE` | `60` | Writes the outbox worker sends per tenant through one pinned connector, in this process (PostgreSQL mode); over budget the row is held in `prepared` with `provider_budget_exhausted`; `0` disables |
+| `GATEWAY_WORKER_POLL_SECONDS` | `0.5` | Idle poll interval of the in-process outbox worker (PostgreSQL mode); `0` disables it |
+| `GATEWAY_WRITES_ENABLED` | `true` | Global write kill switch: `false` stops every tenant's external writes; any other value fails startup |
+| `GATEWAY_COMPANY_CONFIG` | unset | A company profile JSON file or a directory of them. Unset uses the built-in mock profiles for `maison_demo` and `other_demo` |
+
+### Company profiles
+
+Each company gets one profile, a JSON file whose fields are defined in `gateway/company.py`. It sets the tenant, the environment (`mock`, `sandbox` or `live`), the enabled capabilities, and the connectors that reach the company's own systems (an existing API, a Zapier or Pipedream hook, a commerce platform). It also binds the `read`, `write` and `verify` roles to those connectors. `companies/example-http.json` reads and verifies against a company API and writes through a webhook.
+
+Profiles hold only `credential_ref` names, never secret values. `GET /v1/workspace` shows operators the profile without settings, URLs or credential references.
+
+Only the `demo` connector kind is implemented today. Startup refuses any profile that uses another kind instead of quietly falling back to mock commerce. The `http` kind arrives with the connector registry (brief 01).
 
 ## Tests
 
@@ -158,7 +206,8 @@ Tests use isolated temporary SQLite databases and FastAPI's test client. They ne
 | `gateway/models.py` | Strict capability, request, and response schemas |
 | `gateway/auth.py` | Local principal mapping and rate limiter |
 | `gateway/engine.py` | Intent state transitions, policies, approval binding, cache and verification |
-| `gateway/connectors.py` | Mutation connector contract and mock commerce implementation |
+| `gateway/commerce/` | Typed connector contract and the per-tenant connectors each capability reads, writes and verifies through |
+| `gateway/connectors.py` | Legacy aliases of the contract's outcome classes |
 | `gateway/db.py` | SQLite schema, transactional persistence, and fictional fixtures |
 | `gateway/static/` | Console HTML, CSS, and JavaScript |
 | `tests/` | Behavioral and safety regression tests |
@@ -172,6 +221,6 @@ The next milestone is a controlled pilot with one merchant, one agent client, an
 
 The current mock keeps gateway records and commerce fixtures in the same SQLite database. It demonstrates control flow, not cross-system transactions or production recovery guarantees. Reads and eligibility checks still use the local store; adding a real connector requires adapting those paths as well as the mutation interface. Rate limiting is process-local, events are not tamper-evident, and no background recovery worker is present. An accepted operation interrupted before execution remains pending for review; reconciliation does not automatically resubmit it.
 
-MCP and A2A can be added as adapters to the same governed service. OAuth/delegation, production keys and secret management, signed webhooks, worker orchestration, automated telemetry export, richer data retention controls, a model-assisted planner, and an eval-gated optimization loop are specified future work. Creating a return does not issue a refund or buy a shipping label.
+The optional MCP adapter calls the same governed service; A2A remains future work. OAuth/delegation, production keys and secret management, signed webhooks, automated telemetry export, richer data retention controls, a model-assisted planner, and an eval-gated optimization loop remain release work. Creating a return does not issue a refund or buy a shipping label.
 
 See [docs/next-build-prompt.md](docs/next-build-prompt.md) for the next concrete implementation brief and acceptance gates.

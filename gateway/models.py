@@ -57,8 +57,12 @@ REQUIRED_FIELDS = {
 
 
 class ErrorDetail(StrictModel):
-    code: str
-    message: str
+    code: str = Field(description=(
+        "Stable machine-readable reason. Connector access codes: authorization_required, "
+        "reauthorization_required, insufficient_scope, provider_throttled. Others include "
+        "provider_conflict, provider_unreachable, connector_unavailable and policy denials."),
+        examples=["insufficient_scope", "provider_throttled", "provider_conflict"])
+    message: str = Field(description="Safe explanation; never contains credentials or provider bodies")
 
 
 class Approval(StrictModel):
@@ -100,6 +104,8 @@ class Event(StrictModel):
     type: str
     created_at: str
     data: dict[str, Any]
+    # The X-Request-ID of the call that recorded it; null for background worker events.
+    request_id: str | None = None
 
 
 class IntentResponse(StrictModel):
@@ -150,6 +156,18 @@ class PolicyResponse(StrictModel):
     require_return_approval: bool
 
 
+class WriteControlsUpdate(StrictModel):
+    writes_enabled: bool
+
+
+class WriteControlsResponse(StrictModel):
+    writes_enabled: bool = Field(description="Whether external writes may be sent now: both switches are on")
+    global_writes_enabled: bool = Field(description="GATEWAY_WRITES_ENABLED, set at startup")
+    tenant_writes_enabled: bool
+    updated_by: str | None
+    updated_at: str | None
+
+
 class MetricsResponse(StrictModel):
     total_intents: int
     successful_intents: int
@@ -160,5 +178,32 @@ class MetricsResponse(StrictModel):
     cache_hits: int
     cache_misses: int
     connector_writes: int
+    operations_unresolved: int
     by_status: dict[str, int]
     by_capability: dict[str, int]
+
+
+class WorkspaceConnector(StrictModel):
+    id: str
+    kind: str
+    provider: str
+    roles: list[Literal["read", "write", "verify"]]
+    capabilities: list[str]
+    status: Literal["configured", "missing_credentials", "disabled"]
+
+
+class SessionResponse(StrictModel):
+    tenant_id: str
+    operator_id: str
+    permissions: list[str]
+    expires_at: str | None
+
+
+class WorkspaceResponse(StrictModel):
+    tenant_id: str
+    display_name: str
+    environment: Literal["mock", "sandbox", "live"]
+    currency: str
+    policy_version: int
+    capabilities: list[str]
+    connectors: list[WorkspaceConnector]

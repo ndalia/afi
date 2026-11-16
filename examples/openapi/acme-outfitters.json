@@ -1,0 +1,56 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Acme Outfitters Storefront API", "version": "2.4.0",
+           "description": "Fictional sample spec for the onboarding prototype. Nothing is served at its server URL."},
+  "servers": [{"url": "https://api.acme-outfitters.example/{version}", "variables": {"version": {"default": "v2"}}}],
+  "components": {
+    "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+    "parameters": {
+      "OrderNumber": {"name": "orderNumber", "in": "path", "required": true, "schema": {"type": "string"}}
+    },
+    "schemas": {
+      "Order": {"type": "object", "properties": {"orderNumber": {"type": "string"}, "status": {"type": "string"},
+                "customerId": {"type": "string"}, "total": {"type": "number"}}},
+      "Return": {"type": "object", "properties": {"returnId": {"type": "string"}, "orderNumber": {"type": "string"},
+                 "state": {"type": "string"}}},
+      "NewReturn": {"type": "object", "required": ["reason"], "properties": {"reason": {"type": "string"},
+                    "lines": {"type": "array", "items": {"type": "object"}}}}
+    }
+  },
+  "security": [{"bearer": []}],
+  "paths": {
+    "/products": {
+      "get": {"operationId": "listProducts", "tags": ["Catalog"], "summary": "Search the catalog",
+              "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
+              "responses": {"200": {"description": "Products"}}}
+    },
+    "/orders/{orderNumber}": {
+      "parameters": [{"$ref": "#/components/parameters/OrderNumber"}],
+      "get": {"operationId": "getOrder", "tags": ["Orders"], "summary": "Get an order",
+              "responses": {"200": {"description": "Order",
+                                    "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}}}}}
+    },
+    "/orders/{orderNumber}/returns": {
+      "parameters": [{"$ref": "#/components/parameters/OrderNumber"}],
+      "post": {"operationId": "createReturn", "tags": ["Returns"], "summary": "Open a return for an order",
+               "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewReturn"}}}},
+               "responses": {"201": {"description": "Return",
+                                     "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Return"}}}}}}
+    },
+    "/returns/{returnId}": {
+      "get": {"operationId": "getReturn", "tags": ["Returns"], "summary": "Get a return",
+              "parameters": [{"name": "returnId", "in": "path", "required": true, "schema": {"type": "string"}}],
+              "responses": {"200": {"description": "Return"}}}
+    },
+    "/customers/{customerId}": {
+      "get": {"operationId": "getCustomer", "tags": ["Customers"],
+              "parameters": [{"name": "customerId", "in": "path", "required": true, "schema": {"type": "string"}}],
+              "responses": {"200": {"description": "Customer"}}}
+    },
+    "/inventory/{sku}": {
+      "get": {"operationId": "getInventory", "tags": ["Catalog"],
+              "parameters": [{"name": "sku", "in": "path", "required": true, "schema": {"type": "string"}}],
+              "responses": {"200": {"description": "Stock level"}}}
+    }
+  }
+}

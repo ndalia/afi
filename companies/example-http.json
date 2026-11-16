@@ -1,0 +1,26 @@
+{
+  "tenant_id": "example_co",
+  "display_name": "Example Co (sandbox)",
+  "environment": "sandbox",
+  "currency": "USD",
+  "capabilities": ["products.search", "orders.track", "returns.create"],
+  "connectors": [
+    {
+      "id": "erp_api",
+      "kind": "http",
+      "provider": "Existing company API",
+      "roles": ["read", "verify"],
+      "settings": {"base_url": "https://erp.sandbox.example.com/agent-gateway/v1", "timeout_seconds": 5},
+      "credential_ref": "EXAMPLE_CO_ERP_KEY"
+    },
+    {
+      "id": "returns_hook",
+      "kind": "http",
+      "provider": "Zapier or Pipedream workflow",
+      "roles": ["write"],
+      "settings": {"base_url": "https://hooks.sandbox.example.com/returns", "timeout_seconds": 5},
+      "credential_ref": "EXAMPLE_CO_HOOK_KEY"
+    }
+  ],
+  "bindings": {"read": "erp_api", "write": "returns_hook", "verify": "erp_api"}
+}

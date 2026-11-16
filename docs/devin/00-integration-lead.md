@@ -1,24 +1,38 @@
-# Bot 00 — Integration lead and contract owner
+# Bot 00 — Company-agent product and integration lead
 
-You coordinate the implementation of Agent Gateway's controlled pilot. Read `docs/devin/README.md` for mandatory execution rules. You are not alone in this codebase; preserve the work of other bots.
+## Mission
+
+Deliver the complete company agent behind the inbound agent protocol (MCP or A2A, not yet chosen), connected to actual business-system interfaces, with a website connection lab and all six pillars in `docs/company-agent-platform.md`. Read the shared Devin index and `docs/website-integrations.md`. You are not alone; coordinate rather than overwrite other bots.
 
 ## Ownership
 
-Own integration decisions, `docs/devin/`, `docs/architecture.md`, `docs/roadmap.md`, `docs/prd.md` implementation-status notes, and coordinated changes to shared files: `gateway/engine.py`, `gateway/app.py`, `gateway/models.py`, `gateway/config.py`, `gateway/__init__.py`, `pyproject.toml`, `requirements.txt`, `docs/openapi.json`, and root `README.md`. Assign temporary exclusive ownership of a shared file when another bot needs it; never allow concurrent independent edits to the same service boundary.
+Own integration decisions, dependency/contract records, the Devin plan, top-level product/architecture/roadmap status, and coordinated shared edits to `gateway/engine.py`, `app.py`, `models.py`, `config.py`, package/dependency files, and generated OpenAPI. Delegate exclusive shared-file edit windows when needed. Functional module ownership remains with the assigned bots.
 
-## Work
+## First deliverables
 
-1. Run the baseline and publish a short dependency/decision log. Ask the human owner for missing pilot/provider/infrastructure decisions when they block dependent work.
-2. Agree typed connector methods with 01/05, authenticated context with 02, tenant-scoped repositories with 03, and operation/outbox semantics with 04. Specify interface versions, error classification, fee/currency handling, and lifecycle transitions before integration.
-3. Keep the deterministic service as the single authorization/execution path. Integrate one vertical slice at a time: authorized read, planned return, approval, durable dispatch, verification, recovery.
-4. Coordinate schema and response changes with 06/09. Preserve existing clients where possible; explicitly version breaking contracts rather than silently changing accepted work.
-5. Review PRs for boundary regressions and document what is demo-only, sandbox-verified, or still a release blocker. Supply merge order and integration feedback; do not duplicate every bot's implementation.
+1. Run baseline tests and record current behavior: local commerce fixture, demo principals, SQLite, manual recovery. List existing code that can be reused; do not rewrite the starter indiscriminately.
+2. Publish one contract packet: authenticated context/grants; website evidence; integration/connection/account/binding revisions; capability input/output; company-agent request/clarification/plan; operation/verifier; knowledge citations; journey/events/receipt; cache/route decisions; lab checks/report; optimization proposal.
+3. Define schemas, errors, examples, owners, and versions before dependent changes. Decide how existing intents migrate or remain supported when adding asynchronous/multi-step states.
+4. Agree the first independently running website/provider fixtures and exact URL-to-verified-action commands. Land a working local slice before claiming a provider integration.
 
-## Acceptance
+## Integrated milestones
 
-- Clean local install, baseline workflows, and full suite pass after integration.
-- A documented end-to-end sandbox case links delegation, intent, exact approval, one operation identity, authoritative evidence, and receipt.
-- Independent bot 08 validates isolation and crash recovery; no unresolved safety findings are presented as completed gates.
-- Current OpenAPI, examples, architecture, and implementation status describe the merged behavior accurately.
+- **Website to action:** bot 01/11/12/06 create a reachable fixture website/API, inspect, connect account, check scopes, publish a reviewed capability, read, preview, approve, mutate, verify and export evidence. Test replay and response-loss recovery.
+- **Agent protocol to company agent:** bot 09/10/13/14 use an independent MCP or A2A client, scoped knowledge, typed planner, clarification, approval wait and common execution service. HTTP remains a compatible surface; an inbound agent protocol is a required deliverable, but MCP vs A2A is not yet chosen.
+- **Real provider:** bot 05 repeats the flow in an actual authorized sandbox. Make provider/merchant/account/operation/fee/currency/verifier decisions explicit; don't invent credentials or let their absence stop fixture work.
+- **Reliability/trust:** bot 02/03/04/07 replace demo shortcuts for pilot configuration;08 tests actual Postgres, independent provider effects and process crashes. Preserve versioned in-flight work.
+- **Measurement/improvement:** bot 07/15/16 deliver cross-surface traces, meaningful outcomes/costs, authorized cache/routing, and evaluated approval/rollout/rollback.
 
-Deliver an integration checklist with PR dependencies and evidence. Launch approval and deployment remain human decisions unless explicitly delegated.
+## Architecture/review requirements
+
+Keep one application authorization/execution service for MCP, REST, console and lab. Separate planner output from execution authority, source prose from published executable policy, and integration discovery from account access. Use registered typed connectors for Shopify/CRM/ERP/APIs/workflows/MCP tools; an unrestricted proxy is not a connector framework.
+
+Every integrated plan must identify the exact provider account/binding, capability, constraints, policy and expiry. Every claimed completed mutation needs authoritative evidence. No separate lab executor, model-supplied approval, secret in traces, cross-tenant cache reuse, or write failover while uncertainty remains.
+
+Coordinate useful UI with backend contracts rather than approving decorative pages before workflows exist. Maintain a status table linking every six-pillar requirement and website scenario to code/PR, runnable command, evidence level, result and remaining gap. Preserve the cloud/model-free local route.
+
+## Acceptance and handoff
+
+All four slices in the Devin index run as documented. Bot 08 independently validates isolation, wrong-account/scopes, stale plans, duplicate effects, ambiguous transport, and recovery. Current examples/OpenAPI/source docs match the merged behavior. Reports distinguish fixture, actual sandbox, and unverified live gates.
+
+Provide merge order, integration issue ownership, measured results and readiness recommendation. Do not claim launch approval or commercial validation on behalf of the human owner.

@@ -4,6 +4,9 @@ from collections import defaultdict, deque
 import threading
 import time
 from fastapi import HTTPException
+from starlette.datastructures import Headers
+
+from .identity import OperatorPermission
 
 
 @dataclass(frozen=True)
@@ -13,14 +16,34 @@ class Principal:
     role: str
     customer_id: str | None
     scopes: frozenset[str]
+    permissions: frozenset[OperatorPermission] = frozenset()
+    grant_id: str | None = None
 
 
 AGENT_SCOPES = frozenset({"products.search", "orders.track", "returns.create"})
 DEMO_PRINCIPALS = {
-    "demo-agent-key": Principal("maison_demo", "agent_alice", "agent", "cus_alice", AGENT_SCOPES),
-    "demo-operator-key": Principal("maison_demo", "operator_demo", "operator", None, frozenset()),
-    "demo-other-agent-key": Principal("other_demo", "agent_bob", "agent", "cus_bob", AGENT_SCOPES),
+    "demo-agent-key": Principal("maison_demo", "agent_alice", "agent", "cus_alice", AGENT_SCOPES,
+                                grant_id="grant_demo_alice"),
+    "demo-operator-key": Principal("maison_demo", "operator_demo", "operator", None, frozenset(),
+                                   frozenset(OperatorPermission)),
+    "demo-viewer-key": Principal("maison_demo", "viewer_demo", "operator", None, frozenset(),
+                                 frozenset({OperatorPermission.VIEWER})),
+    "demo-reviewer-key": Principal("maison_demo", "reviewer_demo", "operator", None, frozenset(),
+                                   frozenset({OperatorPermission.VIEWER, OperatorPermission.REVIEWER})),
+    "demo-other-agent-key": Principal("other_demo", "agent_bob", "agent", "cus_bob", AGENT_SCOPES,
+                                     grant_id="grant_demo_bob"),
 }
+
+
+def authenticate_demo(headers: Headers) -> Principal:
+    """Use the same demo credential boundary for HTTP and optional MCP requests."""
+    values = headers.getlist("authorization")
+    scheme, _, token = values[0].partition(" ") if len(values) == 1 else ("", "", "")
+    principal = DEMO_PRINCIPALS.get(token) if scheme.lower() == "bearer" else None
+    if principal is None:
+        raise HTTPException(401, detail={"code": "unauthorized", "message": "A valid demo credential is required"},
+                            headers={"WWW-Authenticate": "Bearer"})
+    return principal
 
 
 class RateLimiter:

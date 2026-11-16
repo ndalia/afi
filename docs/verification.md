@@ -1,33 +1,56 @@
-# Starter verification
+# Verification report
 
-Verified on November 13, 2026. This records the local reference implementation, not production readiness.
+Recorded on 2026-11-13 against `main` at `9a884c2` with Python 3.12.16, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1, httpx 0.28.1 and Playwright 1.65.2 (headless Chromium). This report covers the local reference implementation only. It is not evidence of production readiness. Requirement-by-requirement results are in [acceptance-matrix.md](acceptance-matrix.md).
 
-## Automated checks
-
-The full suite passes **47 tests** using Python 3.14.6, FastAPI 0.141.1, Pydantic 2.13.4, Uvicorn 0.52.1, and httpx 0.28.1 in a new local virtual environment.
+## What was run
 
 ```bash
+python -m pip install -e .
+pip install -r tests/ui/requirements.txt && python -m playwright install chromium
 python -m unittest discover -s tests -v
+python scripts/export_openapi.py && git diff --exit-code docs/openapi.json
 ```
 
-Tests use isolated temporary SQLite databases and cover discovery, strict input validation, non-disclosing credential errors, agent/operator separation, tenant/customer isolation, authorization before cache and saved-result access, idempotent replay and conflicts, concurrent submissions and approvals, fee and return-policy constraints, approval expiry and digest binding, policy revision conflicts, delegation revocation, provider evidence validation, cache freshness, body limits, throttling, and non-demo startup refusal.
+| Tree | Tests | Result |
+| --- | --- | --- |
+| `main` at `9a884c2` plus this PR's gateway-level CP 06 and CP 01 tests. Beyond the four verification suites, `main` now runs the engine through the per-tenant connector registry ([#30](https://github.com/ndalia/afi/pull/30)) with `http` registered, and on the PostgreSQL ledger when a DSN is set ([#35](https://github.com/ndalia/afi/pull/35)) | 427 | OK (skipped=62, all PostgreSQL) |
 
-Recovery tests cover a committed write followed by timeout, reconstruction of the application before reconciliation, and timeout before a known provider result. Reconciliation never blindly repeats the mutation. Concurrent approvals create one operation and one mock return. Altering a persisted plan, input, or constraint invalidates its approval.
+The exported OpenAPI matched the committed `docs/openapi.json`. A fresh virtual environment on `d75f875` installed the package with `gateway/static` (`app.js`, `demo.js`, `index.html`, `styles.css`). The Starlette `TestClient` deprecation warning still appears and does not fail the run.
 
-HTTP tests also reject duplicate authorization and idempotency headers and whitespace-only return reasons. Validation responses omit submitted values. Equivalent normalized defaults retain idempotency identity.
+## Independent suites
 
-Python compilation and JavaScript syntax checks pass. The generated OpenAPI document is exported from the current application. The editable package installs successfully into a new virtual environment from the pinned dependencies.
+Verification owns these suites, separate from implementation owners' unit tests. They use only the public HTTP API, plus a subprocess where a real process exit is needed; CP 06 also has one component-level check, noted below. They assert effects at the provider's own records, the demo table or the fake provider's admin API, not just at HTTP status codes.
 
-## Local end-to-end checks
+- **Isolation** (`tests/isolation/`, 16 tests): cross-tenant and cross-customer direct reads, lists, metrics, policy, receipts, plans, events, approvals and reconciliation. Cache and replay after an order transfer, policy change, scope revocation or customer rebinding.
+- **Crash recovery** (`tests/e2e/test_crash_recovery.py`, 5 tests): a child process is killed with `os._exit` at the pending, before-write and after-write boundaries, then a new process recovers on the same database. Committed writes are verified without a second write. Unknown writes stay unresolved and are never retried.
+- **Evaluation** (`tests/evaluation/`, 12 tests): fee boundary and currency, missing input, altered, stale and expired approvals, conflicting and concurrent decisions, duplicate submissions and overlapping approvals.
+- **Company profiles** (`tests/e2e/test_company_profiles.py`, 32 tests): fail-closed startup on unimplemented kinds and on `http` connectors without the write and lookup guarantees, demo fallback and bad bindings. Inline-secret rejection without echo. `/v1/workspace` redaction and operator-only access. Disabled capabilities are hidden and refused, including after planning, while deny, approval replay and idempotent replay keep their recorded outcomes. CP 06 binds an `http` connector with the real `http_factory`: with its credential unset, unrelated or empty, it serves no capability and the workspace reports `missing_credentials` without naming the credential. This runs against `ConnectorRegistry`, and again through the running gateway below.
+- **`http` company through the gateway** (`tests/e2e/test_http_company.py`, 3 tests): `create_app` loads an `http`-only profile pointed at the fake provider in its own process. With the credential unset or empty, the gateway starts, `/v1/workspace` reports `missing_credentials` without naming the credential or URL, reads and writes get 403 `capability_not_enabled`, and the provider records no return. With it set, `orders.track` is served by the provider, and an approved return lands once in the provider's records for the right tenant, order and customer, and a replayed approval adds none.
 
-The server ran on loopback at port 8017 with a separate temporary database. The socket-based `scripts/demo.py` walkthrough completed discovery, search, order tracking, exact replay, approved return creation, timeout-after-commit reconciliation, and a return-window denial. It recorded five intents, four successes, one denial, and two mock writes; the ambiguous return was reconciled without another write.
+## Findings
 
-The operator console was opened in the in-app browser. It loaded actual local counts and policy state. Interactive product search returned a timestamped result and read receipt; replay returned the same intent and receipt. Journey inspection showed the persisted event timeline. The missing-input scenario returned `order_id` and `reason` without a receipt or write, and the overview reflected the recorded work.
+| ID | Finding | Owner | Status |
+| --- | --- | --- | --- |
+| F-01 | After a crash leaves a write unresolved, a new request for the same order is planned, approved and written under a new key. Only the demo provider's one-return-per-order rule prevents a duplicate. | 01 (engine), reviewed by 04 | Fixed in #21 (`order_operation_unresolved`). Passing test in #8; it errored against the engine before #21 |
+| F-02 | Secrets under unflagged or compound setting names, and URLs with embedded `user:pw@`, passed profile validation | 00 | Fixed in #14 |
+| F-03 | A rejected inline secret value was printed in the startup error | 00 | Fixed in #14 |
+| F-04 | The company profile counted an empty credential as configured, so `/v1/workspace` and the capability list advertised a capability the registry would not bind | 00 | Fixed in [#27](https://github.com/ndalia/afi/pull/27). The CP 06 test failed on `2d2aa8b` and passes on `d75f875` |
 
-## Limits
+## Limits of this evidence
 
-The mock provider and gateway share SQLite. These checks do not establish reliability across independent production databases, network partitions, distributed workers, or real provider consistency models.
+- The demo provider shares the gateway's SQLite file, so its "independent" table does not prove behavior against a separate provider, network partitions or a real consistency model. Brief 01's fake provider (#19) is driven through the running gateway by `tests/e2e/test_http_company.py`, but it is still a local test double, not a provider sandbox.
+- The 62 skipped tests are the PostgreSQL ledger's. They need a disposable server (`GATEWAY_TEST_POSTGRES_DSN`) or the `postgres` extra, so verification has not run the ledger.
+- The HTTP connector (#19) is now reached through the API (CP 06). The outbox worker (#15) dispatches only in PostgreSQL mode (#35), and identity contracts (#10, #24) have only their owners' unit tests, so no verification suite reaches either through the API.
+- The browser suite is the console owner's (06), run here in headless Chromium; verification wrote no browser tests of its own.
+- Not run: a real MCP or HTTP agent client (09), website discovery and Connection Lab (11, 12), knowledge, runtime, routing and optimization (13 to 16), and any provider sandbox (05).
+- No load or latency measurement was taken, so this report makes no performance or capacity claim.
+- Runbooks are on `main` (#16) in `docs/runbooks/` but were not rehearsed, because there is no staging environment.
+- Still open for people to supply: merchant and provider account, delegated authorization and consent, the fee and currency model, operator staffing, commercial validation and launch approval.
 
-Docker/Compose, production deployment, load tests, live commerce, OAuth consent, external MCP/A2A clients, and refunds were not exercised. The dependency stack emits a Starlette TestClient deprecation warning; it does not fail the suite.
+## November 14 MCP transport verification
 
-Production identity, real adapter verification, durable dispatch, shared limits, backups, and operational ownership remain pilot release gates. See `roadmap.md` and `architecture.md`.
+With the optional `mcp==2.3.0` extra installed, `PYTHONPATH=. python -m unittest discover -s tests -q` discovered 465 tests: 358 passed and 107 were skipped. The import path is propagated to crash-test subprocesses in this local environment. Skipped suites require separately configured Postgres or browser dependencies; this run does not verify those services.
+
+Ten SDK client/ASGI tests verify the actual tool protocol, schemas, tenant/customer isolation, revoked scopes, strict request input, replay/conflict, approval/uncertainty, write kill switch, protocol authentication and Host/Origin checks. A tenth test launches independent gateway and provider processes, injects commit-then-timeout, and verifies reconciliation against the provider's own return record without a second effect. These are controlled fixture results, not merchant sandbox transactions or model-planning evaluations.
+
+The standalone `examples/clients/mcp_client.py` was run against the gateway on loopback port 8027. It listed the three tools, discovered Maison Demo, submitted order tracking, and retrieved the same successful intent and receipt. Ten read-only fixture questions were added for later model-usability evaluation; no model was called and no model accuracy was measured.
