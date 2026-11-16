@@ -32,8 +32,8 @@ const CONNECTOR_STATUS = {
 };
 const PRESETS = {
   search: { capability: "products.search", input: { query: "serum" }, title: "Find a serum", note: "Submit a search, generate a new key, then submit it again to exercise the read cache. Replay preserves the original intent." },
-  track: { capability: "orders.track", input: { order_id: "ord_1001" }, title: "Track an order", note: "Alice is authorized to read this order. The gateway checks ownership before returning or caching its status." },
-  return: { capability: "returns.create", input: { order_id: "ord_1001", reason: "Wrong item" }, title: "Approve a return", note: "With the default policy, an eligible return pauses for approval. Open the journey and approve the exact plan as the operator." },
+  track: { capability: "orders.track", input: (agent) => ({ order_id: agent.orderId }), title: "Track an order", note: "Each identity can read its own order. The gateway checks ownership before returning or caching its status." },
+  return: { capability: "returns.create", input: (agent) => ({ order_id: agent.orderId, reason: "Wrong item" }), title: "Approve a return", note: "With the default policy, an eligible return pauses for approval. Open the journey and approve the exact plan as the operator." },
   expired: { capability: "returns.create", input: { order_id: "ord_1002", reason: "Wrong item" }, title: "Outside the return window", note: "Under the default 30-day return policy, this older order is denied. Changing the policy may change the result." },
   ownership: { capability: "orders.track", input: { order_id: "ord_1003" }, title: "Another customer's order", note: "This order belongs to another customer in the same tenant. Alice's token must not authorize access." },
   missing: { capability: "returns.create", input: {}, title: "Missing return details", note: "The gateway names the required fields instead of guessing. Add the missing details and use a new key to submit the corrected request." },
@@ -417,11 +417,9 @@ function renderPage() {
 function setPreset(name) {
   const preset = PRESETS[name];
   if (!preset) return;
-  const first = Object.keys(state.session?.agents || {})[0] || null;
-  if (first) $("agent-profile").value = first;
-  state.profile = first;
+  const agent = { orderId: "ord_1001", ...state.session?.agents[state.profile] };
   $("capability").value = preset.capability;
-  $("request-input").value = json(preset.input);
+  $("request-input").value = json(typeof preset.input === "function" ? preset.input(agent) : preset.input);
   $("max-fee").value = "0";
   $("scenario-note-title").textContent = preset.title;
   $("scenario-note").textContent = preset.note;
@@ -648,11 +646,7 @@ function setup() {
   $("replay-intent").addEventListener("click", () => submitIntent(true));
   $("capability").addEventListener("change", () => {
     const mapping = { "products.search": "search", "orders.track": "track", "returns.create": "return" };
-    const profile = state.profile;
     setPreset(mapping[$("capability").value]);
-    state.profile = profile;
-    $("agent-profile").value = profile;
-    profileHint();
   });
   $("agent-profile").addEventListener("change", () => { state.profile = $("agent-profile").value; newKey(); profileHint(); });
   $("journey-search").addEventListener("input", renderJourneySearch);
@@ -776,6 +770,7 @@ function startSession(session) {
     return option;
   }));
   $("agent-profile").disabled = !Object.keys(session.agents).length;
+  state.profile = Object.keys(session.agents)[0] || null;
   setPreset("search");
   profileHint();
   renderPage();

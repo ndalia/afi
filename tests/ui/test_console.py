@@ -1,4 +1,6 @@
 """Browser acceptance checks for the operator console (docs/devin/06-operator-console.md)."""
+import json
+
 from tests.ui.harness import AGENT, OPERATOR, ConsoleTestCase
 
 RETURN = {"order_id": "ord_1001", "reason": "Wrong item"}
@@ -198,13 +200,37 @@ class ApprovalWorkflow(ConsoleTestCase):
         self.open("playground")
         self.page.select_option("#agent-profile", "other")
         self.page.get_by_role("button", name="Track an order", exact=False).first.click()
-        self.page.select_option("#agent-profile", "other")
         self.page.locator("#submit-intent").click()
         self.page.locator("#open-latest-journey:not([hidden])").wait_for()
         self.page.locator("#open-latest-journey").click()
         self.page.locator("#journey-dialog[open]").wait_for()
         self.assertTrue(self.page.locator("#detail-action-area").is_hidden())
         self.assertEqual(self.http.get("/v1/intents", headers=OPERATOR).json()["items"], [])
+
+
+class PlaygroundPresets(ConsoleTestCase):
+    def request_input(self) -> dict:
+        return json.loads(self.page.locator("#request-input").input_value())
+
+    def test_capability_change_fills_in_the_selected_identitys_order(self):
+        self.open("playground")
+        for profile, order in (("other", "ord_2001"), ("alice", "ord_1001")):
+            self.page.select_option("#agent-profile", profile)
+            self.page.select_option("#capability", "orders.track")
+            self.assertEqual(self.request_input(), {"order_id": order})
+            self.page.select_option("#capability", "returns.create")
+            self.assertEqual(self.request_input(), {"order_id": order, "reason": "Wrong item"})
+            self.assertEqual(self.page.locator("#agent-profile").input_value(), profile)
+
+    def test_scenario_keeps_the_selected_identity(self):
+        self.open("playground")
+        self.page.select_option("#agent-profile", "other")
+        self.page.locator("[data-preset=track]").click()
+        self.assertEqual(self.page.locator("#agent-profile").input_value(), "other")
+        self.assertEqual(self.request_input(), {"order_id": "ord_2001"})
+        self.page.locator("#submit-intent").click()
+        self.page.locator("#open-latest-journey:not([hidden])").wait_for()
+        self.assertEqual(json.loads(self.page.locator("#response-json").text_content())["status"], "succeeded")
 
 
 class PolicyEditing(ConsoleTestCase):
