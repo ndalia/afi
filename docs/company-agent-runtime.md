@@ -216,7 +216,7 @@ imports `RetrievalRequest`, `KnowledgeContext`, `Citation` and `SourceRevisionRe
   also carries the ceiling, which the engine enforces again.
 * **Cancel and a write awaiting approval.** Cancel withdraws the write and it is never executed. Withdrawal needs
   `Engine.withdraw(actor, intent_id)` (own agent principal, `pending_approval` only → intent `denied`,
-  `customer_withdrew`), scheduled by bot 00. Until it exists the runtime answers `409 not_cancellable` rather than
+  `customer_withdrew`), deferred to a later bot 02 PR. Until it exists the runtime answers `409 not_cancellable` rather than
   leave an approvable intent behind.
 
 ## Versioning

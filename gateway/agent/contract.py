@@ -150,7 +150,7 @@ class CancelRequest(_Strict):
     """``POST /v1/agent/requests/{id}/cancel``. Stops future dispatch; never reverses committed work.
 
     A write awaiting approval is withdrawn and never executed. Withdrawal needs the engine
-    transition bot 00 schedules (``Engine.withdraw``); until it exists the runtime answers
+    transition ``Engine.withdraw``, deferred to a later bot 02 PR; until it exists the runtime answers
     ``409 not_cancellable`` rather than leave an approvable intent behind.
     """
     revision: int = Field(ge=1)
