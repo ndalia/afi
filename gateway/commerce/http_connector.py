@@ -11,7 +11,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from .contract import (AmbiguousOutcome, CommerceContext, Guarantees, InvalidEvidence, KnownRejection, Order,
+from .contract import (ACCESS_CODES, CREDENTIAL_EXPIRED, CREDENTIAL_REJECTED, PROVIDER_THROTTLED, SCOPE_MISSING,
+                       AmbiguousOutcome, CommerceContext, Guarantees, InvalidEvidence, KnownRejection, Order,
                        OrderEvidence, Product, ProductQuery, ReturnRecord, ReturnRequest, SafePreDispatchFailure,
                        VerificationUnavailable, owned, parse, verify_return)
 from ..company import ConnectorConfig
@@ -20,6 +21,38 @@ from .registry import ConnectorConfigError
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 # The connection was never established, so the request cannot have been processed.
 NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.UnsupportedProtocol)
+EXPIRED_CODES = frozenset({"token_expired", "credential_expired", "expired_token"})
+MAX_RETRY_AFTER_SECONDS = 86_400
+
+
+def _body_code(response: httpx.Response) -> str | None:
+    try:
+        code = response.json().get("code")
+    except (ValueError, AttributeError):
+        return None
+    return code if isinstance(code, str) and code else None
+
+
+def access_code(response: httpx.Response) -> str | None:
+    """The connector-access code for a 401, 403 or 429, decided by the HTTP status.
+
+    The body only tells an expired credential from a rejected one (or RFC 6750's
+    ``error_description``); it can never turn some other status into an access code.
+    """
+    if response.status_code == 429:
+        return PROVIDER_THROTTLED
+    if response.status_code == 403:
+        return SCOPE_MISSING
+    if response.status_code == 401:
+        challenge = response.headers.get("www-authenticate", "").lower()
+        return CREDENTIAL_EXPIRED if _body_code(response) in EXPIRED_CODES or "expired" in challenge else CREDENTIAL_REJECTED
+    return None
+
+
+def retry_after(response: httpx.Response) -> int | None:
+    """Retry-After in whole seconds, when it is a plain bounded number; HTTP dates are ignored."""
+    value = response.headers.get("retry-after", "").strip()
+    return min(int(value), MAX_RETRY_AFTER_SECONDS) if value.isdigit() else None
 
 
 class HttpCommerceConnector:
@@ -60,7 +93,8 @@ class HttpCommerceConnector:
         if response.status_code == 404:
             return None
         if response.status_code != 200:
-            raise VerificationUnavailable(f"{self.provider} read returned HTTP {response.status_code}")
+            raise VerificationUnavailable(f"{self.provider} read returned HTTP {response.status_code}",
+                                          code=access_code(response), retry_after_seconds=retry_after(response))
         try:
             body = response.json()
         except ValueError as exc:
@@ -116,12 +150,13 @@ class HttpCommerceConnector:
             except ValueError as exc:
                 raise InvalidEvidence(f"{self.provider} returned non-JSON evidence") from exc
         if 400 <= response.status_code < 500 and response.status_code != 408:
-            code = "provider_rejected"
-            try:
-                code = str(response.json().get("code") or code)
-            except (ValueError, AttributeError):
-                pass
-            raise KnownRejection(f"{self.provider} rejected the return (HTTP {response.status_code})", code=code)
+            # A 429 was not processed, but the write is still not resent: the intent fails and says why.
+            code = access_code(response)
+            if code is None:
+                body = _body_code(response)
+                code = body if body and body not in ACCESS_CODES else "provider_rejected"
+            raise KnownRejection(f"{self.provider} rejected the return (HTTP {response.status_code})", code=code,
+                                 retry_after_seconds=retry_after(response))
         raise AmbiguousOutcome(f"{self.provider} returned HTTP {response.status_code}; outcome unknown")
 
     def find_return(self, ctx: CommerceContext, operation_key: str) -> ReturnRecord | None:

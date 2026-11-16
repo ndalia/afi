@@ -1,0 +1,13 @@
+{
+  "_comment": "Responses when the company's system refuses the connector. Reads fail at POST /v1/intents with HTTP 503; writes fail the intent after approval. No credential is ever echoed. See docs/commerce-connectors.md#connector-access-errors.",
+  "read_refused": {
+    "authorization_required": {"status": 503, "body": {"detail": {"code": "authorization_required", "message": "The company's connector credential was rejected; the company must reconnect the account"}}},
+    "reauthorization_required": {"status": 503, "body": {"detail": {"code": "reauthorization_required", "message": "The company's connector credential has expired; the company must reauthorize the account"}}},
+    "insufficient_scope": {"status": 503, "body": {"detail": {"code": "insufficient_scope", "message": "The company's connector credential is not permitted this call; the company must grant the scope"}}},
+    "provider_throttled": {"status": 503, "headers": {"Retry-After": "30"}, "body": {"detail": {"code": "provider_throttled", "message": "The company's system is throttling requests and processed nothing; try again later"}}}
+  },
+  "write_refused": {
+    "insufficient_scope": {"status": "failed", "error": {"code": "insufficient_scope", "message": "The company's connector credential is not permitted this call; the company must grant the scope; the return was not created and is not resent"}},
+    "provider_throttled": {"status": "failed", "error": {"code": "provider_throttled", "message": "The company's system is throttling requests and processed nothing; try again later; the return was not created and is not resent"}, "event": {"type": "operation.failed", "data": {"code": "provider_throttled", "retry_after_seconds": 30}}}
+  }
+}

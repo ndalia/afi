@@ -58,6 +58,9 @@ class Worker:
                                    policy=self.policy, retry_after_seconds=result.retry_after_seconds)
         if decision.event is Event.PROVIDER_ACCEPTED:
             decision = Decision(decision.event, retry_in_seconds=0)
+        elif decision.event is Event.PROVIDER_REJECTED and result.error_class:
+            # Recorded so the intent can say why (credential, scope, throttling); the row is still not resent.
+            decision = Decision(decision.event, reason=result.error_class)
         fields = {"provider_ref": result.provider_ref or operation.provider_ref}
         if decision.event is Event.NOT_SENT:
             # Nothing reached the provider, so the settle window starts at the next dispatch.

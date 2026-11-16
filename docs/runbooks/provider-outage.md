@@ -17,5 +17,12 @@ uncertain and never retries it on its own.
 4. When the provider recovers, reconcile each uncertain intent following `reconciliation.md`.
 5. Turn writes back on: `PUT /v1/controls/writes {"writes_enabled": true}`.
 
+**Access refused, not an outage.** `authorization_required`, `reauthorization_required`,
+`insufficient_scope` or `provider_throttled` (on a read as HTTP 503, on a write as a `failed`
+intent) mean the provider answered and processed nothing. The company must reconnect, reauthorize
+or grant the missing scope, or the caller waits out `Retry-After`; then submit a new intent. None
+of these is retried by the gateway. See
+[connector access errors](../commerce-connectors.md#connector-access-errors).
+
 **Blocked.** Provider status pages, vendor escalation contacts and quota dashboards depend on
 the pilot provider choice.
