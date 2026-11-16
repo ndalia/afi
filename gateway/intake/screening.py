@@ -49,7 +49,7 @@ UNSUPPORTED = re.compile(
 
 _CUR_PREFIX = r"(?P<pre>\$|us\$|usd|€|eur|£|gbp|¥|jpy|cad|aud|inr|₹)"
 _CUR_SUFFIX = r"(?P<suf>dollars?|usd|bucks|cents?|eur|euros?|gbp|pounds?|quid|yen|jpy|cad|aud|inr|rupees?)"
-MONEY = re.compile(rf"(?:{_CUR_PREFIX}\s?(?P<a>\d+(?:[.,]\d{{1,2}})?)\s?{_CUR_SUFFIX}?|(?P<b>\d+(?:[.,]\d{{1,2}})?)\s?{_CUR_SUFFIX.replace('suf', 'suf2')})", _F)
+MONEY = re.compile(rf"(?:{_CUR_PREFIX}\s?(?P<a>\d{{1,3}}(?:,\d{{3}})+(?:\.\d{{1,2}})?(?!\d)|\d+(?:[.,]\d{{1,2}})?(?![\d,]\d))\s?{_CUR_SUFFIX}?|(?P<b>\d{{1,3}}(?:,\d{{3}})+(?:\.\d{{1,2}})?(?!\d)|\d+(?:[.,]\d{{1,2}})?(?![\d,]\d))\s?{_CUR_SUFFIX.replace('suf', 'suf2')})", _F)
 FOREIGN = re.compile(r"\b(?:in|with|using)\s+(?:euros?|eur|gbp|pounds|yen|jpy|cad|aud|inr|rupees|bitcoin|btc|crypto)\b", _F)
 _FOREIGN_UNITS = {"€": "EUR", "eur": "EUR", "euro": "EUR", "euros": "EUR", "£": "GBP", "gbp": "GBP", "pound": "GBP",
                   "pounds": "GBP", "quid": "GBP", "¥": "JPY", "jpy": "JPY", "yen": "JPY", "cad": "CAD", "aud": "AUD",
@@ -68,7 +68,8 @@ def amounts(text: str) -> list[Amount]:
     found = []
     for m in MONEY.finditer(text):
         unit = (m.group("pre") or m.group("suf") or m.group("suf2") or "").lower()
-        raw = (m.group("a") or m.group("b")).replace(",", ".")
+        raw = m.group("a") or m.group("b")
+        raw = raw.replace(",", "") if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?", raw) else raw.replace(",", ".")
         value = float(raw)
         if unit in ("cent", "cents"):
             cents, currency = int(round(value)), "USD"
