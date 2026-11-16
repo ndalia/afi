@@ -81,6 +81,23 @@ class ConnectionRecordsPostgresTests(PostgresTestCase):
                 with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                     conn.execute(statement)
 
+    def test_nul_characters_are_rejected_before_storage(self):
+        before = self.count("connection_records")
+        settings = Settings(db_path=str(self.tmp / "fixture.sqlite3"), database_url=self.app_url,
+                            migration_database_url=self.owner_url, worker_poll_seconds=0)
+        with TestClient(create_app(settings=settings)) as client:
+            existing = client.get("/v1/connections", headers=OPERATOR).json()["connections"][0]
+            bad = client.post("/v1/connections", headers=OPERATOR, json={
+                "website_id": existing["website"]["id"], "environment": "fixture",
+                "provider": "Lab\x00OMS", "base_url": "http://127.0.0.1:1",
+                "test_resources": {"customer_id": "cus_alice", "order_id": "ord_1001",
+                                   "denied_customer_id": "cus_bob"}})
+            self.assertEqual(bad.status_code, 422, bad.text)
+            bad = client.post("/v1/lab/runs", headers={**OPERATOR, "Idempotency-Key": "nul"}, json={
+                "connection_id": existing["id"], "mode": "read", "input": {"note": "a\x00b"}})
+            self.assertEqual(bad.status_code, 422, bad.text)
+        self.assertEqual(self.count("connection_records"), before)
+
     def test_rollback_is_refused_while_connections_exist(self):
         with self.assertRaisesRegex(psycopg.errors.RaiseException, "connection records exist"):
             migrate(self.owner_url, target=11)
