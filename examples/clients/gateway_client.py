@@ -597,6 +597,7 @@ def submit(args, gateway, ledger, out, body, key, revision_of=None):
         record = None  # The gateway refused it outright and stored nothing; the key is free locally.
     if record and record["fingerprint"] != fp:
         raise ClientError("local_key_conflict", f"Key {key} is recorded for a different payload ({record['fingerprint']})")
+    fresh = record is None
     if record is None:
         # A new logical request must target a published capability. A recorded one is replayed as it
         # was sent, even if discovery has changed since: the gateway answers an existing key.
@@ -611,19 +612,7 @@ def submit(args, gateway, ledger, out, body, key, revision_of=None):
         if revision_of:
             record["revision_of"] = revision_of
         ledger.put(record)  # Before sending: a lost response is then recoverable with this exact key.
-    attempts, delay = max(1, args.retries + 1), 0.5
-    for attempt in range(attempts):
-        try:
-            intent = gateway.submit(body, key)
-            break
-        except ClientError as exc:
-            if not record.get("intent_id") and definitive_rejection(exc):
-                record.update(status="rejected", error_code=exc.code)
-                ledger.put(record)
-            if exc.code != "transport_uncertain" or attempt == attempts - 1:
-                raise
-            time.sleep(delay)
-            delay = min(delay * 2, 5)
+    intent = send_once(lambda: gateway.submit(body, key), args, ledger, record, fresh)
     ledger.track(record, intent)
     if args.wait and intent["status"] in WAITING:
         intent = poll(args, gateway, ledger, intent["id"])
@@ -841,14 +830,21 @@ def agent_poll(args, gateway, ledger, request_id):
         time.sleep(pause)
 
 
-def send_once(gateway_call, args, ledger, record):
-    """Send with the recorded key; retry only an uncertain transport failure, with the same key."""
+def send_once(gateway_call, args, ledger, record, fresh):
+    """Send with the recorded key; retry only an uncertain transport failure, with the same key.
+
+    A refusal proves nothing was accepted only for the first send of a key created by this command.
+    After any uncertain send, in this command or an earlier one, the key stays unresolved.
+    """
     attempts, delay = max(1, args.retries + 1), 0.5
     for attempt in range(attempts):
         try:
             return gateway_call()
         except ClientError as exc:
-            if not record.get("intent_id") and definitive_rejection(exc):
+            if exc.code == "transport_uncertain" and record.get("status") == "rejected":
+                record["status"] = "sending"
+                ledger.put(record)
+            elif fresh and attempt == 0 and not record.get("intent_id") and definitive_rejection(exc):
                 record.update(status="rejected", error_code=exc.code)
                 ledger.put(record)
             if exc.code != "transport_uncertain" or attempt == attempts - 1:
@@ -863,11 +859,12 @@ def agent_record(ledger, gateway, key, fp, kind, body, **extra):
         record = None
     if record and record["fingerprint"] != fp:
         raise ClientError("local_key_conflict", f"Key {key} is recorded for a different payload ({record['fingerprint']})")
+    fresh = record is None
     if record is None:
         record = {"gateway": gateway.origin, "key": key, "fingerprint": fp, "capability": kind, "request": body,
                   "status": "sending", "intent_id": None, "created_at": now(), **extra}
         ledger.put(record)
-    return record
+    return record, fresh
 
 
 def finish_agent(args, gateway, ledger, out, record, view):
@@ -886,8 +883,8 @@ def cmd_agent_submit(args, gateway, ledger, out):
     fp = fingerprint(body)
     if ledger.get(gateway.origin, args.key) is None and body["outcome"]["kind"] == "structured":
         validate_agent_request(body, published(gateway.capabilities()))
-    record = agent_record(ledger, gateway, args.key, fp, "company-agent", body)
-    view = send_once(lambda: gateway.agent_submit(body, args.key), args, ledger, record)
+    record, fresh = agent_record(ledger, gateway, args.key, fp, "company-agent", body)
+    view = send_once(lambda: gateway.agent_submit(body, args.key), args, ledger, record, fresh)
     return finish_agent(args, gateway, ledger, out, record, view)
 
 
@@ -909,9 +906,9 @@ def cmd_agent_continue(args, gateway, ledger, out):
         raise ClientError("needs_input", "Still missing: " + ", ".join(absent) + ". Ask the customer; the client "
                           "never guesses an order, customer or consent.", extra={"missing_fields": absent})
     body = {"revision": clarification["revision"], "answers": values}
-    record = agent_record(ledger, gateway, args.key, fingerprint({"request": args.request_id, **body}),
-                          "company-agent-continuation", body, continues=args.request_id)
-    view = send_once(lambda: gateway.agent_continue(args.request_id, body, args.key), args, ledger, record)
+    record, fresh = agent_record(ledger, gateway, args.key, fingerprint({"request": args.request_id, **body}),
+                                 "company-agent-continuation", body, continues=args.request_id)
+    view = send_once(lambda: gateway.agent_continue(args.request_id, body, args.key), args, ledger, record, fresh)
     return finish_agent(args, gateway, ledger, out, record, view)
 
 
