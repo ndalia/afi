@@ -1,7 +1,11 @@
 from copy import deepcopy
 from unittest import TestCase
 
-from gateway.receipts import build_receipt
+from pydantic import ValidationError
+
+from gateway.engine import PREFLIGHT_DENIALS, UNRESOLVED
+from gateway.models import OperationReceipt
+from gateway.receipts import APPROVAL_DENIALS, POLICY_REASONS, build_receipt
 
 
 class ReceiptBuilderTests(TestCase):
@@ -19,6 +23,7 @@ class ReceiptBuilderTests(TestCase):
         before = deepcopy(self.doc)
         receipt = build_receipt(self.doc, self.events, None, "mock")
         self.assertEqual(self.doc, before)
+        self.assertEqual(OperationReceipt.model_validate(receipt).model_dump(), receipt)
         return receipt
 
     def test_approved_verified_return(self):
@@ -36,6 +41,9 @@ class ReceiptBuilderTests(TestCase):
         receipt = self.build()
         self.assertEqual(receipt["operator_decision"]["status"], "denied")
         self.assertEqual(receipt["authorization"]["decision"], "allowed")
+        self.assertEqual(receipt["authorization"]["policy_decision"], "allowed")
+        self.assertIsNone(receipt["authorization"]["policy_code"])
+        self.assertEqual(receipt["headline"], "The business operator declined this plan.")
         self.assertEqual(receipt["outcome"], "denied")
 
     def test_policy_denied_return(self):
@@ -69,3 +77,66 @@ class ReceiptBuilderTests(TestCase):
         receipt = build_receipt(self.doc, self.events, None, "live")
         self.assertFalse(receipt["simulated"])
         self.assertIsNone(receipt["simulated_notice"])
+
+    def test_approval_lifecycle_denials_preserve_original_policy_decision(self):
+        statuses = {
+            "approval_expired": "expired",
+            "plan_changed": "invalidated",
+            "policy_changed": "stale",
+            "approval_mismatch": "approved",
+        }
+        for code, status in statuses.items():
+            with self.subTest(code=code):
+                self.doc.update(status="denied", receipt=None, approval={"status": status})
+                events = self.events + [{
+                    "type": "policy.denied",
+                    "created_at": "2026-01-02",
+                    "data": {"code": code, "message": "Engine fallback"},
+                }]
+                receipt = build_receipt(self.doc, events, None, "mock")
+                self.assertEqual(receipt["authorization"]["policy_decision"], "allowed")
+                self.assertIsNone(receipt["authorization"]["policy_code"])
+                self.assertEqual(receipt["operator_decision"]["status"], status)
+                self.assertEqual(receipt["headline"], POLICY_REASONS[code] + ".")
+                self.assertEqual(receipt["timeline"][-1]["sentence"], POLICY_REASONS[code] + ".")
+
+    def test_all_engine_denials_have_plain_reasons(self):
+        codes = set(PREFLIGHT_DENIALS) | {UNRESOLVED[0], "operator_denied", "plan_changed", "connector_unavailable"}
+        self.assertEqual(set(POLICY_REASONS), codes)
+        for code in codes - APPROVAL_DENIALS:
+            with self.subTest(code=code):
+                self.doc.update(status="denied", receipt=None, plan=None, approval=None)
+                events = self.events[:1] + [{
+                    "type": "policy.denied",
+                    "created_at": "2026-01-02",
+                    "data": {"code": code, "message": "Engine fallback"},
+                }]
+                receipt = build_receipt(self.doc, events, None, "mock")
+                self.assertEqual(receipt["authorization"]["policy_decision"], "denied")
+                self.assertEqual(receipt["authorization"]["policy_code"], code)
+                self.assertEqual(receipt["headline"], POLICY_REASONS[code] + ".")
+                self.assertEqual(receipt["timeline"][-1]["sentence"], POLICY_REASONS[code] + ".")
+
+    def test_typed_receipt_rejects_invalid_nested_fields(self):
+        receipt = self.build()
+        for section, field, value in [
+            ("business", "tenant_id", 123),
+            ("requested_by", "principal_id", None),
+            ("authorization", "decision", "maybe"),
+            ("operator_decision", "status", "unknown"),
+            ("company_confirmation", "status", "success"),
+        ]:
+            with self.subTest(section=section, field=field):
+                invalid = deepcopy(receipt)
+                invalid[section][field] = value
+                with self.assertRaises(ValidationError):
+                    OperationReceipt.model_validate(invalid)
+        receipt["authorization"]["terms"]["fee_cents"] = "free"
+        with self.assertRaises(ValidationError):
+            OperationReceipt.model_validate(receipt)
+
+    def test_typed_receipt_rejects_unknown_timeline_fields(self):
+        receipt = self.build()
+        receipt["timeline"][0]["unexpected"] = "value"
+        with self.assertRaises(ValidationError):
+            OperationReceipt.model_validate(receipt)

@@ -5446,9 +5446,7 @@
             "title": "Issued At"
           },
           "business": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Business"
+            "$ref": "#/components/schemas/ReceiptBusiness"
           },
           "environment": {
             "type": "string",
@@ -5491,24 +5489,16 @@
             "title": "Headline"
           },
           "requested_by": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Requested By"
+            "$ref": "#/components/schemas/ReceiptRequester"
           },
           "authorization": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Authorization"
+            "$ref": "#/components/schemas/ReceiptAuthorization"
           },
           "operator_decision": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Operator Decision"
+            "$ref": "#/components/schemas/ReceiptOperatorDecision"
           },
           "company_confirmation": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Company Confirmation"
+            "$ref": "#/components/schemas/ReceiptCompanyConfirmation"
           },
           "unresolved": {
             "items": {
@@ -5519,10 +5509,7 @@
           },
           "timeline": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/ReceiptTimelineEntry"
             },
             "type": "array",
             "title": "Timeline"
@@ -6285,6 +6272,330 @@
           "as_of"
         ],
         "title": "ReadReceipt"
+      },
+      "ReceiptAuthorization": {
+        "properties": {
+          "grant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Id"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allowed",
+              "denied",
+              "not_evaluated"
+            ],
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          },
+          "policy_decision": {
+            "type": "string",
+            "enum": [
+              "allowed",
+              "denied",
+              "not_evaluated"
+            ],
+            "title": "Policy Decision"
+          },
+          "policy_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Code"
+          },
+          "policy_reason": {
+            "type": "string",
+            "title": "Policy Reason"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "grant_id",
+          "scope",
+          "decision",
+          "reason",
+          "policy_version",
+          "policy_decision",
+          "policy_code",
+          "policy_reason",
+          "terms"
+        ],
+        "title": "ReceiptAuthorization"
+      },
+      "ReceiptBusiness": {
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "display_name"
+        ],
+        "title": "ReceiptBusiness"
+      },
+      "ReceiptCompanyConfirmation": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "authoritative_read",
+              "cached_read",
+              "not_confirmed"
+            ],
+            "title": "Status"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "return_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Id"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "operation_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "provider",
+          "return_id",
+          "verified_at",
+          "as_of",
+          "operation_id",
+          "operation_state"
+        ],
+        "title": "ReceiptCompanyConfirmation"
+      },
+      "ReceiptOperatorDecision": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_required",
+              "pending",
+              "approved",
+              "denied",
+              "expired",
+              "stale",
+              "invalidated"
+            ],
+            "title": "Status"
+          },
+          "operator_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Id"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "operator_id",
+          "at"
+        ],
+        "title": "ReceiptOperatorDecision"
+      },
+      "ReceiptRequester": {
+        "properties": {
+          "principal_id": {
+            "type": "string",
+            "title": "Principal Id"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "principal_id",
+          "customer_id",
+          "at"
+        ],
+        "title": "ReceiptRequester"
+      },
+      "ReceiptTerms": {
+        "properties": {
+          "fee_cents": {
+            "type": "integer",
+            "title": "Fee Cents"
+          },
+          "currency": {
+            "type": "string",
+            "const": "USD",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fee_cents",
+          "currency"
+        ],
+        "title": "ReceiptTerms"
+      },
+      "ReceiptTimelineEntry": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "title": "At"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "at",
+          "sentence",
+          "type"
+        ],
+        "title": "ReceiptTimelineEntry"
       },
       "RequiredConnection": {
         "properties": {

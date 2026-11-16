@@ -21,8 +21,6 @@ from .connections.routes import build_router as connection_router
 from .connlab.service import LabService
 from .db import SqliteEngineStore, Store
 from .engine import Engine, api_error
-from .receipts import load_receipt
-from .models import OperationReceipt
 from .identity import OperatorContext, OperatorPermission
 from .identity.http import permission_error, require_permission, session_view
 from .intake import IntakeService, resolve as resolve_planner
@@ -36,8 +34,9 @@ from .agent.wiring import company_agent_router
 from .knowledge import KnowledgeService, knowledge_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
-                     WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
+                     WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate, OperationReceipt)
 from .observability import RequestContext, configure_logging
+from .receipts import load_receipt
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Investigation stays available when writes are paused: reconcile only reads the provider.

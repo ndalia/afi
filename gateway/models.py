@@ -90,6 +90,56 @@ class ReadReceipt(StrictModel):
     as_of: str
 
 
+class ReceiptBusiness(StrictModel):
+    tenant_id: str
+    display_name: str
+
+
+class ReceiptRequester(StrictModel):
+    principal_id: str
+    customer_id: str | None
+    at: str
+
+
+class ReceiptTerms(StrictModel):
+    fee_cents: int
+    currency: Literal["USD"]
+
+
+class ReceiptAuthorization(StrictModel):
+    grant_id: str | None
+    scope: str
+    decision: Literal["allowed", "denied", "not_evaluated"]
+    reason: str
+    policy_version: int | None
+    policy_decision: Literal["allowed", "denied", "not_evaluated"]
+    policy_code: str | None
+    policy_reason: str
+    terms: ReceiptTerms | None
+
+
+class ReceiptOperatorDecision(StrictModel):
+    status: Literal["not_required", "pending", "approved", "denied", "expired", "stale", "invalidated"]
+    operator_id: str | None
+    at: str | None
+
+
+class ReceiptCompanyConfirmation(StrictModel):
+    status: Literal["verified", "authoritative_read", "cached_read", "not_confirmed"]
+    provider: str | None
+    return_id: str | None
+    verified_at: str | None
+    as_of: str | None
+    operation_id: str | None
+    operation_state: str | None
+
+
+class ReceiptTimelineEntry(StrictModel):
+    at: str
+    sentence: str
+    type: str
+
+
 class OperationReceipt(StrictModel):
     version: Literal["operation-receipt/v1"]
     id: str
@@ -97,18 +147,18 @@ class OperationReceipt(StrictModel):
     capability: str
     title: str
     issued_at: str
-    business: dict[str, Any]
+    business: ReceiptBusiness
     environment: Literal["mock", "sandbox", "live"]
     simulated: bool
     simulated_notice: str | None
     outcome: Literal["completed", "denied", "unresolved", "awaiting_approval", "needs_input", "failed"]
     headline: str
-    requested_by: dict[str, Any]
-    authorization: dict[str, Any]
-    operator_decision: dict[str, Any]
-    company_confirmation: dict[str, Any]
+    requested_by: ReceiptRequester
+    authorization: ReceiptAuthorization
+    operator_decision: ReceiptOperatorDecision
+    company_confirmation: ReceiptCompanyConfirmation
     unresolved: list[str]
-    timeline: list[dict[str, str]]
+    timeline: list[ReceiptTimelineEntry]
 
 
 class WriteReceipt(StrictModel):
