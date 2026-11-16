@@ -6,6 +6,7 @@ crash replays the same intent instead of dispatching again. Authorization, appro
 durable operations, reconciliation and verification stay in the engine: this is not a second
 orchestrator. HTTP and protocol adapters call this service and nothing else.
 """
+from contextlib import contextmanager
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -98,7 +99,7 @@ class CompanyAgent:
 
     def continue_(self, actor, request_id: str, body: AgentContinuation, key: str) -> AgentRequestView:
         body_hash = _digest(body.model_dump(mode="json"))
-        with self._lock(request_id):
+        with self._lock(actor, request_id):
             doc = self._load(actor, request_id)
             prior = self.store.continuation(actor, request_id, key)
             if prior is not None:
@@ -134,7 +135,7 @@ class CompanyAgent:
             return self._advance_and_save(actor, doc)
 
     def cancel(self, actor, request_id: str, body: CancelRequest) -> AgentRequestView:
-        with self._lock(request_id):
+        with self._lock(actor, request_id):
             doc = self._load(actor, request_id)
             if doc["status"] == "cancelled" and body.revision == doc["revision"]:
                 return self._view(doc)
@@ -173,7 +174,7 @@ class CompanyAgent:
     # ---- sequencing --------------------------------------------------------------------
 
     def _run(self, actor, request_id):
-        with self._lock(request_id):
+        with self._lock(actor, request_id):
             return self._advance_and_save(actor, self._load(actor, request_id))
 
     def _advance_and_save(self, actor, doc):
@@ -584,9 +585,12 @@ class CompanyAgent:
         doc["updated_at"] = self._now()
         self.store.save(actor, doc)
 
-    def _lock(self, request_id):
+    @contextmanager
+    def _lock(self, actor, request_id):
         with self._guard:
-            return self._locks[request_id]
+            local = self._locks[request_id]
+        with local, self.store.request_lock(actor, request_id):
+            yield
 
     def _now(self) -> str:
         return self.clock().isoformat()

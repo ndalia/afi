@@ -270,11 +270,12 @@ query filters by tenant and principal (and customer on read). No migration in wa
 
 ## Follow-ups
 
-* **Bot 03 (PostgreSQL):** `agent_requests (id PK, tenant_id, principal_id, customer_id,
-  request_key, request_hash, document jsonb, created_at, updated_at, UNIQUE (tenant_id,
-  principal_id, request_key))` and `agent_continuations (tenant_id, principal_id, request_id,
-  continuation_key, request_hash, revision, created_at, PK (tenant_id, principal_id,
-  request_id, continuation_key))`, plus a row lock in place of the in-process per-request lock.
+* **Bot 03 (PostgreSQL, done):** migration `0010` adds `agent_requests` (PK `(tenant_id, id)`,
+  `UNIQUE (tenant_id, principal_id, request_key)`, `document jsonb`) and `agent_continuations`
+  (PK `(tenant_id, principal_id, request_id, continuation_key)`), both under tenant RLS.
+  `gateway/agent/postgres.py` stores requests there when `GATEWAY_DATABASE_URL` is set, and a
+  transaction-scoped advisory lock per request serializes changes across gateway processes in
+  addition to the in-process per-request lock.
 * **Bot 02 (done):** the customer-withdrawal transition `Engine.withdraw(actor, intent_id)`,
   allowed for the intent's own agent principal only while `pending_approval`, setting the approval
   to `withdrawn` and the intent to `denied` with `customer_withdrew`. Cancel uses it to stop a write

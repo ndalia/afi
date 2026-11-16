@@ -45,6 +45,10 @@ Connections published at runtime (`gateway/connections`) bind connectors that no
 - If registration fails, the tenant's connectors are unavailable (fail closed), so nothing is written without a registered version.
 - Rolling `0009` back is refused while any runtime version exists.
 
+## Company-agent requests and intake decisions (`0010`, `0011`)
+
+In PostgreSQL mode the company-agent runtime keeps its requests in `agent_requests` and its continuation keys in `agent_continuations` (`gateway/agent/postgres.py`), and planner decision records go to `intake_decisions` (`PostgresDecisionLog`). All three are tenant-scoped under row-level security. Request identity columns are immutable, continuation and decision rows are append-only, and nothing is deleted. Changes to one request are serialized across processes with `pg_advisory_xact_lock` on a connection from a separate small pool. Rolling back either migration is refused while its tables hold rows.
+
 ## Privileges and tenant isolation
 
 - The migration/owner role owns every table. It provisions tenants and registers workflow/connector versions through `gateway/persistence/admin.py`. The application never connects as this role, because table owners bypass row-level security.

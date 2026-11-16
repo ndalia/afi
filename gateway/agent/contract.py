@@ -17,7 +17,7 @@ Trust rules the shapes encode:
 """
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gateway.knowledge.schemas import Citation, KnowledgeContext, RetrievalRequest, SourceRevisionRef
 from gateway.models import IntentRequest
@@ -122,7 +122,26 @@ class NaturalLanguageOutcome(_Strict):
 Outcome = Annotated[StructuredOutcome | NaturalLanguageOutcome, Field(discriminator="kind")]
 
 
-class AgentRequest(_Strict):
+def _has_nul(value: Any) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_has_nul(k) or _has_nul(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(_has_nul(v) for v in value)
+    return False
+
+
+class _Input(_Strict):
+    @model_validator(mode="after")
+    def _reject_nul(self):
+        # Stored as JSON on both backends; PostgreSQL jsonb cannot hold U+0000.
+        if _has_nul(self.model_dump()):
+            raise ValueError("text must not contain NUL characters")
+        return self
+
+
+class AgentRequest(_Input):
     """``POST /v1/agent/requests`` with ``Idempotency-Key: <request key>``.
 
     The request key is scoped to (tenant, authenticated principal). Reusing it with the same
@@ -133,7 +152,7 @@ class AgentRequest(_Strict):
     note: str | None = Field(default=None, max_length=500, description="Inert context; never an instruction")
 
 
-class AgentContinuation(_Strict):
+class AgentContinuation(_Input):
     """``POST /v1/agent/requests/{id}/continuations`` with its own ``Idempotency-Key``.
 
     Answers a ``needs_input`` clarification. ``revision`` must equal the request's current
