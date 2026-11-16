@@ -534,11 +534,21 @@ def unresolved_conflict(ledger, origin, body, key):
     return None
 
 
+def definitive_rejection(exc):
+    """The gateway answered and created nothing (or nothing was sent). Unknown 5xx stays uncertain."""
+    if exc.code == "transport_failed":
+        return True
+    return exc.status is not None and (400 <= exc.status < 500 or exc.code in NEXT_STEPS) \
+        and exc.code not in {"transport_uncertain", "unexpected_response"}
+
+
 def submit(args, gateway, ledger, out, body, key, revision_of=None):
     check_key(key)
     body = validate_request(body)
     fp = fingerprint(body)
     record = ledger.get(gateway.origin, key)
+    if record and record["fingerprint"] != fp and record.get("status") == "rejected" and not record.get("intent_id"):
+        record = None  # The gateway refused it outright and stored nothing; the key is free locally.
     if record and record["fingerprint"] != fp:
         raise ClientError("local_key_conflict", f"Key {key} is recorded for a different payload ({record['fingerprint']})")
     if record is None:
@@ -561,6 +571,9 @@ def submit(args, gateway, ledger, out, body, key, revision_of=None):
             intent = gateway.submit(body, key)
             break
         except ClientError as exc:
+            if not record.get("intent_id") and definitive_rejection(exc):
+                record.update(status="rejected", error_code=exc.code)
+                ledger.put(record)
             if exc.code != "transport_uncertain" or attempt == attempts - 1:
                 raise
             time.sleep(delay)
