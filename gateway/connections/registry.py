@@ -47,6 +47,8 @@ class ConnectionRegistry(ConnectorRegistry):
         self._cache: dict[str, tuple[str, TenantConnectors]] = {}
         self._instances: dict[tuple, HttpCommerceConnector] = {}
         self._lock = threading.Lock()
+        # Set by the PostgreSQL engine store: records the versions runtime bindings pin (migration 0009).
+        self.version_registrar: Callable[[str, list[dict]], None] | None = None
 
     def _base(self, tenant_id: str) -> TenantConnectors | None:
         try:
@@ -75,10 +77,31 @@ class ConnectionRegistry(ConnectorRegistry):
         with self._lock:
             cached = self._cache.get(tenant_id)
             if cached and cached[0] == signature:
-                return cached[1]
-            bound = self._overlay(tenant_id, base, entries)
-            self._cache[tenant_id] = (signature, bound)
-            return bound
+                bound = cached[1]
+            else:
+                bound = self._overlay(tenant_id, base, entries)
+                self._cache[tenant_id] = (signature, bound)
+        self._register_versions(tenant_id, bound, entries)
+        return bound
+
+    def _register_versions(self, tenant_id: str, bound: TenantConnectors, entries: list[dict]) -> None:
+        """Register the version each runtime write binding pins before the engine can pin it on an operation.
+
+        The pin holds connector ids and fingerprints only, so a change of connection state or health
+        maps to the same immutable version.
+        """
+        if self.version_registrar is None:
+            return
+        runtime = {entry["doc"]["id"] for entry in entries}
+        pins = [bound.pin(capability) for capability in sorted(bound.capabilities)
+                if "write" in CAPABILITY_ROLES[capability] and bound.available(capability)
+                and bound.binding(capability, "write") in runtime]
+        if not pins:
+            return
+        try:
+            self.version_registrar(tenant_id, pins)
+        except Exception as exc:
+            raise ConnectorUnavailable(f"{tenant_id}: runtime connector versions could not be registered") from exc
 
     def _overlay(self, tenant_id: str, base: TenantConnectors | None, entries: list[dict]) -> TenantConnectors:
         descriptors = dict(base.descriptors) if base else {}

@@ -35,6 +35,16 @@ make provision-demo-grants TENANT=maison_demo                      # same, actor
 - The output is a JSON summary of grant ids and the audit event id. It never includes the database URL or a credential.
 - The grants use the demo's labelled ids (`grant_demo_*`) and are tied to the demo agent keys, so they are fixtures, not real customer consent. Revoke them like any other grant. The SQLite demo needs no provisioning: it uses the built-in demo grants.
 
+## Runtime connector versions (`0009`)
+
+Connections published at runtime (`gateway/connections`) bind connectors that no company profile declares, so startup provisioning cannot register their versions. When the connector overlay binds a published write capability, `ConnectionRegistry` registers the exact pin (connector ids, contract version, fingerprints) through `PostgresEngineStore.register_runtime_versions`, before the engine can pin it on an operation:
+
+- Row: `connector_versions (ref, digest, source = 'runtime', tenant_id, pin)`, with `ref = 'pin:' || digest`. Provisioned rows keep `source = 'provisioned'`.
+- The application role may only insert `runtime` rows for the tenant its transaction is bound to (row-level security). It cannot update or delete any row, and `connector_versions_immutable` refuses updates from every role.
+- The pin holds no connection state, so a connection that degrades, recovers or is re-checked maps to the same version, and an accepted operation's `connector_version` never changes. A different account or settings change the fingerprint, which is a new version that needs a new publish.
+- If registration fails, the tenant's connectors are unavailable (fail closed), so nothing is written without a registered version.
+- Rolling `0009` back is refused while any runtime version exists.
+
 ## Privileges and tenant isolation
 
 - The migration/owner role owns every table. It provisions tenants and registers workflow/connector versions through `gateway/persistence/admin.py`. The application never connects as this role, because table owners bypass row-level security.

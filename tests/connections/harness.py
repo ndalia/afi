@@ -45,7 +45,7 @@ class SharedTransport(httpx.BaseTransport):
 
 
 class LabHarness:
-    def __init__(self):
+    def __init__(self, **settings):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         secrets = root / "secrets.json"
@@ -64,7 +64,7 @@ class LabHarness:
         self.app = create_app(settings=Settings(db_path=str(root / "gateway.db"), log_access=False,
                                                 connection_fixture_secrets=str(secrets),
                                                 website_egress="slice_a_fixture",
-                                                website_fixture_origins=(self.site.origin,)))
+                                                website_fixture_origins=(self.site.origin,), **settings))
         factory = lambda: SharedTransport(self.provider)  # noqa: E731
         self.app.state.connections.transport_factory = factory
         self.app.state.registry.transport_factory = factory
