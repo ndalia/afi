@@ -2,7 +2,7 @@
 
 This document explains the runnable starter and the intended production evolution. The product requirements are in `prd.md`. The starter is a deterministic business workflow service. It contains no language-model planner and does not run an autonomous agent.
 
-**Expanded target architecture:** [Company agent behind MCP](company-agent-platform.md) defines the company-side runtime and all six product pillars; [website connections and testing](website-integrations.md) defines integration onboarding, connection readiness, capability bindings, and the lab. These supersede the narrower future-feature sequencing below, while the starter implementation description remains accurate. MCP is a core inbound interface; REST and MCP call the same authorized service. A bounded planner coordinates typed capabilities, while deterministic policy, approval, execution, and verification enforce authority. Website discovery, credentials, and published capability readiness remain distinct.
+**Expanded target architecture:** [Company agent behind an inbound agent protocol](company-agent-platform.md) defines the company-side runtime and all six product pillars; [website connections and testing](website-integrations.md) defines integration onboarding, connection readiness, capability bindings, and the lab. These supersede the narrower future-feature sequencing below, while the starter implementation description remains accurate. An inbound agent protocol is a core interface, but none is chosen yet: MCP and A2A are both acceptable (see the [integration log](devin/integration-log.md)). Whichever adapters exist call the same authorized service as REST; the optional MCP adapter is off by default. A bounded planner coordinates typed capabilities, while deterministic policy, approval, execution, and verification enforce authority. Website discovery, credentials, and published capability readiness remain distinct.
 
 ## 1 System boundary
 
@@ -119,7 +119,9 @@ A worker claims an operation using a durable lease or workflow task. It never tr
 
 ## 8 Protocol adapters
 
-The local API is custom REST with OpenAPI. It must not be advertised as an MCP server or A2A agent. Add either adapter only when a selected client needs it, and pin its protocol version in implementation and tests.
+The default API is REST with OpenAPI. The optional `mcp` extra now adds the official Python MCP SDK 2.3.0 Streamable HTTP adapter at `/mcp/`; see [agent integration](agent-integration.md). Its three typed tools use an in-process ASGI bridge to the same HTTP routes, preserving their authentication, permissions, limits, ledger and verifier. Every protocol message authenticates independently; operator credentials are refused. The endpoint is stateless and retains the SDK's localhost Host/Origin checks. The parent application starts/stops the MCP session manager in its lifespan. A2A is not implemented.
+
+MCP transport support does not establish production identity or a model-driven company-agent runtime. The application still refuses non-demo mode. The customer token is forwarded only to the internal authorized AFI route, never to a provider connector. MCP request IDs are correlated with the existing persisted intent events through the HTTP request ID.
 
 An MCP adapter can present a small set of business capabilities as tools while using the same engine. It must implement the protocol's authentication and transport requirements, including protected-resource discovery where applicable, audience validation, and separate downstream credentials. See [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) and [MCP security guidance](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices).
 

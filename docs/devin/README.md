@@ -38,7 +38,7 @@ These are workstreams, not a requirement to pay for 17 concurrent sessions. With
 
 Use an independently running fixture website/API. Enter URL, inspect evidence, select an implemented adapter, connect a test account, run checks, publish a reviewed capability, perform a read, preview a write with zero effects, approve/execute, verify provider state, replay without another effect, export report. Bots 01/11/12/06 own delivery; 08 verifies. Credentials for a real merchant are not needed for this slice.
 
-### Slice B — A company agent works behind MCP
+### Slice B — A company agent works behind an inbound agent protocol (MCP or A2A, not yet chosen)
 
 An independent MCP client discovers company capabilities, asks for an outcome, receives grounded knowledge/clarification, submits a completed request, waits for approval/execution, and retrieves a verified receipt. Bots 09/10/13/14 integrate with the same execution service. Show the whole journey, not separate disconnected demos.
 
