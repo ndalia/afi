@@ -250,7 +250,7 @@ here first. Removing or retyping a field means `company-agent/v2`. Responses alw
   last, so `partial` arises only for planners that put reads after a write (rejected today).
 * **Cancel** is accepted while no step is in flight (`needs_input`, `planning`, between
   steps). With a write awaiting approval it returns `409 not_cancellable`: the engine has no
-  customer-withdrawal transition (see the engine change request below).
+  customer-withdrawal transition (deferred to a later bot 02 PR; see Follow-ups).
 * **`queued`** is reserved for the PostgreSQL outbox mode; the inline SQLite demo goes
   straight from `running` to the engine result.
 * **Budgets:** `provider_calls` counts engine dispatches (`Engine.create`), not status reads;
@@ -269,7 +269,7 @@ query filters by tenant and principal (and customer on read). No migration in wa
   principal_id, request_key))` and `agent_continuations (tenant_id, principal_id, request_id,
   continuation_key, request_hash, revision, created_at, PK (tenant_id, principal_id,
   request_id, continuation_key))`, plus a row lock in place of the in-process per-request lock.
-* **Bot 00 (engine change, not made here):** a customer-withdrawal transition,
+* **Bot 02 (engine change, deferred to a later PR; not made here):** a customer-withdrawal transition,
   `Engine.withdraw(actor, intent_id)`, allowed for the intent's own agent principal only
   while `pending_approval`, setting the approval to `withdrawn` and the intent to `denied`
   with `customer_withdrew`. With it, cancel can also stop a write that awaits approval.
@@ -277,7 +277,8 @@ query filters by tenant and principal (and customer on read). No migration in wa
   pattern; no direct service or engine calls.
 * **Bot 10:** set `CompanyAgent.planner` (constructor `planner=`) to the configured planner;
   the fixture stays the default.
-* **Bot 13:** pass `knowledge=` with a `KnowledgeSource`; the fixture stays the default.
+* **Bot 13:** nothing to wire: the runtime calls `app.state.knowledge.context` (#62) and falls back to
+  the fixture only when no knowledge service is configured.
 
 ## Run it
 
