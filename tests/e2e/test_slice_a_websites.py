@@ -544,7 +544,14 @@ class ConnectionLabTests(LabCase):
     def test_a_connection_change_after_preview_makes_execute_stale_without_effect(self):
         conn = self.ready()
         preview = self.preview(conn)
-        self.call("PATCH", f"/v1/connections/{conn['id']}", {"expected_revision": conn["revision"], "timeout_ms": 900})
+        changed = self.call("PATCH", f"/v1/connections/{conn['id']}", {"expected_revision": conn["revision"],
+                                                                       "timeout_ms": 900}).json()
+        unpublished = self.lab(connection_id=conn["id"], mode="execute", preview_run_id=preview["id"],
+                               plan_hash=preview["plan_hash"], ok=(409,))
+        self.assertEqual(unpublished.json()["detail"]["code"], "capability_not_enabled")  # out of service until re-checked
+        conn = self.check(changed)["connection"]
+        for capability in ("orders.track", "returns.create"):
+            conn = self.publish(conn, capability)
         stale = self.lab(connection_id=conn["id"], mode="execute", preview_run_id=preview["id"],
                          plan_hash=preview["plan_hash"], ok=(409,))
         self.assertEqual(stale.json()["detail"]["code"], "stale_binding_revision")
