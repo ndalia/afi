@@ -62,8 +62,9 @@ Unknown names, `public` with origins, and non-loopback or non-HTTP origins all s
 
 - Per tenant: at most 2 queued or running inspections, and at most 30 inspection requests per rolling hour. Over either limit the response is `429 inspection_limit_reached` with `Retry-After`.
 - Two worker threads run inspections.
-- The `websites` and `website_inspections` tables are created by `WebsiteService` in the gateway's SQLite file; `gateway/db.py` is unchanged.
-- Jobs that are queued or running when the process stops are marked `interrupted` on the next start and are never resumed silently.
+- Storage is a tenant-scoped repository. In the default demo, `SqliteWebsiteRepository` (`gateway/websites/repository.py`) creates the `websites` and `website_inspections` tables in the gateway's SQLite file. With `GATEWAY_DATABASE_URL`, `PostgresWebsiteRepository` (`gateway/websites/postgres.py`) uses the ledger tables from migration `0008`, under row-level security bound to the actor's tenant. SQLite website records are demo-only and are not copied into PostgreSQL.
+- On PostgreSQL the limits hold across gateway processes: each tenant's check runs under a transaction-scoped advisory lock, so two processes cannot both take the last slot. Inspections are ordered by a database sequence assigned under that lock, so an older job that finishes late in any process does not replace a newer request's status. Website identity columns and finished inspections are immutable (triggers), and rolling `0008` back is refused while website records exist.
+- Jobs that are queued or running when the process stops are reported `interrupted` and are never resumed silently. On SQLite that happens on the next start. On PostgreSQL another process may still own the job, so each unfinished job carries a 2-minute lease (`lease_expires_at`). Once it lapses, the next limit check or read in that tenant reports the job `interrupted` and frees its slot.
 
 ## Walkthrough
 

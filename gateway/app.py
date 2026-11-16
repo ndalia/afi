@@ -130,6 +130,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         # Imported only here: the default SQLite demo needs no PostgreSQL driver.
         from .persistence.engine_store import open_engine_store
         from .persistence.operation_store import PostgresOperationStore
+        from .websites.postgres import PostgresWebsiteRepository
         from .workers.commerce import CommerceConnectors
         from .workers.worker import Worker
         try:
@@ -150,8 +151,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         worker = Worker(PostgresOperationStore(engine_store.pool), CommerceConnectors(registry), engine,
                         lambda: datetime.now(timezone.utc), owner="gateway-" + uuid4().hex[:8], budget=budget)
     try:
-        websites = WebsiteService(store, policy=EgressPolicy.named(
-            config.website_egress, config.website_fixture_origins, demo=config.demo), implemented_kinds=factories)
+        websites = WebsiteService(
+            PostgresWebsiteRepository(engine_store.pool) if config.database_url else store,
+            policy=EgressPolicy.named(config.website_egress, config.website_fixture_origins, demo=config.demo),
+            implemented_kinds=factories)
         connections.websites = InspectionWebsites(websites.lookup)
     except Exception:
         store.close()
