@@ -3,7 +3,9 @@
 Runs as the application role under row-level security: every transaction sets ``app.tenant_id`` from the
 authenticated actor. The per-tenant limit check takes a transaction-scoped advisory lock, so two gateway
 processes cannot both admit the last slot. A process does not know whether another process's job is still
-running, so unfinished jobs carry a lease; once it lapses, any process reports the job interrupted.
+running, so unfinished jobs carry a lease that the owning process renews while the job waits or runs; once
+it lapses, any process reports the job interrupted. Leases are set and compared on the database clock, so a
+gateway whose clock is skewed cannot expire another process's live jobs.
 """
 from contextlib import contextmanager
 from datetime import timezone
@@ -26,6 +28,8 @@ def _row(row):
 
 
 class PostgresWebsiteRepository:
+    leases = True
+
     def __init__(self, pool):
         self.pool = pool
 
@@ -53,14 +57,22 @@ class PostgresWebsiteTx:
     def expire(self, now, report):
         # Lock order everywhere: tenant limit lock, then website rows, then inspection rows.
         lapsed = ("SELECT id, website_id FROM website_inspections WHERE tenant_id=%s"
-                  " AND state IN ('queued', 'running') AND lease_expires_at < %s")
-        if self.conn.execute(lapsed + " LIMIT 1", (self.tenant_id, now)).fetchone() is None:
+                  " AND state IN ('queued', 'running') AND lease_expires_at < now()")
+        if self.conn.execute(lapsed + " LIMIT 1", (self.tenant_id,)).fetchone() is None:
             return
         self.lock_limits()
         self.conn.execute(f"SELECT id FROM websites WHERE tenant_id=%s AND id IN (SELECT website_id FROM ({lapsed}) l)"
-                          " ORDER BY id FOR UPDATE", (self.tenant_id, self.tenant_id, now))
-        for row in self.conn.execute(lapsed + " ORDER BY id FOR UPDATE", (self.tenant_id, now)).fetchall():
+                          " ORDER BY id FOR UPDATE", (self.tenant_id, self.tenant_id))
+        for row in self.conn.execute(lapsed + " ORDER BY id FOR UPDATE", (self.tenant_id,)).fetchall():
             self.interrupt(row["id"], row["website_id"], now, report)
+
+    def renew(self, job_ids, lease):
+        """Extend this process's unfinished jobs. A row another transaction holds is being started, finished or
+        expired right now, so it is skipped rather than waited for."""
+        self.conn.execute(
+            "UPDATE website_inspections SET lease_expires_at = now() + %s WHERE tenant_id=%s AND id IN ("
+            " SELECT id FROM website_inspections WHERE tenant_id=%s AND id = ANY(%s) AND state IN ('queued', 'running')"
+            " ORDER BY id FOR UPDATE SKIP LOCKED)", (lease, self.tenant_id, self.tenant_id, list(job_ids)))
 
     def website(self, website_id, *, for_update=False):
         return self._one("SELECT * FROM websites WHERE tenant_id=%s AND id=%s" + (" FOR UPDATE" if for_update else ""),
@@ -93,17 +105,18 @@ class PostgresWebsiteTx:
             "SELECT requested_at FROM website_inspections WHERE tenant_id=%s AND requested_at>%s ORDER BY requested_at",
             (self.tenant_id, since)).fetchall()]
 
-    def insert_inspection(self, row, lease_until):
+    def insert_inspection(self, row, lease):
         values = {**row, "tenant_id": self.tenant_id}
         self.conn.execute(f"INSERT INTO website_inspections ({', '.join(_INSPECTION_COLUMNS)}, lease_expires_at)"
-                          f" VALUES ({', '.join(['%s'] * (len(_INSPECTION_COLUMNS) + 1))})",
-                          (*(values[c] for c in _INSPECTION_COLUMNS), lease_until))
+                          f" VALUES ({', '.join(['%s'] * len(_INSPECTION_COLUMNS))}, now() + %s)",
+                          (*(values[c] for c in _INSPECTION_COLUMNS), lease))
 
-    def start(self, job_id, now, lease_until):
+    def start(self, job_id, now, lease):
+        """The running lease starts now, however long the job waited in the queue."""
         return _row(self.conn.execute(
-            "UPDATE website_inspections SET state='running', started_at=%s, lease_expires_at=%s"
+            "UPDATE website_inspections SET state='running', started_at=%s, lease_expires_at=now() + %s"
             " WHERE tenant_id=%s AND id=%s AND state='queued' RETURNING *",
-            (now, lease_until, self.tenant_id, job_id)).fetchone())
+            (now, lease, self.tenant_id, job_id)).fetchone())
 
     def complete(self, job_id, result, report, now):
         return self.conn.execute(
@@ -127,6 +140,6 @@ class PostgresWebsiteTx:
             "UPDATE website_inspections SET state='interrupted', completed_at=%s, report=%s, lease_expires_at=NULL"
             " WHERE tenant_id=%s AND id=%s AND state = ANY(%s)",
             (now, Jsonb(report), self.tenant_id, job_id, list(states))).rowcount
-        if changed:
+        if changed and self.inspections(website_id, 1)[0]["id"] == job_id:  # a newer request keeps its status
             self.set_website(website_id, status="unreachable", only_if_status=("queued", "inspecting"))
         return bool(changed)

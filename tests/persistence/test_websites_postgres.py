@@ -29,6 +29,7 @@ if psycopg is not None:
     from gateway.persistence.migrate import migrate
     from gateway.websites.postgres import PostgresWebsiteRepository
 
+SHORT_LEASE = timedelta(seconds=1)
 ROOT = Path(__file__).resolve().parents[2]
 OPERATOR = DEMO_PRINCIPALS["demo-operator-key"]
 VIEWER = DEMO_PRINCIPALS["demo-viewer-key"]
@@ -210,13 +211,18 @@ class PostgresWebsiteTest(PostgresTestCase):
         with self.owner() as conn, self.assertRaisesRegex(psycopg.errors.RaiseException, "immutable"):
             conn.execute("UPDATE website_inspections SET result = 'tampered'")
 
+    def stopped(self, **kwargs):
+        """A process that stopped renewing its jobs: a short lease and no renewal."""
+        return self.service(lease=SHORT_LEASE, renew_every=None, **kwargs)
+
     def test_a_stopped_process_jobs_expire_and_free_their_slots(self):
         release, started, fetch = self.blocking()
-        stopped = self.service(page_fetcher=fetch)
+        stopped = self.stopped(page_fetcher=fetch)
         _, view = stopped.register(OPERATOR, self.url("/marketing"), None)
         stopped.register(OPERATOR, self.url("/storefront"), None)
         self.assertTrue(started.wait(5))
-        later = self.service(clock=lambda: datetime.now(timezone.utc) + timedelta(minutes=3))
+        time.sleep(SHORT_LEASE.total_seconds() + 0.5)
+        later = self.service()
         latest = later.get(OPERATOR, view["id"])["latest_inspection"]
         self.assertEqual((latest["state"], latest["error"]["code"]), ("interrupted", "inspection_interrupted"))
         self.assertEqual(later.register(OPERATOR, self.url("/status.json"), None)[0], 202)
@@ -227,11 +233,12 @@ class PostgresWebsiteTest(PostgresTestCase):
 
     def test_polling_an_expired_job_does_not_deadlock_with_a_reinspection(self):
         release, started, fetch = self.blocking()
-        stopped = self.service(page_fetcher=fetch)
+        stopped = self.stopped(page_fetcher=fetch)
         _, view = stopped.register(OPERATOR, self.url("/marketing"), None)
         self.assertTrue(started.wait(5))
-        later_now = datetime.now(timezone.utc) + timedelta(minutes=3)
-        later = self.service(clock=lambda: later_now)
+        time.sleep(SHORT_LEASE.total_seconds() + 0.5)
+        later_now = datetime.now(timezone.utc)
+        later = self.service()
         polled, errors = [], []
         def poll():
             try:
@@ -250,6 +257,55 @@ class PostgresWebsiteTest(PostgresTestCase):
         self.assertEqual((errors, polled), ([], ["interrupted"]))
         release.set()
         stopped.wait_idle()
+
+    def test_interrupting_an_older_job_keeps_the_status_of_a_newer_running_request(self):
+        old_release, old_started, old_fetch = self.blocking()
+        new_release, new_started, new_fetch = self.blocking()
+        stopped = self.stopped(page_fetcher=old_fetch)
+        _, view = stopped.register(OPERATOR, self.url("/marketing"), None)
+        self.assertTrue(old_started.wait(5))
+        self.service(page_fetcher=new_fetch).reinspect(OPERATOR, view["id"], None)  # before the old lease lapses
+        self.assertTrue(new_started.wait(5))
+        time.sleep(SHORT_LEASE.total_seconds() + 0.5)
+        website = self.service().get(OPERATOR, view["id"])
+        self.assertEqual([i["state"] for i in website["inspections"]], ["running", "interrupted"])
+        self.assertEqual(website["status"], "inspecting")
+        new_release.set()
+        old_release.set()
+
+    def test_a_job_waiting_in_a_busy_queue_is_not_reported_interrupted(self):
+        release, started, fetch = self.blocking()
+        busy = self.service(page_fetcher=fetch, workers=1, lease=SHORT_LEASE, renew_every=SHORT_LEASE / 4)
+        _, running = busy.register(OPERATOR, self.url("/marketing"), None)
+        self.assertTrue(started.wait(5))
+        _, waiting = busy.register(OPERATOR, self.url("/storefront"), None)
+        time.sleep(SHORT_LEASE.total_seconds() * 2)
+        other = self.service()
+        self.assertEqual(other.get(OPERATOR, running["id"])["latest_inspection"]["state"], "running")
+        self.assertEqual(other.get(OPERATOR, waiting["id"])["latest_inspection"]["state"], "queued")
+        release.set()
+        busy.wait_idle()
+        for view in (running, waiting):
+            self.assertEqual(other.get(OPERATOR, view["id"])["latest_inspection"]["state"], "completed")
+
+    def test_leases_use_the_database_clock(self):
+        release, started, fetch = self.blocking()
+        live = self.service(page_fetcher=fetch)
+        _, view = live.register(OPERATOR, self.url("/marketing"), None)
+        self.assertTrue(started.wait(5))
+        fast = self.service(clock=lambda: datetime.now(timezone.utc) + timedelta(minutes=3))
+        self.assertEqual(fast.get(OPERATOR, view["id"])["latest_inspection"]["state"], "running")
+        slow = self.service(page_fetcher=fetch, clock=lambda: datetime.now(timezone.utc) - timedelta(minutes=3))
+        slow.reinspect(OPERATOR, view["id"], None)
+        with self.owner() as conn:
+            remaining = [r[0] for r in conn.execute("SELECT lease_expires_at - now() FROM website_inspections"
+                                                    " WHERE state IN ('queued', 'running')").fetchall()]
+        self.assertEqual(len(remaining), 2)
+        for left in remaining:
+            self.assertTrue(timedelta(seconds=90) < left <= timedelta(minutes=2), left)
+        release.set()
+        live.wait_idle()
+        slow.wait_idle()
 
 
 @requires_postgres
