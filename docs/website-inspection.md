@@ -62,6 +62,7 @@ Unknown names, `public` with origins, and non-loopback or non-HTTP origins all s
 
 - Per tenant: at most 2 queued or running inspections, and at most 30 inspection requests per rolling hour. Over either limit the response is `429 inspection_limit_reached` with `Retry-After`.
 - Two worker threads run inspections.
+- An inspection's `duration_ms` is the wall time of the whole job: the page fetch plus any operator-supplied descriptor fetch and analysis.
 - The `websites` and `website_inspections` tables are created by `WebsiteService` in the gateway's SQLite file; `gateway/db.py` is unchanged.
 - Jobs that are queued or running when the process stops are marked `interrupted` on the next start and are never resumed silently.
 
