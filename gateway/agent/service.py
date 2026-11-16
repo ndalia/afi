@@ -183,10 +183,10 @@ class CompanyAgent:
                     doc["budget"]["provider_calls"] += 1
                 self._event(doc, "step.started", {"step_id": step["id"]})
                 self._save(actor, doc)  # the intent is keyed before dispatch; a retry replays it
-            elif step["status"] == "awaiting_approval" and self._expired(doc):
+            self._execute(actor, doc, step)
+            if step["status"] == "awaiting_approval" and self._expired(doc):
                 return self._stop(doc, step, "plan_expired", "The plan expired before it was approved",
                                   step_status="failed")
-            self._execute(actor, doc, step)
             if step["status"] == "succeeded":
                 self._event(doc, "step.succeeded", {"step_id": step["id"]})
                 continue
@@ -231,20 +231,26 @@ class CompanyAgent:
     def _execute(self, actor, doc, step):
         if step["kind"] == "evaluate":
             return self._evaluate(actor, doc, step)
+        if step["intent_id"]:
+            # A refresh failure (outage, lost access) says nothing about the step: surface it, keep the state.
+            out = self.engine.get(actor, step["intent_id"])
+            doc.setdefault("_refreshed", []).append(out["id"])
+            return self._apply(doc, step, out)
         try:
-            if step["intent_id"]:
-                out = self.engine.get(actor, step["intent_id"])
-            else:
-                req = IntentRequest(capability=step["capability"], input=step["input"],
-                                    constraints=Constraints(max_fee_cents=doc["constraints"]["max_fee_cents"]))
-                out = self.engine.create(actor, req, f"agent:{doc['id']}:r{doc['revision']}:{step['id']}",
-                                         self.enabled(actor.tenant_id))
+            req = IntentRequest(capability=step["capability"], input=step["input"],
+                                constraints=Constraints(max_fee_cents=doc["constraints"]["max_fee_cents"]))
+            out = self.engine.create(actor, req, f"agent:{doc['id']}:r{doc['revision']}:{step['id']}",
+                                     self.enabled(actor.tenant_id))
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {}
             step["status"] = "denied" if exc.status_code in (401, 403, 404) else "failed"
             step["error"] = {"code": detail.get("code", "engine_error"),
                              "message": detail.get("message", "The gateway refused this step")}
             return
+        doc.setdefault("_refreshed", []).append(out["id"])
+        self._apply(doc, step, out)
+
+    def _apply(self, doc, step, out):
         step["intent_id"] = out["id"]
         status = out["status"]
         if status == "succeeded":
