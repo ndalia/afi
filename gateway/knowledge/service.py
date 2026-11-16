@@ -418,6 +418,8 @@ class KnowledgeService:
         now = _iso(self.clock())
         with self.store.tx() as conn:
             source = self._source(conn, actor.tenant_id, source_id)
+            if source["state"] == "revoked":
+                raise _error(409, "source_revoked", "The source was revoked while it was being ingested")
             number = conn.execute("SELECT COALESCE(MAX(number), 0) + 1 FROM knowledge_revisions WHERE tenant_id=? AND "
                                   "source_id=?", (actor.tenant_id, source_id)).fetchone()[0]
             revision_id = "krv_" + uuid4().hex[:16]
