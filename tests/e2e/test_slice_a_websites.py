@@ -413,8 +413,21 @@ class LabCase(TestCase):
             self.assertIn(response.status_code, ok, response.text)
         return response
 
-    def create(self, website_id="web_slice_a_storefront", **overrides) -> dict:
-        body = {"website_id": website_id, "environment": "fixture", "provider": "Fixture Storefront API",
+    def registered_website(self) -> str:
+        """A connection must name a website registered in the tenant (#54 resolves it through #53's store)."""
+        if not hasattr(self, "_website_id"):
+            registered = self.call("POST", "/v1/websites", {"url": self.storefront.origin + "/", "descriptor": {
+                "kind": "openapi", "url": self.storefront.origin + "/openapi.json"}}, ok=(202,)).json()
+            deadline = time.monotonic() + 30
+            while (registered["latest_inspection"] or {}).get("state") not in TERMINAL:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.1)
+                registered = self.call("GET", f"/v1/websites/{registered['id']}").json()
+            self._website_id = registered["id"]
+        return self._website_id
+
+    def create(self, website_id=None, **overrides) -> dict:
+        body = {"website_id": website_id or self.registered_website(), "environment": "fixture", "provider": "Fixture Storefront API",
                 "base_url": self.api.origin, "timeout_ms": 1000,
                 "test_resources": {"customer_id": "cus_alice", "order_id": "ord_1001", "denied_customer_id": "cus_bob"},
                 **overrides}
