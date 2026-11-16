@@ -2,7 +2,7 @@
 
 ## Mission
 
-Build the company-side agent behind MCP, rather than stopping at a collection of tools. It understands a business outcome, consults scoped company knowledge, proposes a typed plan, coordinates authorized execution, and returns verified results or a clear next step. Read `docs/company-agent-platform.md`, `docs/website-integrations.md`, and shared Devin rules.
+Build the company-side agent behind the inbound agent protocol (MCP or A2A, not yet chosen), rather than stopping at a collection of tools. It understands a business outcome, consults scoped company knowledge, proposes a typed plan, coordinates authorized execution, and returns verified results or a clear next step. Read `docs/company-agent-platform.md`, `docs/website-integrations.md`, and shared Devin rules.
 
 ## Ownership and dependencies
 

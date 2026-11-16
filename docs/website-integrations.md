@@ -1,6 +1,6 @@
 # Website connections, integrations, and action testing
 
-**Status:** Build specification. None of the new connection/onboarding/lab endpoints below are implemented by the current local starter. This document expands the original post-purchase scope in response to the request for usable website integrations and connection testing. Existing authorization and execution invariants still apply. Read this with [Company agent behind MCP](company-agent-platform.md), which defines the required inbound MCP interface and all six platform pillars.
+**Status:** Build specification. None of the new connection/onboarding/lab endpoints below are implemented by the current local starter. This document expands the original post-purchase scope in response to the request for usable website integrations and connection testing. Existing authorization and execution invariants still apply. Read this with [Company agent behind an inbound agent protocol](company-agent-platform.md), which defines the required inbound agent interface (MCP or A2A, not yet chosen) and all six platform pillars.
 
 ## 1. Product outcome
 

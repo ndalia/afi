@@ -6,7 +6,7 @@ A runnable starter for an agent-facing business interface: discover supported ou
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
 
-**Expanded product target:** [Company agent behind MCP](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.
+**Expanded product target:** [Company agent behind an inbound agent protocol](docs/company-agent-platform.md) and [website integrations and connection lab](docs/website-integrations.md). These specify the next implementation; the current local demo described below does not yet provide these features.
 
 This repository implements a **local commerce demo**. All identities, products, orders, and connector side effects are fixtures. No real return, refund, shipment, charge, or external message is created. Production mode deliberately refuses to start. The core is deterministic and does not require a model key.
 
@@ -121,7 +121,7 @@ An operator missing the required permission gets 403 `{"detail": {"code": "permi
 
 The generated contract is in [docs/openapi.json](docs/openapi.json). Refresh it with `python scripts/export_openapi.py`.
 
-The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. An optional [MCP interface](docs/agent-integration.md) exposes the same typed service; A2A is not implemented.
+The application statuses are `needs_input`, `pending_approval`, `succeeded`, `denied`, `failed`, and `verification_pending`. Read receipts distinguish `authoritative_read` and `cached_read`; successful mutations use `verified`. An optional, off-by-default [MCP interface](docs/agent-integration.md) exposes the same typed service; A2A is not implemented.
 
 ## Connect an external MCP agent
 

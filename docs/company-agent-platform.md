@@ -1,4 +1,4 @@
-# Company agent behind MCP — platform build specification
+# Company agent behind an inbound agent protocol — platform build specification
 
 **Status:** Target implementation specification, expanded by the user's website-integration request and company-agent architecture diagram. The current repo implements a local deterministic commerce gateway, not this complete platform. This document and `website-integrations.md` define the new build target; original safety invariants remain mandatory.
 
@@ -14,7 +14,7 @@ The company agent can reason about supported outcomes and coordinate several rev
 
 ```mermaid
 flowchart TD
-    X[External agents] --> M[MCP interface]
+    X[External agents] --> M[MCP or A2A interface]
     X --> H[HTTP interface]
     M --> A[Authenticated application service]
     H --> A

@@ -2,7 +2,7 @@
 
 ## Outcome
 
-An independent developer can connect an agent to a website-backed gateway, discover the tenant's enabled capabilities, submit a task, handle required input/approval/uncertainty, and inspect a verified result. Deliver the core inbound MCP interface through which outside agents call the company agent, plus a working HTTP client for direct integration and diagnostics. MCP is a required company-agent surface, not a later optional wrapper. Read [the company-agent platform specification](../company-agent-platform.md) alongside the website integration specification.
+An independent developer can connect an agent to a website-backed gateway, discover the tenant's enabled capabilities, submit a task, handle required input/approval/uncertainty, and inspect a verified result. Deliver the core inbound agent-protocol interface (MCP or A2A; the protocol is not yet chosen) through which outside agents call the company agent, plus a working HTTP client for direct integration and diagnostics. An inbound agent protocol is a required company-agent surface, not a later optional wrapper. Until the owner chooses, only an off-by-default MCP adapter may land; A2A remains equally acceptable. Read [the company-agent platform specification](../company-agent-platform.md) alongside the website integration specification.
 
 Follow `AGENTS.md`, [shared rules](README.md), [website integration specification](../website-integrations.md), and the API/schema contracts owned by 00. Coordinate customer delegation with 02, connector execution with 01/05, lifecycle with 04, and test-site interoperability with 11/12. You are not alone; preserve others' changes.
 
@@ -45,7 +45,7 @@ A website inspection report can identify a candidate platform/API; it cannot aut
 
 Provide a developer test recipe: connect fixture website, authenticate agent customer A, discover published website-backed capabilities, track order A, request a return, have an independently authenticated operator approve it, and fetch its verified receipt. Bot 12's lab provides the merchant-side test view; this client is the external view of the same operation.
 
-## Deliverable 3 — Required inbound MCP company gateway
+## Deliverable 3 — Inbound agent-protocol company gateway (MCP or A2A; protocol not yet chosen)
 
 Implement the inbound MCP server now, pinning supported SDK/specification versions from current official documentation. Use an independent reference MCP client in automated tests; a future commercial client choice must not block the core implementation.
 
@@ -53,7 +53,7 @@ Expose a small reviewed set of business tools for discovery, submission, and sta
 
 Propose explicit company tools such as `company.capabilities`, `company.request`, and `company.request_status`; finalize names/schemas with 00/14 before publication. Include capability-selected intent input, stable client request key, constraints, structured required-input/approval/uncertainty output, and receipt references. Bot 14 owns the company-agent runtime and its bounded typed plans behind these tools; bot 13 owns trusted business-knowledge retrieval. This bot owns protocol/server/client correctness and must pass the authenticated context to those services. The connection lab and connector administration remain operator-only; do not expose their credential/probe/write-test controls as customer-agent tools.
 
-Inbound MCP is the external-agent-to-company interface. Downstream MCP is a company connector to an existing business system and belongs to 01/05. They have separate credentials, permissions, schemas, trust boundaries, and lifecycle records. Connecting an upstream/downstream tool server must not publish its tools automatically to outside agents.
+The inbound agent protocol (MCP or A2A; not yet chosen) is the external-agent-to-company interface. An off-by-default MCP adapter may land before the choice is made. Downstream MCP is a company connector to an existing business system and belongs to 01/05. They have separate credentials, permissions, schemas, trust boundaries, and lifecycle records. Connecting an upstream/downstream tool server must not publish its tools automatically to outside agents.
 
 A2A remains a separate later interoperability choice; do not add it speculatively. Supported cancellation stops only eligible future work and never claims to reverse an existing provider mutation.
 

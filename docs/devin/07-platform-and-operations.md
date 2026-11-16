@@ -1,6 +1,6 @@
 # Bot 07 — Company-agent observability, outcome reporting, and operations
 
-Build the observability pillar of the company agent behind MCP. An operator must be able to explain a request from its external-agent entry point through knowledge, planning, policy, routing, provider execution, and verified outcome. Follow `docs/devin/README.md`, `docs/company-agent-platform.md`, and `docs/website-integrations.md`. Infrastructure work supports this product behavior; a collection of logs and deployment files alone does not complete this assignment.
+Build the observability pillar of the company agent behind the inbound agent protocol (MCP or A2A, not yet chosen). An operator must be able to explain a request from its external-agent entry point through knowledge, planning, policy, routing, provider execution, and verified outcome. Follow `docs/devin/README.md`, `docs/company-agent-platform.md`, and `docs/website-integrations.md`. Infrastructure work supports this product behavior; a collection of logs and deployment files alone does not complete this assignment.
 
 ## Ownership and integration points
 
