@@ -147,7 +147,9 @@ class DeterministicPlanner:
                 fields["query"] = query
 
         if structured:
-            fields.update({k: v for k, v in structured.input.items() if v is not None})
+            answered = {k: v for k, v in structured.input.items() if v is not None}
+            fields.update(answered)
+            conflicts = [c for c in conflicts if c.field not in answered]
         required = permitted[capability].required_fields
         missing = [f for f in required if f not in fields]
         prompts = {"order_id": "Which order is this about? Give the order ID; a product name does not identify an order.",
