@@ -59,7 +59,11 @@ def configuration(doc: dict, adapter: AdapterDefinition | None) -> dict:
     if doc["environment"] not in adapter.environments:
         return result("configuration", "failed", "environment_unsupported",
                       f"{doc['environment']} connections are not enabled for {adapter.id}@{adapter.version}")
-    url = urlsplit(str(doc["settings"].get("base_url", "")))
+    try:
+        url = urlsplit(str(doc["settings"].get("base_url", "")))
+        url.port  # noqa: B018 - raises ValueError for an out-of-range or non-numeric port
+    except ValueError:
+        return result("configuration", "failed", "invalid_base_url", "base_url is not a valid URL")
     if url.scheme not in ("http", "https") or not url.hostname:
         return result("configuration", "failed", "invalid_base_url", "base_url must be an absolute http(s) URL")
     if doc["environment"] == "fixture" and url.hostname not in LOOPBACK_HOSTS:
