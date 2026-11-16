@@ -6,7 +6,7 @@ repointed or removed connector is never silently replaced mid-mutation.
 """
 from typing import Any
 
-from gateway.commerce.contract import (AmbiguousOutcome, CommerceContext, ConnectorError, Guarantees, InvalidEvidence,
+from gateway.commerce.contract import (ACCESS_CODES, AmbiguousOutcome, CommerceContext, ConnectorError, Guarantees, InvalidEvidence,
                                        KnownRejection, ReturnRequest, SafePreDispatchFailure, verify_return)
 from gateway.commerce.registry import ConnectorRegistry, ConnectorUnavailable
 from gateway.workflows.retry import Outcome
@@ -35,8 +35,8 @@ class ReturnConnector:
         ctx, request = context(operation), return_request(operation)
         try:
             record = verify_return(ctx, request, self.connector.create_return(ctx, request))
-        except KnownRejection:
-            return DispatchResult(Outcome.KNOWN_REJECTION)
+        except KnownRejection as exc:
+            return DispatchResult(Outcome.KNOWN_REJECTION, error_class=exc.code if exc.code in ACCESS_CODES else None)
         except SafePreDispatchFailure as exc:
             return DispatchResult(Outcome.SAFE_PRE_DISPATCH_FAILURE,
                                   retry_after_seconds=getattr(exc, "retry_after_seconds", None))

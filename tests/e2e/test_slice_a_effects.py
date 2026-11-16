@@ -6,7 +6,6 @@ through the gateway's HTTP API with demo principals. Effects are the provider's 
 (``/_admin/returns``) and per-operation request counts (``/_admin/attempts``); gateway tables are
 never consulted. See docs/acceptance-matrix.md, "Slice A".
 """
-import unittest
 from unittest import TestCase
 
 from e2e.harness import Fleet
@@ -83,14 +82,14 @@ class SliceAEffects:
         self.assertEqual(self.api.attempts("create_return"), 1)
 
     # Credentials, accounts, scopes ----------------------------------------------------------------
-    def assert_safe_credential_failure(self, credential):
+    def assert_safe_credential_failure(self, credential, code):
         gw = self.gateway(credential)
         for capability, inputs in (("orders.track", {"order_id": ORDER}),
                                    ("returns.create", {"order_id": ORDER, "reason": REASON})):
             with self.subTest(capability=capability):
                 response = gw.submit(capability, inputs)
                 self.assertEqual(response.status_code, 503, response.text)
-                self.assertEqual(response.json()["detail"]["code"], "connector_unavailable")
+                self.assertEqual(response.json()["detail"]["code"], code)
                 self.assertNotIn(credential, response.text)
         workspace = gw.workspace()
         self.assertEqual(workspace.status_code, 200, workspace.text)
@@ -99,13 +98,13 @@ class SliceAEffects:
         self.assert_no_effect()
 
     def test_wrong_credential_fails_safely_without_echo_or_effect(self):
-        self.assert_safe_credential_failure("tok-not-issued-by-this-provider")
+        self.assert_safe_credential_failure("tok-not-issued-by-this-provider", "authorization_required")
 
     def test_expired_credential_fails_safely_without_echo_or_effect(self):
-        self.assert_safe_credential_failure("tok-maison-expired")
+        self.assert_safe_credential_failure("tok-maison-expired", "reauthorization_required")
 
     def test_missing_read_scope_serves_nothing(self):
-        self.assert_safe_credential_failure("tok-maison-noorders")
+        self.assert_safe_credential_failure("tok-maison-noorders", "insufficient_scope")
 
     def test_another_store_account_reads_nothing_and_writes_nothing(self):
         gw = self.gateway("tok-other-store")
@@ -182,19 +181,16 @@ class SliceAEffects:
         self.assertEqual(done["status"], "failed", done)
         self.assert_no_effect(write_attempts=1)
 
-    @unittest.expectedFailure
     def test_throttled_write_reports_provider_throttled(self):
-        """F-06: a 429 is reported as ``provider_conflict``. docs/website-integrations.md §7 names
-        ``provider_throttled``. The mapping is in gateway/engine.py (bot 02's slot)."""
+        """F-06: a 429 on a write is reported as ``provider_throttled`` (docs/website-integrations.md §7)."""
         gw = self.gateway()
         intent = self.preview(gw)
         self.api.throttle("create_return", times=1)
         self.assertEqual(self.execute(gw, intent)["error"]["code"], "provider_throttled")
 
-    @unittest.expectedFailure
     def test_missing_write_scope_reports_insufficient_scope(self):
-        """F-07: a 403 ``insufficient_scope`` is reported as ``provider_conflict``; credential
-        failures on reads are all ``connector_unavailable``. §7 names ``insufficient_scope``."""
+        """F-07: a 403 on a write is reported as ``insufficient_scope`` (§7); the read-side credential
+        cases are covered by ``assert_safe_credential_failure``."""
         gw = self.gateway("tok-maison-readonly")
         self.assertEqual(self.execute(gw, self.preview(gw))["error"]["code"], "insufficient_scope")
 

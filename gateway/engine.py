@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from .auth import Principal, DEMO_PRINCIPALS
 from .config import Settings
-from .commerce import (AmbiguousOutcome, CommerceContext, ConnectorError, ConnectorRegistry,
+from .commerce import (ACCESS_CODES, AmbiguousOutcome, CommerceContext, ConnectorError, ConnectorRegistry,
                        ConnectorUnavailable, InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest,
                        SafePreDispatchFailure, owned, verify_return)
 from .db import EngineStore, canonical, utcnow
@@ -26,8 +26,30 @@ def digest(value) -> str:
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
-def api_error(status: int, code: str, message: str):
-    return HTTPException(status, detail={"code": code, "message": message})
+def api_error(status: int, code: str, message: str, headers: dict[str, str] | None = None):
+    return HTTPException(status, detail={"code": code, "message": message}, headers=headers)
+
+
+# Why the company's connector itself was refused, by the stable code the connector reports
+# (gateway.commerce.contract.ACCESS_CODES). None of these names or echoes the credential.
+ACCESS_FAILURES = {
+    "authorization_required": "The company's connector credential was rejected; the company must reconnect the account",
+    "reauthorization_required": "The company's connector credential has expired; the company must reauthorize the account",
+    "insufficient_scope": "The company's connector credential is not permitted this call; the company must grant the scope",
+    "provider_throttled": "The company's system is throttling requests and processed nothing; try again later",
+}
+assert set(ACCESS_FAILURES) == ACCESS_CODES
+WRITE_NOT_SENT_AGAIN = "; the return was not created and is not resent"
+PROVIDER_CONFLICT = "The provider rejected this operation without committing a new return"
+
+
+def connector_error(exc: Exception, fallback: str) -> HTTPException:
+    """A 503 naming why a connector call failed: an access code when the connector reported one."""
+    code = getattr(exc, "code", None)
+    if code not in ACCESS_CODES:
+        return api_error(503, "connector_unavailable", fallback)
+    wait = getattr(exc, "retry_after_seconds", None)
+    return api_error(503, code, ACCESS_FAILURES[code], {"Retry-After": str(wait)} if wait is not None else None)
 
 
 # The workflow version operations pin; the durable worker refuses any other.
@@ -173,8 +195,7 @@ class Engine:
         try:
             return reader.order_evidence(self._ctx(doc), doc["input"]["order_id"])
         except ConnectorError as exc:
-            raise api_error(503, "connector_unavailable",
-                            "The company's commerce connector cannot confirm access to this order") from exc
+            raise connector_error(exc, "The company's commerce connector cannot confirm access to this order") from exc
 
     def _check_order_access(self, actor: Principal, doc) -> None:
         """Re-check access with the company that owns the order, not with a gateway table."""
@@ -212,8 +233,10 @@ class Engine:
         if found is None:
             return None
         state, error_class = found
-        if state == "failed":
-            self._fail(conn, doc, "provider_conflict", "The provider rejected this operation without committing a new return")
+        if state == "failed" and error_class in ACCESS_CODES:
+            self._fail(conn, doc, error_class, ACCESS_FAILURES[error_class] + WRITE_NOT_SENT_AGAIN)
+        elif state == "failed":
+            self._fail(conn, doc, "provider_conflict", PROVIDER_CONFLICT)
         elif state == "aborted" and error_class in PREFLIGHT_DENIALS:
             self._deny(conn, doc, error_class, PREFLIGHT_DENIALS[error_class])
         elif state == "aborted" and error_class == "connector_unavailable":
@@ -263,8 +286,7 @@ class Engine:
                 facts["order"] = reader.get_order(ctx, doc["input"]["order_id"])
             return facts
         except (ConnectorUnavailable, ConnectorError) as exc:
-            raise api_error(503, "connector_unavailable",
-                            "The company's commerce connector is unavailable; nothing was planned") from exc
+            raise connector_error(exc, "The company's commerce connector is unavailable; nothing was planned") from exc
 
     def _replay(self, conn, actor: Principal, idempotency_key: str, request_hash: str, evidence) -> dict | None:
         existing = conn.intent_by_key(actor.tenant_id, actor.principal_id, idempotency_key)
@@ -370,7 +392,13 @@ class Engine:
         return None
 
     def create(self, actor: Principal, req: IntentRequest, idempotency_key: str,
-               enabled_capabilities: frozenset[str] | None = None) -> dict:
+               enabled_capabilities: frozenset[str] | None = None, *, plan_only: bool = False) -> dict:
+        """Accept an intent: read, deny, ask for input, plan, or plan and execute.
+
+        ``plan_only`` (a preview) never prepares or sends a write, whatever the policy says when the
+        plan is stored: a write plan always waits in ``pending_approval`` for an explicit approval of
+        its exact hash. A replay returns the stored intent and never executes either.
+        """
         if req.capability not in actor.scopes:
             raise api_error(403, "scope_required", "Credential does not authorize this capability")
         try:
@@ -439,11 +467,12 @@ class Engine:
                            "verification": "Read the provider return by the server-issued operation key"}
             plan_hash = self._plan_hash(doc)
             self._event(conn, doc, "plan.created", {"plan_hash": plan_hash, "policy_version": policy["version"]})
-            if policy["require_return_approval"]:
+            if plan_only or policy["require_return_approval"]:
                 doc["status"] = "pending_approval"
                 doc["approval"] = {"id": "apr_" + uuid4().hex, "status": "pending", "plan_hash": plan_hash,
                                    "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=self.settings.approval_ttl_seconds)).isoformat()}
-                self._event(conn, doc, "approval.required", {"plan_hash": plan_hash})
+                self._event(conn, doc, "approval.required",
+                            {"plan_hash": plan_hash, **({"plan_only": True} if plan_only else {})})
                 self._save(conn, doc)
             else:
                 operation = self._prepare_operation(conn, doc)
@@ -572,9 +601,14 @@ class Engine:
             return self._operation_failed(actor, intent_id, operation, "provider_unreachable",
                                           "The request never reached the provider; nothing was committed",
                                           state="aborted")
-        except KnownRejection:
-            return self._operation_failed(actor, intent_id, operation, "provider_conflict",
-                                          "The provider rejected this operation without committing a new return",
+        except KnownRejection as exc:
+            if exc.code in ACCESS_CODES:
+                # Refused before processing (credential, scope, throttling): fail it, never resend it.
+                wait = {"retry_after_seconds": exc.retry_after_seconds} if exc.retry_after_seconds is not None else {}
+                return self._operation_failed(actor, intent_id, operation, exc.code,
+                                              ACCESS_FAILURES[exc.code] + WRITE_NOT_SENT_AGAIN, state="failed",
+                                              details=wait)
+            return self._operation_failed(actor, intent_id, operation, "provider_conflict", PROVIDER_CONFLICT,
                                           state="failed")
         except AmbiguousOutcome:
             return self._needs_verification(actor, intent_id, operation, "provider_timeout",
@@ -594,12 +628,12 @@ class Engine:
             self._save(conn, doc)
             return self._output(conn, doc)
 
-    def _operation_failed(self, actor, intent_id, operation, code, message, *, state):
+    def _operation_failed(self, actor, intent_id, operation, code, message, *, state, details=None):
         with self.store.tx() as conn:
             doc = self._load(conn, actor, intent_id)
             doc.update(status="failed", error={"code": code, "message": message})
             conn.set_operation_state(operation["tenant_id"], operation["id"], state)
-            self._event(conn, doc, "operation.failed", {"code": code})
+            self._event(conn, doc, "operation.failed", {"code": code, **(details or {})})
             self._save(conn, doc)
             return self._output(conn, doc)
 

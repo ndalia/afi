@@ -29,13 +29,28 @@ class CommerceContext:
     customer_id: str | None
 
 
+# Why a provider refused the connector itself rather than the business request. Each is stable,
+# carries no credential material, and is the same on reads and writes; any other code is a
+# business rejection. A connector reports one of these only from the provider's status, never
+# from free-form provider text.
+CREDENTIAL_REJECTED = "authorization_required"  # unknown, revoked or malformed credential
+CREDENTIAL_EXPIRED = "reauthorization_required"  # a credential the provider says has expired
+SCOPE_MISSING = "insufficient_scope"  # authenticated, but not permitted this call
+PROVIDER_THROTTLED = "provider_throttled"  # rate limited; nothing was processed
+ACCESS_CODES = frozenset({CREDENTIAL_REJECTED, CREDENTIAL_EXPIRED, SCOPE_MISSING, PROVIDER_THROTTLED})
+
+
 class ConnectorError(Exception):
     code = "connector_error"
+    # Seconds the provider asked the caller to wait, when it said so (HTTP Retry-After).
+    retry_after_seconds: int | None = None
 
-    def __init__(self, message: str = "", *, code: str | None = None):
+    def __init__(self, message: str = "", *, code: str | None = None, retry_after_seconds: int | None = None):
         super().__init__(message)
         if code:
             self.code = code
+        if retry_after_seconds is not None:
+            self.retry_after_seconds = retry_after_seconds
 
 
 class KnownRejection(ConnectorError):

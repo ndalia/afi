@@ -63,7 +63,7 @@ status all match the approved request.
 
 | Class | Meaning | Gateway action |
 | --- | --- | --- |
-| `KnownRejection` | Provider refused and committed nothing | Fail the intent with the provider's code |
+| `KnownRejection` | Provider refused and committed nothing | Fail the intent; a [connector access code](#connector-access-errors) is kept, any other code is `provider_conflict`; never resent |
 | `SafePreDispatchFailure` | Request never reached the provider | May retry with the same operation key |
 | `AmbiguousOutcome` | Provider may have committed (includes any timeout after sending) | Mark uncertain; reconcile by key before any further write |
 | `InvalidEvidence` | Output malformed or outside the caller's tenant/customer | Never success; leave unresolved |
@@ -102,8 +102,8 @@ retention window for real providers is an open decision.
 | `search_products` | `GET /v1/products?query=&max_price_cents=` | 200 JSON list |
 | `get_order` | `GET /v1/customers/{customer_id}/orders/{order_id}` | 200 order, 404 means not visible |
 | `order_evidence` | `GET .../orders/{order_id}/evidence` | 200 evidence, 404 means not visible |
-| `create_return` | `POST /v1/returns`, `Idempotency-Key: <operation_key>` | 200/201 means the record is checked against the request; 4xx (except 408) is `KnownRejection` with the body's `code`; 408, 5xx and timeouts after connecting are `AmbiguousOutcome`; failing to connect is `SafePreDispatchFailure` |
-| `find_return` | `GET /v1/returns/{operation_key}` | 200 record, 404 not found; anything else is `VerificationUnavailable` |
+| `create_return` | `POST /v1/returns`, `Idempotency-Key: <operation_key>` | 200/201 means the record is checked against the request; 401, 403 and 429 are `KnownRejection` with an [access code](#connector-access-errors); other 4xx (except 408) are `KnownRejection` with the body's `code`; 408, 5xx and timeouts after connecting are `AmbiguousOutcome`; failing to connect is `SafePreDispatchFailure` |
+| `find_return` | `GET /v1/returns/{operation_key}` | 200 record, 404 not found; anything else is `VerificationUnavailable` (with an access code for 401, 403 and 429) |
 
 Records whose customer, order, or operation key differ from the request are `InvalidEvidence`. Guarantees come from the boolean settings `idempotent_writes` and `lookup_by_operation` and the integer `absence_authoritative_after_seconds`; they default to none, which makes the registry refuse write and verify bindings. They are claims the company makes about its endpoint, so the gateway cannot verify them. Say who confirmed them in the profile review.
 
@@ -140,3 +140,39 @@ Inject one-shot faults with `POST /_admin/faults` (`{"operation": "create_return
 A company whose write or verify connector is unbound (disabled, missing
 credentials) is denied at planning with `connector_unavailable`; no other
 company is affected.
+
+## Connector access errors
+
+When the company's system refuses the connector itself, rather than the
+request, the connector reports one of four stable codes
+(`gateway.commerce.contract.ACCESS_CODES`) and the engine surfaces it as is.
+The HTTP connector decides the code from the HTTP status; the response body can
+only tell an expired credential from a rejected one, and can never turn another
+status into one of these codes. Messages are fixed text: no credential, token
+or provider body is echoed.
+
+| Provider says | Code | On a read (planning, approval recheck) | On a write |
+| --- | --- | --- | --- |
+| 401, credential unknown or revoked | `authorization_required` | HTTP 503, nothing planned | intent `failed`, operation `failed` |
+| 401 with `code: token_expired` (or `credential_expired`, `expired_token`, or a `WWW-Authenticate` challenge that says expired) | `reauthorization_required` | HTTP 503, nothing planned | intent `failed`, operation `failed` |
+| 403 | `insufficient_scope` | HTTP 503, nothing planned | intent `failed`, operation `failed` |
+| 429 | `provider_throttled` | HTTP 503 with `Retry-After` when the provider gave whole seconds | intent `failed`, operation `failed`; `operation.failed` event carries `retry_after_seconds` |
+| Anything else unavailable (5xx, network, unbound connector) | `connector_unavailable` | HTTP 503, nothing planned | unchanged: unreachable is `provider_unreachable`, uncertain is `verification_pending` |
+
+None of them is retried. A refused write is a known rejection: the provider
+processed nothing, so the operation is terminal and the gateway does not send
+it again, not even a throttled one. The agent or operator submits a new intent
+once the company has fixed access or the wait has passed. On PostgreSQL the
+worker records the code as the operation's `last_error_class` and the intent
+reports the same code. Examples are in
+[`examples/connector-access-errors.json`](../examples/connector-access-errors.json).
+
+## Plan-only previews
+
+`Engine.create(..., plan_only=True)` plans a write and always stops at
+`pending_approval`, whatever `require_return_approval` says, including a policy
+changed while the company is being read. It prepares no operation and enqueues
+nothing for the worker, so a preview can never cause a provider effect; the
+`approval.required` event records `plan_only: true`. Executing it takes an
+explicit approval of the exact plan hash under the same policy version.
+Reads behave as without the option.

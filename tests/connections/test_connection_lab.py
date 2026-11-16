@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from gateway.auth import DEMO_PRINCIPALS
 from tests.connections.harness import AGENT, OPERATOR, REVIEWER, VIEWER, LabHarness, readiness
@@ -217,6 +218,21 @@ class ConnectionLabTest(unittest.TestCase):
         self.assertNoSecrets(report)
         conn_report = self.client.get(f"/v1/connections/{conn['id']}/report", headers=OPERATOR).json()
         self.assertNoSecrets(conn_report)
+
+    def test_preview_never_executes_when_approval_is_turned_off_after_the_lab_check(self):
+        conn = self.h.ready_connection()
+        policy = self.client.get("/v1/policies", headers=OPERATOR).json()
+        update = self.client.patch("/v1/policies", headers=OPERATOR,
+                                   json={"version": policy["version"], "require_return_approval": False})
+        self.assertEqual(update.status_code, 200, update.text)
+        stale = {**policy, "require_return_approval": True}
+        with patch("gateway.engine.Engine.policy", return_value=stale):  # the lab's check saw approval on
+            preview = self.h.lab("race-prev", connection_id=conn["id"], mode="preview",
+                                 preset="eligible_return").json()
+        self.assertEqual(preview["status"], "planned", preview)
+        intent = self.client.get("/v1/intents/" + preview["intent"]["id"], headers=OPERATOR).json()
+        self.assertEqual(intent["status"], "pending_approval")
+        self.assertEqual(self.h.provider_returns(), [])
 
     def test_owner_decision_one_operator_may_preview_and_approve_own_execute(self):
         # Owner decision for the lab: one operator holding lab_executor + reviewer may approve their own preview.

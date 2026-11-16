@@ -163,10 +163,11 @@ class LabService:
         """Stable for the lab request, so a lab retry is an intent replay and never a new intent."""
         return "lab." + digest([run["tenant_id"], run["actor_id"], run["idempotency_key"]])[:48]
 
-    def _submit(self, run: dict, agent, capability: str, payload: dict, key: str) -> dict | None:
+    def _submit(self, run: dict, agent, capability: str, payload: dict, key: str,
+                plan_only: bool = False) -> dict | None:
         try:
             return self.engine.create(agent, IntentRequest(capability=capability, input=payload), key,
-                                      self.enabled(run["tenant_id"]))
+                                      self.enabled(run["tenant_id"]), plan_only=plan_only)
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {"code": "refused", "message": str(exc.detail)}
             run.update(status="refused", error={"code": detail.get("code", "refused"),
@@ -201,7 +202,7 @@ class LabService:
             raise error(409, "preview_would_execute",
                         "Tenant policy executes returns without approval, so a preview cannot be side-effect free")
         key = self._intent_key(run)
-        out = self._submit(run, self._agent_for(doc), capability, payload, key)
+        out = self._submit(run, self._agent_for(doc), capability, payload, key, plan_only=True)
         if out is None:
             return
         self._record_intent(run, out, key)
