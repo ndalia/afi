@@ -115,9 +115,7 @@ def facts(text: str) -> dict[str, set[int]]:
             found.setdefault("return_window_days", set()).add(days)
     for match in _FEE.finditer(text):
         dollars, cents = (match.group(1), match.group(2)) if match.group(1) else (match.group(3), match.group(4))
-        fee = int(dollars) * 100 + int(cents or 0)
-        if fee <= MAX_FEE_CENTS:
-            found.setdefault("return_fee_cents", set()).add(fee)
+        found.setdefault("return_fee_cents", set()).add(int(dollars) * 100 + int(cents or 0))
     if _FREE.search(text):
         found.setdefault("return_fee_cents", set()).add(0)
     return found
@@ -126,6 +124,8 @@ def facts(text: str) -> dict[str, set[int]]:
 def suggested_policy_fields(text: str) -> dict | None:
     """Only unambiguous single values become a suggestion; an operator still drafts and publishes."""
     suggestion = {topic: next(iter(values)) for topic, values in facts(text).items() if len(values) == 1}
+    if suggestion.get("return_fee_cents", 0) > MAX_FEE_CENTS:
+        del suggestion["return_fee_cents"]
     return suggestion or None
 
 
