@@ -3010,7 +3010,7 @@
           "revision"
         ],
         "title": "CancelRequest",
-        "description": "``POST /v1/agent/requests/{id}/cancel``. Stops future dispatch; never reverses committed work.\n\nA write awaiting approval is withdrawn and never executed. Withdrawal needs the engine\ntransition bot 00 schedules (``Engine.withdraw``); until it exists the runtime answers\n``409 not_cancellable`` rather than leave an approvable intent behind."
+        "description": "``POST /v1/agent/requests/{id}/cancel``. Stops future dispatch; never reverses committed work.\n\nA write awaiting approval is withdrawn and never executed. Withdrawal needs the engine\ntransition ``Engine.withdraw``, deferred to a later bot 02 PR; until it exists the runtime answers\n``409 not_cancellable`` rather than leave an approvable intent behind."
       },
       "CapabilitiesResponse": {
         "properties": {
