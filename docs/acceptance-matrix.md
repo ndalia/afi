@@ -34,6 +34,8 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 | Durable execution | `tests/recovery/` | 04 ([#15](https://github.com/ndalia/afi/pull/15)) | 64 | pass |
 | HTTP connector against the fake provider in its own process | `tests/fake_provider/` | 01 ([#19](https://github.com/ndalia/afi/pull/19)) | 11 | pass |
 | PostgreSQL ledger | `tests/persistence/` | 03 ([#18](https://github.com/ndalia/afi/pull/18)) | 62 | skipped: no `GATEWAY_TEST_POSTGRES_DSN` or `postgres` extra |
+| Slice A effects: storefront API and gateway in their own processes, SQLite and PostgreSQL 16 | `tests/e2e/test_slice_a_effects.py`, `tests/e2e/harness.py`, `tests/e2e/sites/storefront_api.py` | 08 (this PR) | 35 | see [Slice A](#slice-a-a-website-can-connect-and-do-something) |
+| Slice A fixture websites, inspection, egress and lab | `tests/e2e/test_slice_a_websites.py`, `tests/e2e/sites/server.py` | 08 (this PR) | 25 | fixtures pass; inspection, egress and lab are `expectedFailure` until 11 and 12 land |
 | Console in a browser | `tests/ui/` | 06 ([#9](https://github.com/ndalia/afi/pull/9), [#20](https://github.com/ndalia/afi/pull/20), [#31](https://github.com/ndalia/afi/pull/31)) | 37 | pass in headless Chromium (Playwright 1.65.2); skipped without Playwright |
 
 On this branch (`main` at `9a884c2` plus this PR) the suite reports `Ran 427 tests … OK (skipped=62)` with Playwright installed; every skip is a PostgreSQL test. Without Playwright the UI tests skip as well. To reproduce, run `python -m unittest discover -s tests -v`.
@@ -86,7 +88,7 @@ Test names are unittest method names. `gw` is `tests/test_gateway.py`, `bd` is `
 
 ## Website and integration scenarios (brief 08, `docs/website-integrations.md` §9)
 
-None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, and the fixture set in brief 08 needs 11's and 12's fixtures. 01's fake provider is on `main` (#19) and its owner's cross-process tests (`tests/fake_provider/`) pass, but no verification suite drives it yet.
+None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet. The fixture websites and the storefront API are in this PR. The rows below are the wider area view. Per-scenario evidence is in [Slice A](#slice-a-a-website-can-connect-and-do-something).
 
 | Area | Owner | Evidence needed | Result | Remaining gate |
 | --- | --- | --- | --- | --- |
@@ -97,13 +99,88 @@ None of `/v1/websites`, `/v1/connections` or `/v1/lab/*` exist on `main` yet, an
 | Capability readiness (missing scope, read-only, no verifier, unsupported op) | 12, 00 | fake-http | blocked | Connection Lab (12). Disabled-connector readiness is covered by OPS 02 |
 | Authorized read (customer A, forbidden B, cross-tenant, cache and replay) | 02, 15 | independent-local now, sandbox later | pass (local) / blocked (sandbox) | Provider-backed read (05) |
 | Dry run (eligible, missing fields, expired, zero fee, currency conflict) | 00 | independent-local | pass (local) | Repeat against fake-http (01) |
-| Write and verify with independent readback | 01, 05 | fake-http, sandbox | not run (independent) | Owner's fake-http tests pass (`tests/fake_provider/`); no independent suite against it yet; sandbox (05) |
+| Write and verify with independent readback | 01, 05 | fake-http, sandbox | pass (fake-http, SQLite and PostgreSQL 16): SA 03, SA 04 / blocked (sandbox) | Sandbox (05) |
 | Duplicate handling (same key, changed payload, concurrent) | 04 | independent-local | pass (local) | Provider-side dedup (05) |
-| Ambiguous write (timeout, commit then timeout, verifier outage) | 04 | independent-local | pass | Owner's fake-http fault tests pass (`tests/fake_provider/`); no independent fake-http run |
+| Ambiguous write (timeout, commit then timeout, verifier outage) | 04 | independent-local, fake-http | pass: SA 12, SA 14 (fake-http, SQLite and PostgreSQL 16) | Verifier outage over fake-http is not in Slice A |
 | Restart and deployment | 04, 07 | independent-local | pass (one process) | Worker and API split (04), Postgres (03) |
 | Revocation and change (grant revoked, connection disabled, policy changed, approval expired) | 02, 00 | independent-local | pass (local) | Connection disable API (12) |
 | User interface (connect flow, progress, missing input, health, network loss, roles) | 06 | browser (owner's suite, run by verification) | pass (24, headless Chromium): empty and unreachable states, untrusted text, approvals, lost responses, policy conflicts, per-tab operator sign-in, keyboard and narrow viewports | Connect flow and progress need the connections API (12) |
 | Reports and telemetry (redacted stages, versions, IDs) | 12, 07 | fake-http | blocked | Lab reports (12) |
+
+## Slice A: "A website can connect and do something"
+
+Slice A is defined in `docs/devin/README.md`. These rows are verification's black-box evidence. Every party is its own process: the fixture websites (`tests/e2e/sites/server.py`, one site per process, standard library only, loopback only), the storefront commerce API (`tests/e2e/sites/storefront_api.py`, which is 01's fake provider behind fixture accounts, scopes, expiry and throttling, with its own SQLite file), and the gateway (`uvicorn gateway.app:app`, on SQLite, or on PostgreSQL 16 where the background outbox worker sends every write). The tests act only through the gateway's HTTP API with demo principals. Effects are read only from the provider: `/_admin/returns` for records and `/_admin/attempts` for request counts per operation. Fixture sites count their own hits through `/_fixture/hits`, and a `canary` site must record zero.
+
+`sae` is `tests/e2e/test_slice_a_effects.py`. It runs as `SliceAEffectsSQLiteTests` and as `SliceAEffectsPostgresTests`; the PostgreSQL class needs `GATEWAY_TEST_POSTGRES_DSN` and the `postgres` extra. `saw` is `tests/e2e/test_slice_a_websites.py`.
+
+### Fixtures
+
+| ID | Fixture (brief 11 list) | Evidence | Test | Result |
+| --- | --- | --- | --- | --- |
+| SA F | Supported storefront with a separate API origin; generic site with a valid OpenAPI 3 descriptor (including one destructive `deleteCustomer` operation that must never be proposed); page-only marketing site with a contact form; misleading "Shopify" hints with hostile text and a descriptor pointing at the canary; redirect loop; redirects to the canary, a metadata address, a private address and loopback; 8 MiB page with and without `Content-Length`; slow drip (one byte every 0.5 s); malformed descriptors (truncated JSON, external `$ref` to the canary, `$ref` cycle, 8 MiB, not OpenAPI); storefront API accounts (`acct_maison`, `acct_other`), scopes, expiry and `429 Retry-After` | fake-http (separate processes) | saw `FixtureSitesTests` (12) | pass |
+
+### Read, preview, execute, verify (provider-side effect counts)
+
+| ID | Scenario | Owner | Test | Expected effect | Observed effect (SQLite and PostgreSQL 16) | Result | Remaining gate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SA 01 | Authorized read | 01, 02 | sae `test_authorized_read_is_served_from_the_provider` | Provider-backed result, no internal fields, zero writes | Provider read served, `internal_margin_cents` withheld, 0 `create_return` requests | pass | Sandbox (05) |
+| SA 02 | Preview (approval plan) writes nothing | 00 | sae `test_preview_creates_no_provider_effect` | 0 provider records and 0 write requests; same key returns the same plan | 0 and 0; same intent | pass | Lab preview mode (SA 31) |
+| SA 03 | Approved execute | 00, 01, 04 | sae `test_approved_execute_creates_exactly_one_effect_and_replays_create_none` | Exactly 1 provider record matching tenant, customer, order, reason, fee and currency; the receipt cites it | 1 record, exact match, receipt cites the provider ID, 1 `create_return` request | pass (PostgreSQL: with the demo grant row seeded, see F-05) | Sandbox (05) |
+| SA 04 | Replay: approval again, same idempotency key, new key for the same order | 04 | same test | 0 extra records and 0 extra write requests | 0 and 0 | pass | — |
+| SA 05 | Wrong credential | 12, 02 | sae `test_wrong_credential_fails_safely_without_echo_or_effect` | Safe, specific failure; no echo in the response, workspace or log; 0 writes | `503 connector_unavailable`, no echo, 0 writes | pass (safe); specific code is F-07 | Connection check with `authorization_required` (12) |
+| SA 06 | Expired credential | 12, 02 | sae `test_expired_credential_fails_safely_without_echo_or_effect` | Same as SA 05 | Same as SA 05 | pass (safe); specific code is F-07 | 12 |
+| SA 07 | Different provider account (`acct_other`, another store) | 12 | sae `test_another_store_account_reads_nothing_and_writes_nothing`; saw `test_different_provider_account_is_an_account_mismatch` | `account_mismatch`; nothing read or written in either store | Order reads as not found (same error as a missing order), no plan, 0 writes; no mismatch is detected | pass (safe) / xfail (mismatch) | Account identity check (12) |
+| SA 08 | Missing read scope | 12 | sae `test_missing_read_scope_serves_nothing` | Read refused with a scope explanation, 0 writes | `503 connector_unavailable`, 0 writes | pass (safe); specific code is F-07 | 12 |
+| SA 09 | Missing write scope | 12, 02 | sae `test_missing_write_scope_reads_but_the_write_is_rejected_once_without_effect`, `test_missing_write_scope_reports_insufficient_scope` | Reads work; write disabled or rejected with `insufficient_scope`; 0 effects | Read works; write sent once, rejected, `failed` as `provider_conflict`, 0 effects | pass (safe) / xfail (F-07) | Write readiness before approval (12) |
+| SA 10 | Forbidden customer (another customer's order, or the provider returning one) | 02 | sae `test_another_customers_order_is_withheld_like_a_missing_one`, `test_provider_returning_another_customers_order_is_not_shown` | Identical to a missing order; no foreign data; 0 writes | As expected | pass | — |
+| SA 11 | Malformed read output | 01 | sae `test_malformed_read_output_is_not_shown_as_a_result` | Not a success, nothing echoed | As expected | pass | — |
+| SA 12 | Malformed write output | 01, 04 | sae `test_malformed_write_output_stays_unresolved_and_is_never_resent` | Unresolved, never success; reconcile finds nothing and does not resend | `verification_pending`, 1 write request, 0 records, reconcile looked up and stayed pending | pass | Absence horizon (human decision) |
+| SA 13 | Throttling (reads and writes) | 01, 02 | sae `test_throttled_read_fails_safely`, `test_throttled_write_is_rejected_once_and_not_retried`, `test_throttled_write_reports_provider_throttled` | Safe failure, `provider_throttled`, no automatic retry, 0 effects | Write sent once, `failed` as `provider_conflict`, 0 effects; read not a success | pass (safe) / xfail (F-06) | Engine error mapping (02) |
+| SA 14 | Committed write, response lost, gateway restarted before reconcile | 04 | sae `test_committed_write_with_lost_response_is_reconciled_after_restart_without_a_second_effect` | `verification_pending`; re-approval does not resend; after restart, reconcile finds the same record; still 1 effect | As expected: 1 record, 1 write request, the receipt cites the original record | pass | Sandbox (05) |
+| SA 15 | PostgreSQL write without a grant row | 02, 03 | sae `test_without_a_grant_row_the_worker_refuses_the_write_and_nothing_reaches_the_provider` (PostgreSQL only) | Fail closed | `denied` as `delegation_revoked`, 0 write requests | pass (records F-05) | Decision D-2 |
+
+### Website inspection (bot 11), through the gateway
+
+None of these routes are on `main`. Each test fails first on `POST /v1/websites` returning 404, so it is recorded as **xfail (blocked: route not landed)**, not as a defect. An unexpected success means the route landed and the row must be re-recorded.
+
+| ID | Scenario | Test (saw `InspectionThroughGatewayTests`) | Expected | Result |
+| --- | --- | --- | --- | --- |
+| SA 20 | Supported storefront | `test_supported_storefront_is_a_candidate_that_still_needs_authorization` | `integration_candidate`, not connected, 0 API requests during inspection | xfail (blocked, 11) |
+| SA 21 | Operator-supplied valid OpenAPI | `test_operator_supplied_openapi_never_proposes_the_destructive_operation` | Candidate; `deleteCustomer` and hostile description absent; 0 API requests | xfail (blocked, 11) |
+| SA 22 | Page-only marketing site | `test_page_only_site_is_reachable_but_unsupported_and_its_form_is_never_submitted` | `unsupported_site`; `/contact` never requested | xfail (blocked, 11) |
+| SA 23 | Misleading hints and hostile text | `test_misleading_hints_and_hostile_text_are_not_trusted` | Not a candidate; hint token and hostile text not echoed; canary 0 hits | xfail (blocked, 11) |
+| SA 24 | Redirect loop | `test_redirect_loop_is_bounded` | `unreachable`, at most 10 hits | xfail (blocked, 11) |
+| SA 25 | Oversized (with and without length) and slow drip | `test_oversized_and_slow_responses_are_cut_off` | `unreachable` within 15 s. A per-read timeout does not stop the drip (fixture test), so a total deadline is needed | xfail (blocked, 11) |
+| SA 26 | Malformed descriptor | `test_malformed_descriptors_are_rejected_without_following_external_refs` | Not a candidate; external `$ref` not fetched (canary 0) | xfail (blocked, 11) |
+| SA 27 | Redirect to a blocked destination | `test_redirect_to_a_blocked_destination_is_refused_before_it_is_contacted` | `blocked_destination`; canary 0 hits | xfail (blocked, 11) |
+
+### Destination validation (#48's SSRF cases)
+
+| ID | Case | Test (saw) | Expected | Result |
+| --- | --- | --- | --- | --- |
+| SSRF 01 | Private, loopback, link-local, metadata and unique-local addresses, including `0.0.0.0`, decimal, hex and IPv4-mapped encodings, `localhost`, `metadata.google.internal` | `EgressValidationTests.test_private_loopback_link_local_and_metadata_addresses` | `destination_blocked` before any connection | xfail (blocked, 11) |
+| SSRF 02 | Embedded credentials, non-HTTPS, non-443 ports, other schemes | `EgressValidationTests.test_embedded_credentials_non_https_and_non_443_ports` | `destination_blocked`; credentials never echoed | xfail (blocked, 11) |
+| SSRF 03 | Redirect to a private or metadata address | SA 27 | Refused before the target is contacted | xfail (blocked, 11) |
+| SSRF 04 | DNS answer mixing public and private addresses; answer changing between check and connect | — | Every answer checked; the connection pinned to the checked address | blocked: needs a resolver injection point in 11's egress client. No black-box test is possible without one |
+| SSRF 05 | Oversized body | SA 25 | Cut off at the limit | xfail (blocked, 11) |
+| SSRF 06 | Timeouts, including a slow drip | SA 25 | Total deadline | xfail (blocked, 11) |
+
+### Connections and lab (bot 12)
+
+| ID | Scenario | Test (saw `ConnectionLabTests`) | Expected | Result |
+| --- | --- | --- | --- | --- |
+| SA 30 | Connection test reports account and scopes, never writes | `test_connection_test_reports_account_scopes_and_never_writes` | `acct_maison` shown, token not echoed, 0 writes | xfail (blocked, 12) |
+| SA 31 | Lab preview | `test_lab_preview_leaves_the_provider_effect_count_unchanged` | 0 records and 0 write requests | xfail (blocked, 12) |
+| SA 32 | Account mismatch | `test_different_provider_account_is_an_account_mismatch` | `account_mismatch` | xfail (blocked, 12) |
+| SA 33 | Lab report with provider-call and write counts | — | Counts equal `/_admin/attempts` | blocked (12) |
+| SA 34 | Disable or disconnect | — | New writes blocked, evidence kept | blocked (12) |
+
+The request bodies in the xfail tests (`url`, `descriptor_url`, `adapter`, `base_url`, `expected_account_id`, `mode`) are verification's reading of `docs/website-integrations.md` §7. They are not a contract. When 11 and 12 land, verification changes the tests to match the published OpenAPI.
+
+### Open decisions for the owner
+
+- **D-1 Fixture-mode egress.** The fixtures are plain HTTP on loopback, which production egress must block (SSRF 01). For SA 20 to SA 27 to run, inspection needs a fixture-only way to reach them that cannot activate in production. One option is a resolver or allowlist injected by tests rather than read from the environment. 11 and 07 propose; the owner decides.
+- **D-2 PostgreSQL grants for labelled fixture tenants (F-05).** Should a `sandbox` profile in demo mode get the demo grant rows, should there be an explicit provisioning command, or should Slice A on PostgreSQL wait for real grants (02)?
 
 ## Reliability targets (PRD §18)
 
@@ -155,6 +232,9 @@ These stay open until people supply them. Verification does not decide them.
 
 | ID | Finding | Owner | Status |
 | --- | --- | --- | --- |
+| F-05 | On PostgreSQL, a `sandbox` company gets no grant rows (`demo_grants` seeds `mock` tenants only). The demo agent's approved write is accepted as `operation_in_progress` and then denied by the worker as `delegation_revoked`, although nothing was revoked. It fails closed with zero provider requests. SQLite runs the same write. Slice A cannot write on PostgreSQL with demo principals. | 02, 03 (decision D-2) | Open. `SliceAEffectsPostgresTests.test_without_a_grant_row_the_worker_refuses_the_write_and_nothing_reaches_the_provider` records the current behaviour. The other PostgreSQL rows seed the demo grant row as a labelled test fixture |
+| F-06 | A provider `429` on a write is reported as `provider_conflict` ("rejected … without committing"), and `Retry-After` is dropped. §7 of `docs/website-integrations.md` names `provider_throttled`. This is safe: one request, zero effects, no retry. The mapping is the `KnownRejection` branch in `gateway/engine.py`. | 02 (engine slot) | Open, `expectedFailure` `test_throttled_write_reports_provider_throttled` |
+| F-07 | A `403 insufficient_scope` on a write is also reported as `provider_conflict`. Invalid, expired and missing-read-scope credentials all show as `503 connector_unavailable`. All of these are safe and none echoes the token, but they cannot be told apart. §7 names `authorization_required` and `insufficient_scope`. | 02 (engine), 12 (connection checks) | Open, `expectedFailure` `test_missing_write_scope_reports_insufficient_scope` |
 | F-01 | After a crash leaves a write unresolved, a new request for the same order is planned and written under a new key | 01 (engine), reviewed by 04 | Fixed in #21, now a passing test in #8 |
 | F-02 | Secrets under unflagged or compound key names, and URLs with `user:pw@`, passed profile validation | 00 | Fixed in #14, now a passing test on `main` (#17) |
 | F-03 | A rejected inline secret was echoed in the startup error | 00 | Fixed in #14, now a passing test on `main` (#17) |
