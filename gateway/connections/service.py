@@ -215,9 +215,6 @@ class ConnectionService:
         with self._lock:
             conn = self.db._store.conn
             doc = self._load(conn, actor, connection_id)
-            others = [d for d in self.db.connections(conn, actor.tenant_id) if d["id"] != doc["id"]
-                      and d["state"] != "disconnected"
-                      and d["bindings"].get(body.capability, {}).get("status") == "published"]
             ready = {r["capability"]: r for r in self.view(conn, doc)["readiness"]}
         if body.capability not in ready:
             raise error(422, "capability_not_in_adapter", "The adapter does not offer that capability")
@@ -227,6 +224,9 @@ class ConnectionService:
                 doc["bindings"][body.capability] = {**doc["bindings"].get(body.capability, {}), "status": "unpublished",
                                                     "unpublished_by": actor.principal_id}
                 return {"capability": body.capability, "action": "unpublish"}
+            others = [d for d in self.db.connections(self.db._store.conn, actor.tenant_id) if d["id"] != doc["id"]
+                      and d["state"] != "disconnected"
+                      and d["bindings"].get(body.capability, {}).get("status") == "published"]
             if others:
                 raise error(409, "capability_bound_elsewhere", "Another connection already publishes this capability",
                             connection_id=others[0]["id"])
