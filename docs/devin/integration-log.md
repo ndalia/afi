@@ -78,8 +78,8 @@ Only the listed holder edits a shared file. The next holder rebases after the pr
 | File | Order |
 | --- | --- |
 | `gateway/app.py`, `gateway/config.py` | 07 middleware and limits → 00 company profile and `/v1/workspace` → 01 registry wiring → 02 auth dependency → 03 ledger wiring → 04 worker |
-| `gateway/engine.py` | 01 read boundary and registry (held now) → 02 grant recheck → 03 repositories → 04 dispatch |
-| `gateway/models.py`, `docs/openapi.json` | 00 (workspace models); later changes through 00 |
+| `gateway/engine.py` | 02 (held now, owner-approved 2026-11-15): preview plan-only race and F-06/F-07 error codes, in its own PR from main → 02 grant recheck → 03 repositories → 04 dispatch. No Wave 1 PR (#53–#55) edits it |
+| `gateway/models.py`, `docs/openapi.json` | 00 (workspace models); later changes through 00. Wave 1: #53's website routes and #54's connection/lab routes are combined on #54 by 00 (merge commit `75afa6a`, regenerated) |
 | `pyproject.toml` | 03 `postgres` extra → 06 `ui` extra |
 | `gateway/db.py` | 03 only; no SQLite schema change is needed for connector pinning |
 
@@ -105,12 +105,17 @@ These block live or sandbox work. Contract and test work continues without them.
 | Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
 | Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
 | Who may flip the write kill switch (`policy_editor` for now) and alerting when it is flipped (none for now) | Deployment |
+| Slice A D-2 (from [#55](https://github.com/ndalia/afi/pull/55), F-05): whether the PostgreSQL sandbox company gets grant rows. Today an approved write there ends `delegation_revoked` with zero provider requests | Slice A sandbox writes on PostgreSQL |
+| [#53](https://github.com/ndalia/afi/pull/53) inspection limits: 2 in-flight and 30 per hour per tenant (2 worker threads), and whether any viewer may trigger outbound fetches on hosted deployments | Hosted website inspection |
+| [#53](https://github.com/ndalia/afi/pull/53) website storage is SQLite only (tables owned by `WebsiteService`; `gateway/db.py` untouched); a PostgreSQL store is not built | Website records on the PostgreSQL deployment |
 
 ### Recorded owner decisions
 
 | Date | Decision | Owner's words |
 | --- | --- | --- |
 | 2026-11-15 | The external agent protocol is not chosen; MCP and A2A are both acceptable. [#47](https://github.com/ndalia/afi/pull/47)'s MCP adapter may land once fixed, off by default (`GATEWAY_MCP_ENABLED=false`, optional `mcp` extra). No doc may describe MCP as the chosen protocol | "Either MCP or A2A is acceptable, nothing is locked in yet. #47's MCP adapter can land once it's fixed, off by default" |
+| 2026-11-15 | Slice A D-1 approved: [#53](https://github.com/ndalia/afi/pull/53)'s demo-only fixture allowlist (`GATEWAY_WEBSITE_EGRESS=slice_a_fixture` with exact `GATEWAY_WEBSITE_FIXTURE_ORIGINS`; `public` stays the default) is acceptable | Relayed: "D-1 is approved: #53's demo-only fixture allowlist is acceptable" |
+| 2026-11-15 | Bot 00 integrates Wave 1 in the order #53 → #54 → #55 → #52; the owner merges. Bot 02 starts now on the engine fixes in its own PR from main and holds `engine.py` | Relayed: "approved bot 00 integrating the wave 1 PRs now"; "approved starting bot 02 now on the engine fixes" |
 
 ## Cross-brief follow-ups
 
@@ -125,6 +130,11 @@ Engineering gaps that span briefs. None of them needs a human decision.
 | Split [#48](https://github.com/ndalia/afi/pull/48)'s delegation rechecks (`_require_delegation`, `grant_id` in the plan hash) into a small `engine.py` PR from main | 02 | open |
 | [#50](https://github.com/ndalia/afi/pull/50) writes `realm.json` (client secret, staging passwords) mode 0644 | 07 | open |
 | [#49](https://github.com/ndalia/afi/pull/49) `gateway/lab.py` name clashes with brief 12; `demo=True` with an injected identity runtime bypasses the demo+identity startup guard | 02 | open |
+| Preview "plan only" race (found in Slice A verification) | 02 | started (own PR from main; holds `engine.py`) |
+| F-06/F-07 ([#55](https://github.com/ndalia/afi/pull/55)): an intent-level provider 429 and a missing write scope are both reported as `provider_conflict`; credential read failures show as `connector_unavailable`. #55 pins these as expected failures | 02 | started (same PR) |
+| Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`) | 02 or 07 | open |
+| #54 accepted any well-formed `web_*` id (`PendingWebsiteDirectory`). Now `gateway/app.py` wires `InspectionWebsites(WebsiteService.lookup)`, so a connection needs a website in the same tenant; `discovery_proposal` needs a `connect_account` action for the adapter | 00 | done on #54 (`195335a`) |
+| [#55](https://github.com/ndalia/afi/pull/55)'s `LabCase.create` defaults to the unregistered `web_slice_a_storefront`, so 9 lab tests get `404 website_not_found` once #54 checks websites. Register the storefront through `POST /v1/websites` first (as `test_url_to_verified_action` does) | 08 | open; blocks #55 |
 
 ## PR tracker
 
@@ -165,7 +175,18 @@ All five rebase cleanly on main `b8c5c63` and pass the suite against PostgreSQL 
 | PR | Bot | Depends on | State |
 | --- | --- | --- | --- |
 | [#46](https://github.com/ndalia/afi/pull/46) OpenAPI onboarding prototype | 11, 12 | none | draft; split (`spec.py` → 11, checks → 12), then close |
-| [#47](https://github.com/ndalia/afi/pull/47) optional `/mcp` adapter over the same routes | 09 | none | ready for review after bot 00's fixes (owner allowed it off by default); 07 to ack the `ci.yml` job |
+| [#47](https://github.com/ndalia/afi/pull/47) optional `/mcp` adapter over the same routes | 09 | none | merged (off by default) |
 | [#48](https://github.com/ndalia/afi/pull/48) OIDC sessions, delegation rechecks, website inspection | 02, 11 | #47 | draft; split: inspection → 11, rechecks → 02 from main, identity runtime → 02 after the IdP decision |
 | [#49](https://github.com/ndalia/afi/pull/49) local Keycloak login lab | 02 | #48 | draft; land after fixes and the IdP decision |
 | [#50](https://github.com/ndalia/afi/pull/50) hosted Keycloak staging | 07 | #49 | draft; land after fixes and the hosting decisions |
+
+### Wave 1 (Slice A, 2026-11-15)
+
+Merge order: **#53 → #54 → #55 → #52**; the owner merges. #54 contains #53 through a merge commit, so its diff shows #53's commits until #53 merges.
+
+| PR | Bot | Depends on | State |
+| --- | --- | --- | --- |
+| [#53](https://github.com/ndalia/afi/pull/53) tenant-scoped websites, bounded public inspection, `website-inspection/v1` | 11 | none | open; merge first |
+| [#54](https://github.com/ndalia/afi/pull/54) connections, checks, capability publication, connection lab | 12 | #53 | open; #53 merged in (`75afa6a`), website store wired (`195335a`) |
+| [#55](https://github.com/ndalia/afi/pull/55) Slice A black-box verification and acceptance matrix | 08 | #53, #54 | open; needs the `LabCase` website-registration fix above |
+| [#52](https://github.com/ndalia/afi/pull/52) this log | 00 | none | open; merge last |
