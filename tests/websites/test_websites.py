@@ -277,6 +277,18 @@ class ServiceTests(FixtureCase):
             self.assertTrue(tx.interrupt("insp_new", "web_1", now, {}))
             self.assertEqual(tx.website("web_1")["status"], "unreachable")
 
+    def test_duration_covers_the_descriptor_fetch_and_analysis(self):
+        def slow_descriptor(target, **kwargs):
+            time.sleep(0.3)
+            return inspection.descriptor_fetch(target, **kwargs)
+        _, service = self.service(descriptor_fetcher=slow_descriptor)
+        actor = DEMO_PRINCIPALS["demo-operator-key"]
+        _, view = service.register(actor, self.url("/storefront"), self.url("/openapi.json"))
+        service.wait_idle()
+        latest = service.get(actor, view["id"])["latest_inspection"]
+        self.assertEqual(latest["descriptor_analysis"]["status"], "analyzed")
+        self.assertGreaterEqual(latest["duration_ms"], 300)
+
     def test_unfinished_jobs_are_reported_interrupted_after_restart(self):
         release, fetch = self.blocking()
         store, service = self.service(page_fetcher=fetch)
