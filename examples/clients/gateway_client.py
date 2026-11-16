@@ -348,8 +348,8 @@ def published(capabilities_doc):
     return {c["id"]: c for c in capabilities_doc.get("capabilities", []) if isinstance(c, dict) and "id" in c}
 
 
-def validate_request(body, catalog):
-    """Exact typed request for a published capability; never a URL, method or tool name."""
+def validate_request(body, catalog=None):
+    """Exact typed request; never a URL, method or tool name. With ``catalog``, also a published capability."""
     if not isinstance(body, dict):
         raise ClientError("invalid_request", "The request file must contain one JSON object")
     unknown = sorted(set(body) - REQUEST_FIELDS)
@@ -358,15 +358,16 @@ def validate_request(body, catalog):
     capability = body.get("capability")
     if capability not in SUPPORTED:
         raise ClientError("unsupported_capability", f"{capability!r} is not a capability this client submits")
-    if capability not in catalog:
+    if catalog is not None and capability not in catalog:
         raise ClientError("capability_unavailable", f"{capability} is not published for this credential and business")
     inputs = body.get("input", {})
     if not isinstance(inputs, dict):
         raise ClientError("invalid_input", "input must be a JSON object")
-    allowed = set(catalog[capability].get("input_schema", {}).get("properties", {}))
-    extra = sorted(set(inputs) - allowed)
-    if extra:
-        raise ClientError("invalid_input", f"{capability} does not accept: " + ", ".join(extra))
+    if catalog is not None:
+        allowed = set(catalog[capability].get("input_schema", {}).get("properties", {}))
+        extra = sorted(set(inputs) - allowed)
+        if extra:
+            raise ClientError("invalid_input", f"{capability} does not accept: " + ", ".join(extra))
     constraints = body.get("constraints", {})
     if not isinstance(constraints, dict) or set(constraints) - CONSTRAINT_FIELDS:
         raise ClientError("invalid_request", "constraints accepts only max_fee_cents")
@@ -535,12 +536,15 @@ def unresolved_conflict(ledger, origin, body, key):
 
 def submit(args, gateway, ledger, out, body, key, revision_of=None):
     check_key(key)
-    body = validate_request(body, published(gateway.capabilities()))
+    body = validate_request(body)
     fp = fingerprint(body)
     record = ledger.get(gateway.origin, key)
     if record and record["fingerprint"] != fp:
         raise ClientError("local_key_conflict", f"Key {key} is recorded for a different payload ({record['fingerprint']})")
     if record is None:
+        # A new logical request must target a published capability. A recorded one is replayed as it
+        # was sent, even if discovery has changed since: the gateway answers an existing key.
+        body = validate_request(body, published(gateway.capabilities()))
         clash = unresolved_conflict(ledger, gateway.origin, body, key)
         if clash:
             raise ClientError("unresolved_request_exists",
