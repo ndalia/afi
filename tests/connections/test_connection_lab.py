@@ -151,6 +151,19 @@ class ConnectionLabTest(unittest.TestCase):
         self.assertEqual(run["check_run"]["status"], "failed")
         self.assertNotEqual(run["connection"]["state"], "connected")
 
+    def test_product_only_connection_validates_products_before_publishing(self):
+        conn = self.h.authorize(self.h.create(), ref="fixture-products")
+        self.h.fault(operation="search_products", mode="malformed")
+        bad = self.h.check(conn)
+        self.assertEqual(self.checks(bad)["sample_read"]["code"], "invalid_product_schema")
+        self.assertNotEqual(readiness(bad["connection"])["products.search"]["state"], "needs_mapping")
+        self.assertEqual(self.h.publish(bad["connection"], "products.search").status_code, 409)
+        good = self.h.check(bad["connection"])
+        self.assertEqual(self.checks(good)["sample_read"]["status"], "passed", self.checks(good)["sample_read"])
+        ready = readiness(good["connection"])
+        self.assertEqual(ready["products.search"]["state"], "needs_mapping")
+        self.assertEqual(ready["orders.track"]["state"], "needs_scope")
+
     # -- lab --
     def test_walkthrough_preview_execute_verify_replay(self):
         conn = self.h.ready_connection()

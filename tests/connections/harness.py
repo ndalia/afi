@@ -18,7 +18,7 @@ VIEWER = {"Authorization": "Bearer demo-viewer-key"}
 REVIEWER = {"Authorization": "Bearer demo-reviewer-key"}
 AGENT = {"Authorization": "Bearer demo-agent-key"}
 TOKENS = {"oms": "tok-maison-lab", "readonly": "tok-readonly-lab", "other": "tok-other-account-lab",
-          "wrong": "tok-not-issued-lab"}
+          "wrong": "tok-not-issued-lab", "products": "tok-products-lab"}
 BASE_URL = "http://127.0.0.1:8199"
 RESOURCES = {"customer_id": "cus_alice", "order_id": "ord_1001", "denied_customer_id": "cus_bob"}
 
@@ -41,12 +41,14 @@ class LabHarness:
         secrets = root / "secrets.json"
         secrets.write_text(json.dumps({"maison_demo": {"fixture-oms": TOKENS["oms"], "fixture-readonly": TOKENS["readonly"],
                                                        "fixture-other-account": TOKENS["other"],
-                                                       "fixture-revoked": TOKENS["wrong"]},
+                                                       "fixture-revoked": TOKENS["wrong"],
+                                                       "fixture-products": TOKENS["products"]},
                                        "other_demo": {"other-oms": "tok-other-tenant-lab"}}))
         self.provider = TestClient(create_lab_provider_app(
             str(root / "provider.db"), {"maison_demo": TOKENS["oms"]}, "lab-admin",
-            alias_tokens={TOKENS["readonly"]: "maison_demo", TOKENS["other"]: "maison_demo"},
-            token_scopes={TOKENS["readonly"]: ("orders:read", "products:read")},
+            alias_tokens={TOKENS["readonly"]: "maison_demo", TOKENS["other"]: "maison_demo",
+                          TOKENS["products"]: "maison_demo"},
+            token_scopes={TOKENS["readonly"]: ("orders:read", "products:read"), TOKENS["products"]: ("products:read",)},
             token_accounts={TOKENS["other"]: "acct_someone_else"}))
         self.app = create_app(settings=Settings(db_path=str(root / "gateway.db"), log_access=False,
                                                 connection_fixture_secrets=str(secrets)))

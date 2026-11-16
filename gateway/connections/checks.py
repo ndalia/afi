@@ -153,9 +153,29 @@ def run_checks(doc: dict, adapter: AdapterDefinition | None, credential: str | N
 
 
 def sample_read(doc: dict, connector: HttpCommerceConnector, scopes: frozenset[str]) -> dict:
+    if not scopes & {"orders:read", "products:read"}:
+        return result("sample_read", "skipped", "scope_missing", "Neither orders:read nor products:read is granted")
+    done, extra = [], {}
+    if "orders:read" in scopes:
+        failure = _sample_order(doc, connector)
+        if isinstance(failure, dict):
+            return failure
+        done.append("own order read; other customer denied")
+        extra["order_status"] = failure
+    if "products:read" in scopes:
+        try:
+            connector.search_products(CommerceContext(doc["tenant_id"], None), ProductQuery(""))
+        except InvalidEvidence:
+            return result("sample_read", "failed", "invalid_product_schema", "Product list failed typed validation")
+        except ConnectorError as exc:
+            return result("sample_read", "failed", "sample_read_unavailable", type(exc).__name__)
+        done.append("products listed")
+    return result("sample_read", "passed", "ok", "; ".join(done).capitalize(), **extra)
+
+
+def _sample_order(doc: dict, connector: HttpCommerceConnector) -> dict | str:
+    """The failed result, or the test order's status when the owner can read it and another customer cannot."""
     resources = doc["test_resources"]
-    if "orders:read" not in scopes:
-        return result("sample_read", "skipped", "scope_missing", "orders:read is not granted")
     try:
         own = connector.get_order(CommerceContext(doc["tenant_id"], resources["customer_id"]), resources["order_id"])
     except InvalidEvidence:
@@ -175,12 +195,7 @@ def sample_read(doc: dict, connector: HttpCommerceConnector, scopes: frozenset[s
     if foreign is not None:
         return result("sample_read", "failed", "cross_customer_not_denied",
                       "Provider returned the order to a different customer")
-    try:
-        connector.search_products(CommerceContext(doc["tenant_id"], None), ProductQuery("")) \
-            if "products:read" in scopes else None
-    except ConnectorError:
-        return result("sample_read", "failed", "invalid_product_schema", "Product list failed typed validation")
-    return result("sample_read", "passed", "ok", "Own order read; other customer denied", order_status=own.status)
+    return own.status
 
 
 def verifier(doc: dict, connector: HttpCommerceConnector, scopes: frozenset[str]) -> dict:
@@ -226,7 +241,7 @@ def readiness(doc: dict, adapter: AdapterDefinition | None, run: dict | None) ->
             state("unavailable", doc.get("state_reason") or doc["state"])
         elif missing:
             state("needs_scope", "missing:" + ",".join(missing))
-        elif cap != "products.search" and checks["sample_read"]["status"] != "passed":
+        elif checks["sample_read"]["status"] != "passed":
             state("unavailable", "sample_read_" + checks["sample_read"]["code"])
         elif not contract.read_only and doc["source"] != "operator_declared":
             state("write_disabled", "spec_derived_writes_refused")
