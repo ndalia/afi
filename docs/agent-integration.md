@@ -94,7 +94,7 @@ The `afi_agent_*` tools are bot 14's company-agent contract ([#60](https://githu
 
 - Their input schemas are the contract's request models: `gateway.agent.contract` when it is installed, otherwise the mirror in `gateway/transports/agent_contract.py`. They have no tenant, customer, grant, approval or URL fields, and unknown fields are rejected.
 - Approval stays on the operator route `POST /v1/intents/{intent_id}/approval` against the plan step's `intent_id`.
-- Until bot 14's runtime is merged, the default gateway has no `/v1/agent` routes, so these tools return `404`. Tests install `tests/transports/agent_fixture.py`.
+- Until bot 14's runtime is merged, the default gateway has no `/v1/agent` routes, so these tools return `404`. Tests install `tests/transports/agent_fixture.py`. When the gateway already serves the real `/v1/agent` routes, it adds nothing, and the same tests then run against bot 14's runtime.
 
 An external agent supplies neither tenant/customer identity nor operator approval. The gateway derives authority from authenticated server-side context and rechecks private-resource ownership. Do not forward the incoming bearer token to a commerce provider.
 
