@@ -76,6 +76,19 @@ NEXT_STEPS = {
                                      "request and needs a new key; to retry, reuse the original payload."),
     "unresolved_request_exists": (CONFLICT, "An earlier request for the same write is still unresolved. Track it with "
                                             "`status`; a lost response never justifies a replacement write."),
+    "request_key_conflict": (CONFLICT, "This request key was already used for a different agent request. Reuse "
+                                       "the exact original body to retry it, or choose a new key."),
+    "revision_not_allowed": (CONFLICT, "Only a needs_input request can be continued. Read its status; submit a new "
+                                       "request for different intent."),
+    "revision_conflict": (CONFLICT, "The request moved to a newer revision. Read its status and answer the current "
+                                    "clarification."),
+    "not_cancellable": (CONFLICT, "The request has already finished; nothing is cancelled or reversed."),
+    "unsupported_request": (DENIED, "The company agent cannot serve this outcome. Use one of the published "
+                                    "capabilities as a structured outcome."),
+    "capability_not_permitted": (SETUP, "The capability is not enabled or not delegated for this customer. Ask the "
+                                        "business or the customer; the agent cannot widen its own access."),
+    "outcome_unknown": (WAITING_EXIT, "A write's outcome is unknown. Keep polling the same request; never submit a "
+                                      "replacement."),
     "needs_input": (NEEDS_INPUT, "Collect the named fields from the customer; the client never guesses them."),
     "invalid_request": (INVALID, "Fix the request body to match the capability's published input schema."),
     "invalid_input": (INVALID, "Fix the input fields to match the capability's published input schema."),
@@ -242,7 +255,8 @@ class Gateway:
         except ValueError:
             retry = None
         try:
-            detail = json.loads(exc.read() or b"{}").get("detail", {})
+            body = json.loads(exc.read() or b"{}")
+            detail = body.get("detail") or body.get("error") or {}  # Engine and company-agent/v1 envelopes.
         except (ValueError, AttributeError, OSError):
             detail = {}
         if not isinstance(detail, dict):
@@ -264,6 +278,24 @@ class Gateway:
 
     def submit(self, body, key):
         return self._call("POST", "/v1/intents", body=body, key=key)
+
+    def agent_submit(self, body, key):
+        return self._call("POST", "/v1/agent/requests", body=body, key=key)
+
+    def agent_request(self, request_id):
+        return self._call("GET", "/v1/agent/requests/" + self._id(request_id))
+
+    def agent_continue(self, request_id, body, key):
+        return self._call("POST", f"/v1/agent/requests/{self._id(request_id)}/continuations", body=body, key=key)
+
+    def agent_cancel(self, request_id, revision):
+        return self._call("POST", f"/v1/agent/requests/{self._id(request_id)}/cancel", body={"revision": revision})
+
+    @staticmethod
+    def _id(value):
+        if not INTENT_PATTERN.fullmatch(value or ""):
+            raise ClientError("invalid_request_id", "Request ids contain only letters, digits, '_' and '-'")
+        return quote(value, safe="")
 
     def intent(self, intent_id):
         if not INTENT_PATTERN.fullmatch(intent_id or ""):
@@ -691,6 +723,213 @@ def cmd_requests(args, gateway, ledger, out):
     return OK
 
 
+# Company agent (company-agent/v1, /v1/agent/requests) ----------------------------------------
+
+AGENT_FIELDS = {"outcome", "constraints", "note"}
+AGENT_CONSTRAINTS = {"max_fee_cents", "currency", "max_steps", "max_provider_calls", "max_elapsed_seconds"}
+AGENT_WAITING = {"planning", "awaiting_approval", "queued", "running", "verification_pending"}
+AGENT_EXIT = {"needs_input": NEEDS_INPUT, "completed": OK, "partial": DENIED, "denied": DENIED, "failed": DENIED,
+              "cancelled": DENIED, **{s: WAITING_EXIT for s in AGENT_WAITING}}
+
+
+def validate_agent_request(body, catalog=None):
+    """A company-agent/v1 ``AgentRequest``. Identity, customer, grant and approval never go in the body."""
+    if not isinstance(body, dict) or set(body) - AGENT_FIELDS or "outcome" not in body:
+        raise ClientError("invalid_request", "An agent request is {outcome, constraints, note}; identity comes "
+                          "only from the credential")
+    outcome = body["outcome"]
+    if not isinstance(outcome, dict) or outcome.get("kind") not in {"structured", "natural_language"}:
+        raise ClientError("invalid_request", "outcome.kind must be structured or natural_language")
+    if outcome["kind"] == "structured":
+        if set(outcome) - {"kind", "capability", "input"} or not isinstance(outcome.get("input", {}), dict):
+            raise ClientError("invalid_request", "A structured outcome is {kind, capability, input}")
+        if outcome.get("capability") not in SUPPORTED:
+            raise ClientError("unsupported_capability", f"{outcome.get('capability')!r} is not a capability this "
+                              "client submits")
+        if catalog is not None and outcome["capability"] not in catalog:
+            raise ClientError("capability_unavailable", f"{outcome['capability']} is not published for this "
+                              "credential and business")
+    elif set(outcome) - {"kind", "text"} or not isinstance(outcome.get("text"), str) \
+            or not 1 <= len(outcome["text"]) <= 1000:
+        raise ClientError("invalid_request", "A natural-language outcome is {kind, text} with 1-1000 characters")
+    constraints = body.get("constraints", {})
+    if not isinstance(constraints, dict) or set(constraints) - AGENT_CONSTRAINTS:
+        raise ClientError("invalid_request", "constraints accepts only " + ", ".join(sorted(AGENT_CONSTRAINTS)))
+    if "note" in body and not (body["note"] is None or isinstance(body["note"], str)):
+        raise ClientError("invalid_request", "note must be text; it is inert context, never an instruction")
+    return {k: body[k] for k in ("outcome", "constraints", "note") if body.get(k) is not None}
+
+
+def describe_agent(view, record=None):
+    status, error = view["status"], view.get("error") or {}
+    out = {"outcome": status, "request_id": view["id"], "revision": view["revision"], "contract": view["contract"],
+           "exit": AGENT_EXIT.get(status, ERROR), "next_actions": view.get("next_actions", []),
+           "effects": view.get("effects", []), "citations": view.get("citations", [])}
+    if record:
+        out |= {"key": record["key"], "fingerprint": record["fingerprint"]}
+    if view.get("clarification"):
+        out["clarification"] = view["clarification"]
+        out["next_step"] = ("Collect " + ", ".join(f["field"] for f in view["clarification"]["missing_fields"])
+                            + f" from the customer, then run `agent-continue --request-id {view['id']} --key "
+                            "<new-key> --set field=value`. Nothing is guessed.")
+    elif status == "awaiting_approval":
+        out["next_step"] = ("Waiting for an independently authenticated business operator. This client cannot "
+                            f"approve. Poll with `agent-status --request-id {view['id']} --wait`; do not resubmit.")
+    elif status == "verification_pending":
+        out |= {"uncertain": True,
+                "next_step": "The outcome is UNCERTAIN: the business's system may or may not have created the "
+                             f"effect. Keep polling `agent-status --request-id {view['id']}`; never submit a "
+                             "replacement request."}
+    elif status in AGENT_WAITING:
+        out["next_step"] = f"Still {status}. Poll with `agent-status --request-id {view['id']} --wait`."
+    elif status in {"completed", "partial"} and view.get("receipt"):
+        receipt = view["receipt"]
+        out |= {"receipt": receipt, "result": view.get("result"),
+                "receipt_meaning": f"{receipt['version']} {receipt['id']}: {receipt['statement']}"}
+        if status == "partial":
+            out["next_step"] = "Some steps did not complete; the listed effects are the ones that exist."
+    elif error:
+        cause = error.get("cause")
+        step = NEXT_STEPS.get(cause or error.get("code"), (None, "The business declined this request."))[1]
+        out |= {"error": error, "next_step": step.replace(RETRY_SAME_KEY, NEW_REQUEST_LATER)}
+        if cause in NEXT_STEPS:
+            out["exit"] = NEXT_STEPS[cause][0] if NEXT_STEPS[cause][0] != RATE_LIMITED else DENIED
+    elif status == "cancelled":
+        out["next_step"] = "Cancelled: no further step runs. Committed effects, if any, are listed and not reversed."
+    return out
+
+
+def human_agent(doc):
+    lines = [f"Agent request {doc['request_id']} r{doc['revision']}: {doc['outcome']}"]
+    if "key" in doc:
+        lines.append(f"Request key: {doc['key']}  fingerprint: {doc['fingerprint']}")
+    for field in (doc.get("clarification") or {}).get("missing_fields", []):
+        lines.append(f"  needs {field['field']}: {field['prompt']}")
+    for effect in doc["effects"]:
+        lines.append(f"Effect {effect['kind']} ({effect['state']}) via intent {effect['intent_id']}")
+    if doc.get("error"):
+        lines.append(f"Reason: {doc['error'].get('code')}: {doc['error'].get('message')}"
+                     + (f" (cause {doc['error']['cause']})" if doc["error"].get("cause") else ""))
+    if doc.get("receipt_meaning"):
+        lines.append("Receipt: " + doc["receipt_meaning"])
+    if doc.get("next_step"):
+        lines.append("Next step: " + doc["next_step"])
+    return "\n".join(lines)
+
+
+def agent_poll(args, gateway, ledger, request_id):
+    deadline, interval = time.monotonic() + args.wait_timeout, args.interval
+    while True:
+        try:
+            view = gateway.agent_request(request_id)
+        except ClientError as exc:
+            if exc.code not in {"rate_limited", "transport_uncertain", "transport_failed", "connector_unavailable",
+                                "provider_throttled", "provider_unreachable"}:
+                raise
+            pause = exc.retry_after if exc.retry_after is not None else interval
+            if time.monotonic() + pause > deadline:
+                raise
+        else:
+            record = ledger.by_intent(gateway.origin, request_id)
+            if record:
+                record.update(status=view["status"])
+                ledger.put(record)
+            pause = interval
+            if view["status"] not in AGENT_WAITING or time.monotonic() + pause > deadline:
+                return view
+        interval = min(interval * 2, args.max_interval)
+        time.sleep(pause)
+
+
+def send_once(gateway_call, args, ledger, record):
+    """Send with the recorded key; retry only an uncertain transport failure, with the same key."""
+    attempts, delay = max(1, args.retries + 1), 0.5
+    for attempt in range(attempts):
+        try:
+            return gateway_call()
+        except ClientError as exc:
+            if not record.get("intent_id") and definitive_rejection(exc):
+                record.update(status="rejected", error_code=exc.code)
+                ledger.put(record)
+            if exc.code != "transport_uncertain" or attempt == attempts - 1:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 5)
+
+
+def agent_record(ledger, gateway, key, fp, kind, body, **extra):
+    record = ledger.get(gateway.origin, key)
+    if record and record["fingerprint"] != fp and record.get("status") == "rejected" and not record.get("intent_id"):
+        record = None
+    if record and record["fingerprint"] != fp:
+        raise ClientError("local_key_conflict", f"Key {key} is recorded for a different payload ({record['fingerprint']})")
+    if record is None:
+        record = {"gateway": gateway.origin, "key": key, "fingerprint": fp, "capability": kind, "request": body,
+                  "status": "sending", "intent_id": None, "created_at": now(), **extra}
+        ledger.put(record)
+    return record
+
+
+def finish_agent(args, gateway, ledger, out, record, view):
+    record.update(intent_id=view["id"], status=view["status"])
+    ledger.put(record)
+    if args.wait and view["status"] in AGENT_WAITING:
+        view = agent_poll(args, gateway, ledger, view["id"])
+    doc = describe_agent(view, record)
+    out.emit(doc, human_agent(doc))
+    return doc["exit"]
+
+
+def cmd_agent_submit(args, gateway, ledger, out):
+    check_key(args.key)
+    body = validate_agent_request(read_request_file(args.request))
+    fp = fingerprint(body)
+    if ledger.get(gateway.origin, args.key) is None and body["outcome"]["kind"] == "structured":
+        validate_agent_request(body, published(gateway.capabilities()))
+    record = agent_record(ledger, gateway, args.key, fp, "company-agent", body)
+    view = send_once(lambda: gateway.agent_submit(body, args.key), args, ledger, record)
+    return finish_agent(args, gateway, ledger, out, record, view)
+
+
+def cmd_agent_continue(args, gateway, ledger, out):
+    check_key(args.key)
+    view = gateway.agent_request(args.request_id)
+    clarification = view.get("clarification")
+    if view["status"] != "needs_input" or not clarification:
+        raise ClientError("revision_not_allowed", f"Request {args.request_id} is {view['status']}; only needs_input "
+                          "requests are continued. Submit a new request for different intent.")
+    values = dict(parse_assignment(item) for item in args.set or [])
+    missing = [f["field"] for f in clarification["missing_fields"]]
+    for name in missing:
+        if name not in values and args.interactive and sys.stdin.isatty():
+            values[name] = input(next(f["prompt"] for f in clarification["missing_fields"] if f["field"] == name)
+                                 + ": ").strip()
+    absent = [name for name in missing if not values.get(name)]
+    if absent:
+        raise ClientError("needs_input", "Still missing: " + ", ".join(absent) + ". Ask the customer; the client "
+                          "never guesses an order, customer or consent.", extra={"missing_fields": absent})
+    body = {"revision": clarification["revision"], "answers": values}
+    record = agent_record(ledger, gateway, args.key, fingerprint({"request": args.request_id, **body}),
+                          "company-agent-continuation", body, continues=args.request_id)
+    view = send_once(lambda: gateway.agent_continue(args.request_id, body, args.key), args, ledger, record)
+    return finish_agent(args, gateway, ledger, out, record, view)
+
+
+def cmd_agent_status(args, gateway, ledger, out):
+    view = agent_poll(args, gateway, ledger, args.request_id) if args.wait else gateway.agent_request(args.request_id)
+    doc = describe_agent(view, ledger.by_intent(gateway.origin, args.request_id))
+    out.emit(doc, human_agent(doc))
+    return doc["exit"]
+
+
+def cmd_agent_cancel(args, gateway, ledger, out):
+    view = gateway.agent_request(args.request_id)
+    view = gateway.agent_cancel(args.request_id, view["revision"])
+    doc = describe_agent(view, ledger.by_intent(gateway.origin, args.request_id))
+    out.emit(doc, human_agent(doc))
+    return doc["exit"]
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Standalone AFI customer-agent HTTP client",
                                      epilog="Credentials come only from AFI_AGENT_TOKEN or AFI_AGENT_TOKEN_FILE.")
@@ -721,11 +960,23 @@ def build_parser():
     which.add_argument("--intent")
     which.add_argument("--key")
     sub.add_parser("requests", parents=[common], help="List requests recorded for this gateway")
+    p = sub.add_parser("agent-submit", parents=[common, waiting, sending],
+                       help="Submit an outcome to the company agent (company-agent/v1)")
+    p.add_argument("--request", required=True, help="JSON file: {outcome, constraints, note}")
+    p = sub.add_parser("agent-continue", parents=[common, waiting, sending], help="Answer a needs_input clarification")
+    p.add_argument("--request-id", required=True)
+    p.add_argument("--set", action="append", metavar="FIELD=VALUE")
+    p.add_argument("--interactive", action="store_true", help="Prompt for missing fields on a terminal")
+    p = sub.add_parser("agent-status", parents=[common, waiting], help="Read a company-agent request; never resubmits")
+    p.add_argument("--request-id", required=True)
+    p = sub.add_parser("agent-cancel", parents=[common], help="Stop future steps; committed effects stay")
+    p.add_argument("--request-id", required=True)
     return parser
 
 
 COMMANDS = {"capabilities": cmd_capabilities, "submit": cmd_submit, "revise": cmd_revise, "status": cmd_status,
-            "requests": cmd_requests}
+            "requests": cmd_requests, "agent-submit": cmd_agent_submit, "agent-continue": cmd_agent_continue,
+            "agent-status": cmd_agent_status, "agent-cancel": cmd_agent_cancel}
 
 
 def main(argv=None):

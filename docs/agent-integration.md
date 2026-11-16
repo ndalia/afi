@@ -29,6 +29,25 @@ While the last two wait, an operator approves in the workspace or with `scripts/
 - **Receipts.** Reads say whether they were fresh (`authoritative_read`) or reused (`cached_read`) and how long they may be reused. A verified return receipt names the provider record and states that a return record is not a refund, shipment or settlement.
 - **Errors.** Stable gateway codes (`unauthorized`, `agent_required`, `scope_required`, `capability_not_enabled`, `rate_limited`, `writes_disabled`, `provider_throttled`, `insufficient_scope`, `authorization_required`, `resource_not_accessible` and others) are shown with a next step and mapped to exit codes: 0 done, 10 needs input, 11 still waiting, 12 denied, 13 setup or business action needed, 14 credential, 15 rate limited, 16 key conflict, 17 uncertain transport, 18 invalid request.
 
+### Company agent requests (`company-agent/v1`)
+
+The same client speaks bot 14's company-agent contract ([#60](https://github.com/ndalia/afi/pull/60), `docs/company-agent-runtime.md`): `POST /v1/agent/requests`, `GET /v1/agent/requests/{id}`, `POST …/continuations` and `POST …/cancel`.
+
+```bash
+python examples/clients/gateway_client.py agent-submit --request outcome.json --key agent-001 --wait
+python examples/clients/gateway_client.py agent-continue --request-id <agr_…> --key agent-001-c1 --set reason="Too small" --wait
+python examples/clients/gateway_client.py agent-status --request-id <agr_…> --wait
+python examples/clients/gateway_client.py agent-cancel --request-id <agr_…>
+```
+
+`outcome.json` is an `AgentRequest`: `{"outcome": {"kind": "structured", "capability": "returns.create", "input": {"order_id": "ord_1001"}}, "constraints": {"max_fee_cents": 0}}`, or `{"kind": "natural_language", "text": "…"}`. Tenant, customer, grant and approval fields are refused locally and by the service (422).
+
+- `needs_input` prints each missing field's prompt. `agent-continue` sends the clarification's `revision` with the answers, under its own key.
+- `awaiting_approval`, `queued`, `running` and `verification_pending` are polled on the same request. `verification_pending` effects are reported as `unknown`, and nothing is resubmitted.
+- Completed requests show the `company-agent-receipt/v1` statement and each effect's `verified` state.
+
+Until bot 14's runtime lands, these routes come from the test fixture `tests/transports/agent_fixture.py`. It maps one structured outcome to one engine intent through the gateway's own `/v1/intents` with the caller's credential, and it refuses natural-language outcomes as `unsupported_request`. The default gateway does not serve `/v1/agent` yet.
+
 Cross-process coverage is in `tests/transports/test_http_client.py`: client process → gateway process → storefront fixture API process, with effects counted at the provider.
 
 ## Start the gateway
