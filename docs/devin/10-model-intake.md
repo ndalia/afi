@@ -2,7 +2,7 @@
 
 ## Mission
 
-Implement the intent-understanding component used by bot 14's company agent behind MCP. This is a core product workstream; a paid model is optional for the local path. Read `docs/company-agent-platform.md` and shared Devin rules. You are not alone in the repo.
+Implement the intent-understanding component used by bot 14's company agent behind the inbound agent protocol (MCP or A2A, not yet chosen). This is a core product workstream; a paid model is optional for the local path. Read `docs/company-agent-platform.md` and shared Devin rules. You are not alone in the repo.
 
 ## Ownership and dependencies
 

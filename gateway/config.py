@@ -36,6 +36,8 @@ class Settings:
     # the local "slice_a_fixture", which also allows the listed loopback fixture origins.
     website_egress: str = "public"
     website_fixture_origins: tuple[str, ...] = ()
+    # Optional local MCP transport; real production authentication is still a release gate.
+    mcp_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -59,4 +61,5 @@ class Settings:
             website_egress=os.getenv("GATEWAY_WEBSITE_EGRESS", "public"),
             website_fixture_origins=tuple(o.strip() for o in os.getenv("GATEWAY_WEBSITE_FIXTURE_ORIGINS", "").split(",")
                                           if o.strip()),
+            mcp_enabled=os.getenv("GATEWAY_MCP_ENABLED", "false").lower() == "true",
         )

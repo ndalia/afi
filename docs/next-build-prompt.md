@@ -4,7 +4,7 @@ Build the target in `company-agent-platform.md` and `website-integrations.md`, u
 
 ## Required outcome
 
-A company connects its website and supported business integrations, publishes reviewed capabilities, and runs a company agent behind MCP. External agents submit outcomes with identity and constraints; the company agent uses scoped knowledge to form a typed plan and coordinates authorized verified operations. Operators can test connections/actions and inspect complete journeys. Caching/routing and optimization improve measured fulfillment under reviewed rules.
+A company connects its website and supported business integrations, publishes reviewed capabilities, and runs a company agent behind the inbound agent protocol (MCP or A2A, not yet chosen). External agents submit outcomes with identity and constraints; the company agent uses scoped knowledge to form a typed plan and coordinates authorized verified operations. Operators can test connections/actions and inspect complete journeys. Caching/routing and optimization improve measured fulfillment under reviewed rules.
 
 ## First integrated slice
 
