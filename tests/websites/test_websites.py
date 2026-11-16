@@ -1,5 +1,6 @@
 """Website records, persisted inspection jobs and registry matching against the Slice A fixture website."""
 from dataclasses import replace
+from datetime import datetime, timezone
 import os
 import socket
 import tempfile
@@ -260,6 +261,21 @@ class ServiceTests(FixtureCase):
         self.assertEqual([i["state"] for i in website["inspections"]], ["completed", "completed"])
         self.assertEqual((website["status"], website["latest_inspection"]["result"]),
                          ("integration_candidate", "integration_candidate"))
+
+    def test_interrupting_an_older_job_keeps_the_status_of_a_newer_request(self):
+        _, service = self.service()
+        now = datetime.now(timezone.utc)
+        with service.repo.tx("maison_demo") as tx:
+            tx.insert_website({"id": "web_1", "submitted_url": "u", "normalized_url": "u", "origin": "o",
+                               "descriptor_url": None, "status": "inspecting", "created_at": now, "created_by": "p"})
+            for job_id in ("insp_old", "insp_new"):
+                tx.insert_inspection({"id": job_id, "website_id": "web_1", "descriptor_url": None, "state": "queued",
+                                      "egress_profile": "public", "requested_at": now, "requested_by": "p"}, None)
+            tx.start("insp_new", now, None)
+            self.assertTrue(tx.interrupt("insp_old", "web_1", now, {}))
+            self.assertEqual(tx.website("web_1")["status"], "inspecting")
+            self.assertTrue(tx.interrupt("insp_new", "web_1", now, {}))
+            self.assertEqual(tx.website("web_1")["status"], "unreachable")
 
     def test_duration_covers_the_descriptor_fetch_and_analysis(self):
         def slow_descriptor(target, **kwargs):
