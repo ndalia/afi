@@ -2,7 +2,9 @@
 
 connect -> checks -> publish -> read -> preview (zero effects) -> approve and execute -> verify -> replay -> report
 
-Starts two local processes: the lab fixture provider (its own SQLite database) and the gateway.
+Starts local processes: the lab fixture provider (its own SQLite database), a fixture website and the gateway.
+The gateway uses SQLite unless GATEWAY_DATABASE_URL (and GATEWAY_MIGRATION_DATABASE_URL to provision a fresh
+ledger) point at PostgreSQL, in which case its outbox worker sends the approved write.
 Provider effects are counted only through the provider's admin ledger, never from gateway output.
 Fixture tokens below are local demo values, not credentials.
 """
@@ -68,6 +70,17 @@ class Walkthrough:
         print(f"{len(self.steps):>2}. {name:<22} provider_returns={effects}  {detail}")
         return effects
 
+    def settle(self, intent_id: str, timeout: float = 30) -> dict:
+        """On SQLite the write runs inline; on PostgreSQL the outbox worker sends it after approval."""
+        deadline = time.monotonic() + timeout
+        intent = self.call("GET", f"/v1/intents/{intent_id}")
+        while intent["status"] in ("approved", "executing", "verification_pending"):
+            if time.monotonic() > deadline:
+                raise SystemExit(f"intent {intent_id} did not settle: {intent['status']}")
+            time.sleep(0.1)
+            intent = self.call("GET", f"/v1/intents/{intent_id}")
+        return intent
+
     def discover(self, site_url: str) -> dict:
         website = self.call("POST", "/v1/websites", {"url": site_url + "/storefront",
                                                      "descriptor": {"kind": "openapi", "url": site_url + "/openapi.json"}})
@@ -116,8 +129,9 @@ class Walkthrough:
         execute_body = {"connection_id": cid, "mode": "execute", "preview_run_id": preview["id"],
                         "plan_hash": preview["plan_hash"]}
         execute = self.call("POST", "/v1/lab/runs", execute_body, key="walkthrough-execute")
-        after = self.step("approve_and_execute", f"{execute['status']} operation={execute.get('operation_id')}")
-        intent = self.call("GET", f"/v1/intents/{execute['intent']['id']}")
+        intent = self.settle(execute["intent"]["id"])
+        after = self.step("approve_and_execute", f"{execute['status']} intent={intent['status']} "
+                                                 f"operation={(intent.get('receipt') or {}).get('operation_id')}")
         ledger = self.provider.get("/_admin/returns").raise_for_status().json()
         self.step("verify", f"intent={intent['status']} receipt={intent['receipt']['verification']} "
                             f"provider_record={ledger[0].get('id') if ledger else None}")
@@ -131,7 +145,8 @@ class Walkthrough:
                   "provider_effects": {"before_approval": before, "after_execute": after, "after_replay": replayed}}
         self.step("report", "redacted connection and run reports exported")
         ok = (website["latest_inspection"]["result"] == "integration_candidate" and before == 0 and after == 1
-              and replayed == 1 and execute["status"] == "verified")
+              and replayed == 1 and intent["status"] == "succeeded"
+              and (intent.get("receipt") or {}).get("verification") == "verified")
         report["result"] = "pass" if ok else "fail"
         return report
 

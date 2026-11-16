@@ -30,6 +30,7 @@ from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
 from .websites import EgressPolicy, WebsiteService, website_router
+from .knowledge import KnowledgeService, knowledge_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
                      WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
@@ -133,6 +134,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         # Imported only here: the default SQLite demo needs no PostgreSQL driver.
         from .persistence.engine_store import open_engine_store
         from .persistence.operation_store import PostgresOperationStore
+        from .websites.postgres import PostgresWebsiteRepository
         from .workers.commerce import CommerceConnectors
         from .workers.worker import Worker
         try:
@@ -153,9 +155,12 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         worker = Worker(PostgresOperationStore(engine_store.pool), CommerceConnectors(registry), engine,
                         lambda: datetime.now(timezone.utc), owner="gateway-" + uuid4().hex[:8], budget=budget)
     try:
-        websites = WebsiteService(store, policy=EgressPolicy.named(
-            config.website_egress, config.website_fixture_origins, demo=config.demo), implemented_kinds=factories)
+        websites = WebsiteService(
+            PostgresWebsiteRepository(engine_store.pool) if config.database_url else store,
+            policy=EgressPolicy.named(config.website_egress, config.website_fixture_origins, demo=config.demo),
+            implemented_kinds=factories)
         connections.websites = InspectionWebsites(websites.lookup)
+        knowledge = KnowledgeService(store, engine, websites, policy=websites.policy)
     except Exception:
         store.close()
         raise
@@ -177,9 +182,9 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         finally:
             if loop is not None:
                 loop.stop()
+            websites.close()
             if worker is not None:
                 engine_store.pool.close()
-            websites.close()
             store.close()
 
     app = FastAPI(lifespan=lifespan, title="Agent Gateway", version="0.1.0", description=(
@@ -196,6 +201,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.registry = registry
     app.state.connections = connections
     app.state.websites = websites
+    app.state.knowledge = knowledge
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
@@ -316,6 +322,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
     app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
+    app.include_router(knowledge_router(knowledge, operator, reader))
     app.state.intake = IntakeService(*resolve_planner(), DecisionLog(store))
     app.include_router(intake_router(app.state.intake, viewer))
 
