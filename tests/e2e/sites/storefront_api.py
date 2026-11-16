@@ -7,9 +7,9 @@ throttling and a count of every request that reached the API. ``GET /v1/account`
 shape bot 12's connection checks read (#54's proposed protocol addition).
 
     python tests/e2e/sites/storefront_api.py --port 8100 --db data/storefront-api.db --admin-token A \
-        --account tok-maison=maison_demo:acct_maison:products:read,orders:read,returns:write
+        --account tok-maison=maison_demo/acct_maison/products:read,orders:read,returns:write
 
-``--account TOKEN=TENANT:ACCOUNT_ID:SCOPES[:expired]`` is repeatable. Admin routes (bearer admin token):
+``--account TOKEN=TENANT/ACCOUNT_ID/SCOPES[/expired]`` is repeatable. Admin routes (bearer admin token):
 ``GET /_admin/returns`` and ``POST|DELETE /_admin/faults`` (bot 01's), ``POST /_admin/throttle``
 ``{"operation": ..., "times": n, "retry_after": s}`` and ``GET /_admin/attempts``.
 Local test double only; its account and scope model is this file's, not any real provider's.
@@ -35,9 +35,9 @@ OPERATIONS = (  # (operation, method, path pattern, required scope)
 
 def parse_account(value: str) -> tuple[str, dict]:
     token, _, rest = value.partition("=")
-    parts = rest.split(":")
+    parts = rest.split("/")
     if not token or len(parts) not in (3, 4) or not all(parts[:2]) or (len(parts) == 4 and parts[3] != "expired"):
-        raise SystemExit("--account must be TOKEN=TENANT:ACCOUNT_ID:SCOPES[:expired]")
+        raise SystemExit("--account must be TOKEN=TENANT/ACCOUNT_ID/SCOPES[/expired]")
     return token, {"tenant": parts[0], "account_id": parts[1],
                    "scopes": frozenset(s for s in parts[2].split(",") if s), "expired": len(parts) == 4}
 

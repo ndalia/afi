@@ -35,11 +35,11 @@ REVIEWER = {"Authorization": "Bearer demo-reviewer-key"}
 ALL_SCOPES = "products:read,orders:read,returns:write"
 # Fixture-only tokens, one per provider account. They mean nothing outside these processes.
 ACCOUNTS = {
-    "tok-maison": f"maison_demo:acct_maison:{ALL_SCOPES}",
-    "tok-maison-readonly": "maison_demo:acct_maison:products:read,orders:read",
-    "tok-maison-noorders": "maison_demo:acct_maison:products:read",
-    "tok-maison-expired": f"maison_demo:acct_maison:{ALL_SCOPES}:expired",
-    "tok-other-store": f"other_demo:acct_other:{ALL_SCOPES}",
+    "tok-maison": f"maison_demo/acct_maison/{ALL_SCOPES}",
+    "tok-maison-readonly": "maison_demo/acct_maison/products:read,orders:read",
+    "tok-maison-noorders": "maison_demo/acct_maison/products:read",
+    "tok-maison-expired": f"maison_demo/acct_maison/{ALL_SCOPES}/expired",
+    "tok-other-store": f"other_demo/acct_other/{ALL_SCOPES}",
 }
 # Server-provisioned credential references for bot 12's connections (GATEWAY_CONNECTION_FIXTURE_SECRETS).
 CONNECTION_SECRETS = {"maison_demo": {"fixture-oms": "tok-maison", "fixture-readonly": "tok-maison-readonly",
