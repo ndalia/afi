@@ -7,12 +7,17 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from gateway.app import create_app
 
 from gateway.auth import DEMO_PRINCIPALS, Principal
+from gateway.config import Settings
 from gateway.websites import inspection
 from gateway.websites.egress import EgressPolicy
 from gateway.websites.fixture_site import FixtureWebsite
@@ -219,6 +224,31 @@ class PostgresWebsiteTest(PostgresTestCase):
         stopped.wait_idle()
         self.assertEqual(later.get(OPERATOR, view["id"])["latest_inspection"]["state"], "interrupted")
         self.assertEqual(later.get(OPERATOR, view["id"])["status"], "unreachable")
+
+
+@requires_postgres
+class PostgresGatewayWebsiteTest(PostgresTestCase):
+    def test_gateway_on_postgres_keeps_website_records_in_the_ledger(self):
+        migrate(self.owner_url)
+        self.grant_app_role()
+        with tempfile.TemporaryDirectory() as tmp, FixtureWebsite() as site:
+            settings = Settings(db_path=os.path.join(tmp, "fixture.sqlite3"), database_url=self.app_url,
+                                migration_database_url=self.owner_url, worker_poll_seconds=0,
+                                website_egress="slice_a_fixture", website_fixture_origins=(site.origin,))
+            app = create_app(settings=settings)
+            with TestClient(app) as client:
+                created = client.post("/v1/websites", headers={"Authorization": "Bearer demo-viewer-key"},
+                                      json={"url": site.origin + "/marketing"})
+                self.assertEqual(created.status_code, 202, created.text)
+                app.state.websites.wait_idle()
+                self.assertEqual(client.get(f"/v1/websites/{created.json()['id']}",
+                                            headers={"Authorization": "Bearer demo-operator-key"}).json()["status"],
+                                 "reachable")
+                with app.state.store.tx() as conn:
+                    self.assertIsNone(conn.execute("SELECT name FROM sqlite_master WHERE name='websites'").fetchone())
+        with self.owner() as conn:
+            self.assertEqual(conn.execute("SELECT tenant_id, status FROM websites").fetchall(),
+                             [("maison_demo", "reachable")])
 
 
 @requires_postgres
