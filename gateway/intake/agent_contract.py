@@ -11,12 +11,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 try:  # pragma: no cover - exercised once bot 14's contract is on main
     from gateway.agent.contract import (  # noqa: F401
-        CONTRACT_VERSION, MAX_PLANNER_CALLS, MAX_STEPS, MAX_TEXT, AgentConstraints, AuthoritativeLookup, CapabilityId,
-        EvidenceClass, ExecutablePolicy, KnowledgeCitation, KnowledgeConflict, KnowledgeContext, KnowledgeNextStep,
-        KnowledgePassage, MissingField, NaturalLanguageOutcome, NeedsInputProposal, NoticeCode, Outcome, Planner,
-        PlannerAuthority, PlannerBudget, PlannerCapability, PlannerInput, PlannerNotice, PlannerProposal, PlannerRef,
-        PlannerUnavailable, PlannerUnavailableCode, PlannerUsage, PlanProposal, ProposedStep, RetrievalRequest,
-        SourceRevisionRef, StepKind, StructuredOutcome, UnsupportedProposal)
+        CONTRACT_VERSION, MAX_PLANNER_CALLS, MAX_STEPS, MAX_TEXT, AgentConstraints, CapabilityId, EvidenceClass,
+        ExecutablePolicy, KnowledgeContext, MissingField, NaturalLanguageOutcome, NeedsInputProposal, NoticeCode,
+        Outcome, Planner, PlannerAuthority, PlannerBudget, PlannerCapability, PlannerInput, PlannerNotice,
+        PlannerProposal, PlannerRef, PlannerUnavailable, PlannerUnavailableCode, PlannerUsage, PlanProposal,
+        ProposedStep, RetrievalRequest, SourceRevisionRef, StepKind, StructuredOutcome, UnsupportedProposal)
+    from gateway.knowledge.schemas import AuthoritativeLookup  # noqa: F401
+    from gateway.knowledge.schemas import Citation as KnowledgeCitation  # noqa: F401
+    from gateway.knowledge.schemas import Conflict as KnowledgeConflict  # noqa: F401
+    from gateway.knowledge.schemas import NextStep as KnowledgeNextStep  # noqa: F401
+    from gateway.knowledge.schemas import Passage as KnowledgePassage  # noqa: F401
 except ModuleNotFoundError as missing:
     if missing.name not in ("gateway.agent", "gateway.agent.contract"):
         raise

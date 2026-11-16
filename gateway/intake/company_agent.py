@@ -117,27 +117,42 @@ def step_limit(request: ac.PlannerInput) -> int:
     return min(request.budget.max_steps, request.constraints.max_steps)
 
 
+ORDER_REF = "$s1_read_order.result.order"
+
+
 def expand(core_steps, permitted: set[str], limit: int) -> list[ac.ProposedStep]:
-    """Typed steps with ``kind``/``evaluator``. A return becomes read order -> evaluate eligibility -> write when the
-    budget allows, else the write alone; the engine still decides eligibility, ownership and fees."""
+    """Typed steps with ``kind``/``evaluator``. A return becomes read order -> evaluate eligibility -> write, or read
+    order -> write when only two steps fit; a write always depends on an ``orders.track`` read. The engine still
+    decides eligibility, ownership and fees. Callers check ``return_fits`` first."""
     plan: list[tuple[str, str | None, str | None, dict]] = []  # (kind, capability, evaluator, input)
     for step in core_steps:
         if step.capability == "returns.create":
             order = {"order_id": step.input["order_id"]}
-            if "orders.track" in permitted and ("read", "orders.track", None, order) not in plan:
+            if ("read", "orders.track", None, order) not in plan:
                 plan.append(("read", "orders.track", None, order))
-            plan += [("evaluate", None, EVALUATORS["returns.create"], order), ("write", step.capability, None, dict(step.input))]
+            plan += [("evaluate", None, EVALUATORS["returns.create"], {"order": ORDER_REF}),
+                     ("write", step.capability, None, dict(step.input))]
         else:
             plan.append(("read", step.capability, None, dict(step.input)))
-    if len(plan) > limit:  # supporting read/evaluate steps go first; the engine re-checks everything they would
-        orders = [p[3].get("order_id") for p in plan if p[0] == "write"]
-        plan = [p for p in plan if p[0] != "evaluate" and not (p[1] == "orders.track" and p[3]["order_id"] in orders)]
+    if len(plan) > limit:  # the evaluate step goes first; the engine re-checks eligibility anyway
+        plan = [p for p in plan if p[0] != "evaluate"]
     steps: list[ac.ProposedStep] = []
     for index, (kind, capability, evaluator, data) in enumerate(plan, start=1):
         name = STEP_NAMES[capability] if capability else "evaluate_return"
         steps.append(ac.ProposedStep(id=f"s{index}_{name}", kind=kind, capability=capability, evaluator=evaluator,
                                      input=data, depends_on=[steps[-1].id] if steps else []))
     return steps
+
+
+def return_fits(core_steps, permitted: set[str], limit: int) -> str | None:
+    """Why a return cannot be planned safely, or ``None``: its write needs an authoritative order read first."""
+    if not any(s.capability == "returns.create" for s in core_steps):
+        return None
+    if "orders.track" not in permitted:
+        return "order_read_not_permitted"
+    if limit < 2:
+        return "step_budget_too_small"
+    return None
 
 
 def _usage(core: CoreProposal) -> ac.PlannerUsage:
@@ -197,7 +212,11 @@ def to_proposal(request: ac.PlannerInput, core_input: CoreInput, core: CorePropo
         return ac.NeedsInputProposal(kind="needs_input", normalized=normalized, missing_fields=missing,
                                      conflicts=conflicts, citations=citations, notices=notices(codes), usage=usage,
                                      summary=summary)
-    steps = expand(core.steps, {c.id for c in request.permitted}, step_limit(request))
+    ids = {c.id for c in request.permitted}
+    if blocked := return_fits(core.steps, ids, step_limit(request)):
+        return ac.UnsupportedProposal(kind="unsupported", reason=blocked, notices=notices(codes), usage=usage,
+                                      summary="A return needs an order read before the write, and it does not fit")
+    steps = expand(core.steps, ids, step_limit(request))
     if len(steps) > step_limit(request) or normalized is None:
         raise ac.PlannerUnavailable("validation_failed", "The plan does not fit the request's step budget")
     return ac.PlanProposal(kind="plan", normalized=normalized, steps=steps, citations=citations,

@@ -2,7 +2,7 @@
 import json
 import os
 from datetime import datetime, timedelta, timezone
-from unittest import TestCase, mock
+from unittest import TestCase, mock, skipIf
 
 from fastapi.testclient import TestClient
 
@@ -104,9 +104,22 @@ class ProtocolTests(TestCase):
             self.assertEqual(set(step.model_dump()), ALLOWED_STEP_KEYS)
         self.assertEqual((proposal.usage.planner_calls, proposal.usage.cost_cents), (1, 0))
 
-    def test_tight_step_budget_keeps_only_the_write(self):
+    def test_evaluate_step_reads_the_order_from_the_first_step(self):
+        proposal = self.planner.plan(request(RETURN))
+        self.assertEqual(proposal.steps[1].input, {"order": "$s1_read_order.result.order"})
+        self.assertEqual(proposal.steps[1].depends_on, ["s1_read_order"])
+
+    def test_two_step_budget_keeps_the_order_read_before_the_write(self):
+        proposal = self.planner.plan(request(RETURN, max_steps=2))
+        self.assertEqual([(s.id, s.kind) for s in proposal.steps],
+                         [("s1_read_order", "read"), ("s2_create_return", "write")])
+        self.assertEqual(proposal.steps[1].depends_on, ["s1_read_order"])
+
+    def test_return_without_an_order_read_is_unsupported(self):
         proposal = self.planner.plan(request(RETURN, max_steps=1))
-        self.assertEqual([s.id for s in proposal.steps], ["s1_create_return"])
+        self.assertEqual((proposal.kind, proposal.reason), ("unsupported", "step_budget_too_small"))
+        proposal = self.planner.plan(request(RETURN, ids=["returns.create"]))
+        self.assertEqual((proposal.kind, proposal.reason), ("unsupported", "order_read_not_permitted"))
 
     def test_reads_are_single_read_steps(self):
         proposal = self.planner.plan(request("Where is my order ord_1001?"))
@@ -160,6 +173,8 @@ class KnowledgeTests(TestCase):
         self.assertNotIn(INJECT[0], proposal.citations)
         self.assertIn("knowledge_instruction_ignored", {n.code for n in proposal.notices})
 
+    @skipIf(ac.KnowledgeContext.model_config.get("extra") == "forbid",
+                     "bot 13's knowledge-context/v1 schema is strict once #62 is on the branch")
     def test_unknown_knowledge_fields_are_ignored_by_the_mirror(self):
         ctx = knowledge([FRESH]).model_dump()
         ctx["future_field"] = {"anything": 1}
