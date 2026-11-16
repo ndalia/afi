@@ -61,6 +61,28 @@ class RuntimeConnectorVersionTest(PostgresTestCase):
         self.assertEqual(self.app("other_demo").execute(
             "SELECT count(*) FROM connector_versions WHERE ref = %s", (ref,)).fetchone()[0], 1)
 
+    def test_registering_inside_an_engine_transaction_does_not_borrow_another_connection(self):
+        pool = create_pool(self.app_url, max_size=1)
+        self.addCleanup(pool.close)
+        store = PostgresEngineStore(pool)
+        other = {**PIN, "write": "conn_b", "verify": "conn_b"}
+        with self.assertRaises(RuntimeError):
+            with store.tx() as tx:
+                store.register_runtime_versions("maison_demo", [other])
+                raise RuntimeError("the engine transaction rolls back")
+        started = time.monotonic()
+        with store.tx() as tx:  # the only connection is held: a second borrow would wait for the pool timeout
+            self.assertEqual(tx._q("other_demo", "SELECT current_setting('app.tenant_id') AS t").fetchone()["t"],
+                             "other_demo")
+            store.register_runtime_versions("maison_demo", [PIN, other])
+            self.assertTrue(tx.versions_registered("missing", connector_version(PIN)) is False)
+            self.assertEqual(tx._q(None, "SELECT current_setting('app.tenant_id') AS t").fetchone()["t"],
+                             "other_demo")  # the transaction's tenant binding is restored
+        self.assertLess(time.monotonic() - started, 5)
+        with self.owner() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM connector_versions WHERE source = 'runtime'"
+                                          ).fetchone()[0], 2)
+
     def test_upgrade_from_0008_keeps_provisioned_versions_and_rollback_refuses_runtime_ones(self):
         migrate(self.owner_url, target=8)
         with self.owner() as conn:

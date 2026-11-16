@@ -6,6 +6,7 @@ dispatch outbox entry, so only the durable worker sends them (`queues_dispatch`)
 keep their products, orders and returns in their own SQLite fixture, which this store never reads.
 """
 from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 
 import psycopg
@@ -22,6 +23,8 @@ from gateway.workflows.lifecycle import TERMINAL
 from .admin import register_version
 from .errors import PolicyVersionConflict
 from .operation_store import CURRENT_TX, PostgresOperationStore
+
+HELD_TX: ContextVar = ContextVar("engine_store_tx", default=None)
 
 FINAL = tuple(sorted(TERMINAL))
 
@@ -40,18 +43,34 @@ class PostgresEngineStore:
 
     def register_runtime_versions(self, tenant_id: str, pins: list[dict]) -> None:
         """Record the connector versions a tenant's published connections bind (migration 0009), before any
-        operation can pin one. Idempotent; an existing row is never rewritten."""
+        operation can pin one. Idempotent; an existing row is never rewritten.
+
+        Inside an engine or worker transaction the insert runs there, in a savepoint: borrowing a second pool
+        connection while holding one could starve the pool.
+        """
         refs = {connector_version(pin): pin for pin in pins}
         new = {ref: pin for ref, pin in refs.items() if ref not in self._registered}
         if not new:
             return
-        with self.pool.connection() as conn, conn.transaction():
-            conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
-            for ref, pin in sorted(new.items()):
-                conn.execute("INSERT INTO connector_versions (ref, digest, source, tenant_id, pin) "
-                             "VALUES (%s, %s, 'runtime', %s, %s) ON CONFLICT (ref) DO NOTHING",
-                             (ref, ref.removeprefix("pin:"), tenant_id, Jsonb(pin)))
-        self._registered.update(new)
+        held = CURRENT_TX.get() or HELD_TX.get()
+        if held is None:
+            with self.pool.connection() as conn, conn.transaction():
+                self._insert_versions(conn, tenant_id, new)
+            self._registered.update(new)
+            return
+        # Not cached: the held transaction may still roll back.
+        with held.transaction():
+            bound = held.execute("SELECT current_setting('app.tenant_id', true) AS t").fetchone()["t"]
+            self._insert_versions(held, tenant_id, new)
+            held.execute("SELECT set_config('app.tenant_id', %s, true)", (bound or "",))
+
+    @staticmethod
+    def _insert_versions(conn, tenant_id: str, versions: dict[str, dict]) -> None:
+        conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+        for ref, pin in sorted(versions.items()):
+            conn.execute("INSERT INTO connector_versions (ref, digest, source, tenant_id, pin) "
+                         "VALUES (%s, %s, 'runtime', %s, %s) ON CONFLICT (ref) DO NOTHING",
+                         (ref, ref.removeprefix("pin:"), tenant_id, Jsonb(pin)))
 
     @contextmanager
     def tx(self):
@@ -61,7 +80,11 @@ class PostgresEngineStore:
             yield PostgresEngineTx(current)
             return
         with self.pool.connection() as conn, conn.transaction():
-            yield PostgresEngineTx(conn)
+            token = HELD_TX.set(conn)
+            try:
+                yield PostgresEngineTx(conn)
+            finally:
+                HELD_TX.reset(token)
 
     def unprovisioned(self, tenant_ids, pins: list[dict]) -> list[str]:
         """What startup needs that the migration role has not provisioned yet."""
