@@ -228,9 +228,9 @@ class SliceAEffectsPostgresTests(SliceAEffects, TestCase):
     postgres_dsn = ADMIN_URL
 
     def test_without_a_grant_row_the_worker_refuses_the_write_and_nothing_reaches_the_provider(self):
-        """F-05: on PostgreSQL a sandbox tenant gets no demo grant rows, so the demo agent's approved
-        write is denied as ``delegation_revoked``. Fail-closed, but Slice A cannot write on PostgreSQL
-        with demo principals until an owner decides how fixture-mode grants are provisioned."""
+        """F-05 / D-2: on PostgreSQL a sandbox tenant gets no demo grant rows until
+        ``scripts/provision_demo_grants.py`` runs, so before that the demo agent's approved write is
+        denied as ``delegation_revoked`` and nothing reaches the provider."""
         gw = self.gateway(seed_demo_grant=False)
         done = self.execute(gw, self.preview(gw))
         self.assertEqual((done["status"], done["error"]["code"]), ("denied", "delegation_revoked"), done)
