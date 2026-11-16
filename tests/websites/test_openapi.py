@@ -133,3 +133,10 @@ class ReviewedEdgeCaseTests(TestCase):
         self.assertEqual(statuses(proposal)["product_search"], "ready")
         self.assertEqual(statuses(proposal)["return_create"], "missing")
         self.assertEqual(proposal.external_refs_ignored, 1)
+
+    def test_a_connector_shaped_route_outranks_a_better_scored_heuristic_match(self):
+        with_query = {"get": {"operationId": "listProducts", "responses": {"200": {"description": "ok"}},
+                              "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}]}}
+        proposal = propose(_spec({"/products": with_query, "/v1/products": PRODUCTS}))
+        match = next(m for m in proposal.matches if m.requirement == "product_search")
+        self.assertEqual((match.status, match.endpoint), ("ready", "GET /v1/products"))

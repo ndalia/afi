@@ -267,7 +267,9 @@ def propose(document: str | dict, *, tenant_id: str | None = None, display_name:
     best: dict[str, tuple[Endpoint, list[str]] | None] = {}
     alternatives: dict[str, list[str]] = {}
     for r in REQUIREMENTS:
-        scored = sorted(((s, n, e) for e in found for s, n in [_score(r.id, e)] if s), key=lambda t: -t[0])
+        # A route the http connector can call as-is outranks a heuristically better-scored one.
+        scored = sorted(((s, n, e) for e in found for s, n in [_score(r.id, e)] if s),
+                        key=lambda t: (not (t[2].method == r.method and t[2].shape.endswith(r.route)), -t[0]))
         best[r.id] = (scored[0][2], scored[0][1]) if scored else None
         alternatives[r.id] = [e.label() for _, _, e in scored[1:4]]
 
