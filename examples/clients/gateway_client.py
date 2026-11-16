@@ -487,6 +487,17 @@ def human_intent(doc):
                      f"policy v{plan['policy_version']}")
     if doc.get("error"):
         lines.append(f"Reason: {doc['error'].get('code')}: {doc['error'].get('message')}")
+    result = doc.get("result") or {}
+    for product in result.get("products") or []:
+        lines.append(f"  {product.get('name')} [{product.get('id')}]: {product.get('price_cents')} "
+                     f"{product.get('currency', '')}".rstrip())
+    if "products" in result and not result["products"]:
+        lines.append("No matching products.")
+    if result.get("order"):
+        order = result["order"]
+        lines.append(f"Order {order.get('id')}: {order.get('status')}; carrier {order.get('carrier')}, "
+                     f"tracking {order.get('tracking_number')}"
+                     + (f", delivered {order['delivered_at']}" if order.get("delivered_at") else ""))
     if doc.get("receipt_meaning"):
         lines.append("Receipt: " + doc["receipt_meaning"])
     if doc.get("next_step"):
