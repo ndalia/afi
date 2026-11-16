@@ -55,7 +55,10 @@ class AgentStore:
                                (actor.tenant_id, actor.principal_id, request_id, key)).fetchone()
         return (row["request_hash"], row["revision"]) if row else None
 
-    def record_continuation(self, actor, request_id: str, key: str, request_hash: str, revision: int, now: str):
+    def apply_continuation(self, actor, doc: dict, key: str, request_hash: str, now: str):
+        """Record the continuation key and the new revision in one transaction."""
         with self.store.tx() as conn:
             conn.execute("INSERT INTO agent_continuations VALUES (?,?,?,?,?,?,?)",
-                         (actor.tenant_id, actor.principal_id, request_id, key, request_hash, revision, now))
+                         (actor.tenant_id, actor.principal_id, doc["id"], key, request_hash, doc["revision"], now))
+            conn.execute("UPDATE agent_requests SET document=?, updated_at=? WHERE tenant_id=? AND principal_id=? "
+                         "AND id=?", (json.dumps(doc), now, actor.tenant_id, actor.principal_id, doc["id"]))

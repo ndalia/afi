@@ -124,7 +124,8 @@ class CompanyAgent:
                 doc["budget"]["authorized_fee_cents"] = body.constraints.max_fee_cents
             self._event(doc, "revision.created", {"answered": sorted(body.answers),
                                                   "constraints_changed": body.constraints is not None})
-            self.store.record_continuation(actor, request_id, key, body_hash, doc["revision"], now)
+            doc["updated_at"] = now
+            self.store.apply_continuation(actor, doc, key, body_hash, now)
             return self._advance_and_save(actor, doc)
 
     def cancel(self, actor, request_id: str, body: CancelRequest) -> AgentRequestView:
