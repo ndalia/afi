@@ -237,10 +237,10 @@ Integration and merge order: **[#58](https://github.com/ndalia/afi/pull/58) → 
 
 | Slot | Bot | Depends on | State |
 | --- | --- | --- | --- |
-| Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | [#64](https://github.com/ndalia/afi/pull/64) open |
-| Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | [#66](https://github.com/ndalia/afi/pull/66) open (stacked on #64) |
-| Business knowledge | 13 | 03 follow-ups | [#62](https://github.com/ndalia/afi/pull/62) open |
-| Company-agent runtime; contracts-only PR first | 14 | 13 | contracts in [#60](https://github.com/ndalia/afi/pull/60), reviewed by bot 00; runtime in [#65](https://github.com/ndalia/afi/pull/65) open |
-| Planner, deterministic by default | 10 | 13, 14 contracts | [#67](https://github.com/ndalia/afi/pull/67) open (planner and evals; `app.py` +5, OpenAPI regenerated); bot 00 runs its PostgreSQL 16 suite at integration if bot 10's run was blocked by Docker Hub 429 |
+| Website records on PostgreSQL (`0008`) | 03 (11 reviews) | none | [#64](https://github.com/ndalia/afi/pull/64) open at `f962acb` (bot 11's lease/status fixes; bot 11 re-approved) |
+| Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | [#66](https://github.com/ndalia/afi/pull/66) open at `de34edc` (stacked on #64; runtime pin reads now tenant-scoped in `0009`) |
+| Business knowledge | 13 | 03 follow-ups | [#62](https://github.com/ndalia/afi/pull/62) open at `a940d1b` (crash-recoverable policy publish, per-revision `document_name`) |
+| Company-agent runtime; contracts-only PR first | 14 | 13 | contracts in [#60](https://github.com/ndalia/afi/pull/60) at `3e6b1c7`, reviewed by bot 00; runtime in [#65](https://github.com/ndalia/afi/pull/65) open at `cd34f14`, reviewed by bot 00; both include #62 at `a940d1b` |
+| Planner, deterministic by default | 10 | 13, 14 contracts | [#67](https://github.com/ndalia/afi/pull/67) open, final head pending its third review round (planner and evals; `app.py` +5, OpenAPI regenerated); bot 00 runs its PostgreSQL 16 suite at integration if bot 10's run was blocked by Docker Hub 429 |
 | Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | [#61](https://github.com/ndalia/afi/pull/61) client; [#63](https://github.com/ndalia/afi/pull/63) MCP tools (contains #61) |
-| Inspection-duration fix | 11 | none | started |
+| Inspection-duration fix | 11 | none | [#59](https://github.com/ndalia/afi/pull/59) open at `11ce341` |
