@@ -678,6 +678,10 @@ class ClientUnitTests(TestCase):
             code = gateway_client.cmd_agent_continue(args, stub, ledger, gateway_client.Output(True, "tok"))
         self.assertEqual((code, stub.sent), (WAITING, ("agr_1", body, "c1")))
         self.assertEqual(ledger.get(stub.origin, "c1")["status"], "awaiting_approval")
+        same = Namespace(**{**vars(args), "set": ["reason=Too small"]})  # e.g. after other answers were prompted
+        with __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
+            self.assertEqual(gateway_client.cmd_agent_continue(same, stub, ledger, gateway_client.Output(True, "t")),
+                             WAITING)
         changed = Namespace(**{**vars(args), "set": ["reason=Wrong colour"]})
         with self.assertRaises(gateway_client.ClientError) as caught:
             gateway_client.cmd_agent_continue(changed, stub, ledger, gateway_client.Output(True, "tok"))
