@@ -41,7 +41,7 @@ policy, budget}`.
 | `constraints` | `AgentConstraints {max_fee_cents, currency: USD, max_steps ≤ 8, …}`. These are never changed. A raised fee in the text becomes a conflict. |
 | `knowledge` | Bot 13's `KnowledgeContext` (see below). |
 | `policy` | `ExecutablePolicy {version, return_window_days, return_fee_cents, require_return_approval}`, read in-process by the runtime from the engine. It is the only source of policy values. |
-| `budget` | `PlannerBudget {max_steps, planner_calls_remaining, deadline}`. The step limit is `min(budget.max_steps, constraints.max_steps)`. If no calls remain or the deadline has passed, `PlannerUnavailable("budget_exhausted")` is raised before planning. Model timeouts are capped by the deadline. |
+| `budget` | `PlannerBudget {max_steps, planner_calls_remaining, deadline}`. The step limit is `min(budget.max_steps, constraints.max_steps)`. `planner_calls_remaining` excludes the current call (the runtime refuses before calling once its call budget is spent), so 0 still plans; this call may make up to `planner_calls_remaining + 1` model attempts, capped at 3. If the deadline has passed, `PlannerUnavailable("budget_exhausted")` is raised before planning. Model timeouts are capped by the deadline. |
 
 **Knowledge (`knowledge-context/v1`).** The planner reads `status`, `passages[] {citation_id, text, score, freshness,
 instruction_like}`, `citations[]`, `conflicts[]` and `authoritative_lookups[]`.

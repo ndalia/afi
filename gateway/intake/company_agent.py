@@ -111,7 +111,7 @@ def to_core(request: ac.PlannerInput) -> CoreInput:
         constraints=HardConstraints(max_fee_cents=request.constraints.max_fee_cents,
                                     currency=request.constraints.currency),
         knowledge=snippets[:SNIPPET_LIMIT],
-        budget=Budget(max_steps=CORE_MAX_STEPS, max_model_calls=min(request.budget.planner_calls_remaining, 3),
+        budget=Budget(max_steps=CORE_MAX_STEPS, max_model_calls=min(request.budget.planner_calls_remaining + 1, 3),
                       timeout_seconds=min(60.0, max(0.001, remaining_seconds(request)))))
 
 
@@ -248,8 +248,6 @@ class CompanyAgentPlanner:
         started, core_input, core = time.perf_counter(), None, None
         request = ac.PlannerInput.model_validate(request.model_dump(mode="python"))
         try:
-            if request.budget.planner_calls_remaining < 1:
-                raise ac.PlannerUnavailable("budget_exhausted", "No planner calls remain for this request")
             if remaining_seconds(request) <= 0:
                 raise ac.PlannerUnavailable("budget_exhausted", "The planning deadline has passed")
             core_input = to_core(request)

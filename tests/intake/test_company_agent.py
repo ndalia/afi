@@ -65,7 +65,7 @@ POLICY = ac.ExecutablePolicy(version=3, return_window_days=30, return_fee_cents=
 
 
 def request(text=None, *, structured=None, ctx=None, max_steps=8, max_fee_cents=0, policy=POLICY, ids=None,
-            answers=None, calls=1, deadline_seconds=60):
+            answers=None, calls=0, deadline_seconds=60):
     outcome = (ac.StructuredOutcome(kind="structured", **structured) if structured
                else ac.NaturalLanguageOutcome(kind="natural_language", text=text))
     deadline = (datetime.now(timezone.utc) + timedelta(seconds=deadline_seconds)).isoformat()
@@ -213,9 +213,13 @@ class UnavailableTests(TestCase):
         self.assertUnavailable(CompanyAgentPlanner(ModelPlanner(RecordedProvider(recordings={"k": bad}, key="k"))),
                                "validation_failed")
 
-    def test_exhausted_budget_or_deadline_raises_before_planning(self):
+    def test_last_allowed_planner_call_still_plans(self):
+        # planner_calls_remaining excludes the current call, so 0 means this is the last one, not none left.
+        proposal = CompanyAgentPlanner(DeterministicPlanner()).plan(request("Where is ord_1001?", calls=0))
+        self.assertIsInstance(proposal, ac.PlanProposal)
+
+    def test_passed_deadline_raises_before_planning(self):
         core = mock.Mock(planner_id="deterministic")
-        self.assertUnavailable(CompanyAgentPlanner(core), "budget_exhausted", request("Where is ord_1001?", calls=0))
         self.assertUnavailable(CompanyAgentPlanner(core), "budget_exhausted",
                                request("Where is ord_1001?", deadline_seconds=-1))
         core.plan.assert_not_called()

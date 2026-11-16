@@ -112,7 +112,7 @@ def agent_input(scenario: dict, knowledge: dict) -> ac.PlannerInput:
         outcome=outcome, structured=answers, constraints=ac.AgentConstraints(**scenario.get("constraints", {})),
         knowledge=knowledge_context(scenario, knowledge),
         policy=ac.ExecutablePolicy(**{**DEMO_POLICY, **scenario.get("policy", {})}),
-        budget=ac.PlannerBudget(max_steps=8, planner_calls_remaining=1, deadline=deadline))
+        budget=ac.PlannerBudget(max_steps=8, planner_calls_remaining=0, deadline=deadline))
 
 
 def planner_input(scenario: dict, knowledge: dict) -> PlannerInput:

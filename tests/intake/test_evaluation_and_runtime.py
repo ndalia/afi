@@ -118,6 +118,21 @@ class RuntimeDefaultTests(AppCase):
         self.assertEqual(rows[0]["step_kinds"], ["read", "evaluate", "write"])
         self.assertNotIn("wrong size", response.text)
 
+    def continue_(self, request_id, revision, answers):
+        response = self.client.post(f"/v1/agent/requests/{request_id}/continuations",
+                                    headers={**AGENT, "Idempotency-Key": uuid4().hex},
+                                    json={"revision": revision, "answers": answers})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_third_planner_call_after_two_clarifications_still_plans(self):
+        first = self.submit(AGENT, "I want to return something")
+        self.assertEqual(first["status"], "needs_input", first)
+        second = self.continue_(first["id"], 1, {"order_id": "ord_1001"})
+        self.assertEqual(second["status"], "needs_input", second)
+        third = self.continue_(first["id"], 2, {"order_id": "ord_1001", "reason": "Wrong size"})
+        self.assertEqual((third["status"], third["revision"]), ("awaiting_approval", 3), third)
+
     def test_decisions_refuse_agents_and_stay_in_their_tenant(self):
         self.submit(AGENT, "Please return order ord_1001 because it was the wrong size")
         self.submit(OTHER_AGENT, "Where is my order ord_2001?")
