@@ -258,12 +258,12 @@ class KnowledgeService:
         except HTTPException as exc:
             stale = exc.status_code == 409
             with self.store.tx() as conn:
-                conn.execute("UPDATE knowledge_policy_drafts SET state=?, publishing_at=NULL, publishing_by=NULL"
-                             " WHERE tenant_id=? AND id=? AND state='publishing' AND publishing_at=?",
-                             ("stale" if stale else "draft", actor.tenant_id, draft_id, claimed_at))
-                self._event(conn, actor, "policy_draft.stale" if stale else "policy_draft.publish_failed", None, None,
-                            {"draft_id": draft_id, "error": (exc.detail or {}).get("code")
-                             if isinstance(exc.detail, dict) else None})
+                if conn.execute("UPDATE knowledge_policy_drafts SET state=?, publishing_at=NULL, publishing_by=NULL"
+                                " WHERE tenant_id=? AND id=? AND state='publishing' AND publishing_at=?",
+                                ("stale" if stale else "draft", actor.tenant_id, draft_id, claimed_at)).rowcount:
+                    self._event(conn, actor, "policy_draft.stale" if stale else "policy_draft.publish_failed", None, None,
+                                {"draft_id": draft_id, "error": (exc.detail or {}).get("code")
+                                 if isinstance(exc.detail, dict) else None})
             raise
         with self.store.tx() as conn:
             self._mark_published(conn, actor, draft_id, policy["version"], _iso(self.clock()), actor.principal_id,
@@ -297,20 +297,20 @@ class KnowledgeService:
             with self.store.tx() as conn:
                 if policy["version"] == based_on:
                     # The engine never applied it: the draft can be published again.
-                    conn.execute("UPDATE knowledge_policy_drafts SET state='draft', publishing_at=NULL, publishing_by=NULL"
-                                 " WHERE tenant_id=? AND id=? AND state='publishing' AND publishing_at=?",
-                                 (actor.tenant_id, row["id"], row["publishing_at"]))
-                    self._event(conn, actor, "policy_draft.publish_abandoned", None, None, {"draft_id": row["id"]})
+                    if conn.execute("UPDATE knowledge_policy_drafts SET state='draft', publishing_at=NULL, publishing_by=NULL"
+                                    " WHERE tenant_id=? AND id=? AND state='publishing' AND publishing_at=?",
+                                    (actor.tenant_id, row["id"], row["publishing_at"])).rowcount:
+                        self._event(conn, actor, "policy_draft.publish_abandoned", None, None, {"draft_id": row["id"]})
                 elif policy["version"] == based_on + 1 and all(policy.get(k) == v for k, v in fields.items()):
                     self._mark_published(conn, actor, row["id"], policy["version"], row["publishing_at"],
                                          row["publishing_by"], row["publishing_at"], recovered=True)
                 else:
                     # The policy moved on and this draft's effect cannot be confirmed; it must be recreated.
-                    conn.execute("UPDATE knowledge_policy_drafts SET state='stale' WHERE tenant_id=? AND id=?"
-                                 " AND state='publishing' AND publishing_at=?",
-                                 (actor.tenant_id, row["id"], row["publishing_at"]))
-                    self._event(conn, actor, "policy_draft.publish_unverified", None, None,
-                                {"draft_id": row["id"], "current_policy_version": policy["version"]})
+                    if conn.execute("UPDATE knowledge_policy_drafts SET state='stale' WHERE tenant_id=? AND id=?"
+                                    " AND state='publishing' AND publishing_at=?",
+                                    (actor.tenant_id, row["id"], row["publishing_at"])).rowcount:
+                        self._event(conn, actor, "policy_draft.publish_unverified", None, None,
+                                    {"draft_id": row["id"], "current_policy_version": policy["version"]})
         self._evict(actor.tenant_id)
 
     def get_policy_draft(self, actor, draft_id: str) -> dict:
