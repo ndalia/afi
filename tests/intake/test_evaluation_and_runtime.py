@@ -1,4 +1,5 @@
 """Scenario evaluation, the operator status route, and the runtime's independent rejection of plans."""
+import json
 import os
 from unittest import TestCase, mock
 from uuid import uuid4
@@ -132,6 +133,17 @@ class RuntimeDefaultTests(AppCase):
         self.assertEqual(second["status"], "needs_input", second)
         third = self.continue_(first["id"], 2, {"order_id": "ord_1001", "reason": "Wrong size"})
         self.assertEqual((third["status"], third["revision"]), ("awaiting_approval", 3), third)
+
+    def test_a_request_one_past_the_planner_call_limit_fails_closed(self):
+        first = self.submit(AGENT, "I want to return something")
+        for revision in (1, 2):
+            out = self.continue_(first["id"], revision, {"order_id": "ord_1001"})
+            self.assertEqual(out["status"], "needs_input", out)
+        out = self.continue_(first["id"], 3, {"order_id": "ord_1001", "reason": "Wrong size"})
+        self.assertEqual(out["status"], "failed", out)
+        self.assertIn("budget_exceeded", json.dumps(out))
+        self.assertNotIn("plan", [r["decision"] for r in self.app.state.intake.decisions(
+            DEMO_PRINCIPALS["demo-operator-key"])])
 
     def test_decisions_refuse_agents_and_stay_in_their_tenant(self):
         self.submit(AGENT, "Please return order ord_1001 because it was the wrong size")
