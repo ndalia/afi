@@ -38,7 +38,12 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 | Slice A fixture websites, inspection, egress and lab | `tests/e2e/test_slice_a_websites.py`, `tests/e2e/sites/server.py` | 08 (this PR) | 25 | fixtures pass; inspection, egress and lab are `expectedFailure` until 11 and 12 land |
 | Console in a browser | `tests/ui/` | 06 ([#9](https://github.com/ndalia/afi/pull/9), [#20](https://github.com/ndalia/afi/pull/20), [#31](https://github.com/ndalia/afi/pull/31)) | 37 | pass in headless Chromium (Playwright 1.65.2); skipped without Playwright |
 
-On this branch (`main` at `9a884c2` plus this PR) the suite reports `Ran 427 tests … OK (skipped=62)` with Playwright installed; every skip is a PostgreSQL test. Without Playwright the UI tests skip as well. To reproduce, run `python -m unittest discover -s tests -v`.
+Slice A run (2026-11-15, `main` at `b8c5c63` plus this PR, Python 3.12.16), the same 514 tests both times:
+
+- Without extras: `.venv/bin/python -m unittest discover -s tests -v` reported `Ran 514 tests … OK (skipped=125, expected failures=15)`. The skips are 87 PostgreSQL tests with no DSN, 1 that needs the `postgres` extra and 37 UI tests without Playwright. The 15 expected failures are 13 website, egress and lab tests (blocked on 11 and 12) and F-06 and F-07 on SQLite.
+- With the `postgres` and `ui` extras (psycopg 3.2.13, Playwright 1.65.2 with Chromium) against PostgreSQL 16.16 (`GATEWAY_TEST_POSTGRES_DSN` set to a disposable `postgres:16-alpine` container on `127.0.0.1:55432`): `Ran 514 tests … OK (expected failures=17)`, with nothing skipped. The two extra expected failures are F-06 and F-07 on PostgreSQL.
+
+Earlier record: on this branch (`main` at `9a884c2` plus this PR) the suite reports `Ran 427 tests … OK (skipped=62)` with Playwright installed; every skip is a PostgreSQL test. Without Playwright the UI tests skip as well. To reproduce, run `python -m unittest discover -s tests -v`.
 
 ## PRD functional requirements (PRD §7)
 
