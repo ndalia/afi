@@ -2,7 +2,7 @@
 
 ## Mission
 
-Deliver the complete company agent behind MCP, connected to actual business-system interfaces, with a website connection lab and all six pillars in `docs/company-agent-platform.md`. Read the shared Devin index and `docs/website-integrations.md`. You are not alone; coordinate rather than overwrite other bots.
+Deliver the complete company agent behind the inbound agent protocol (MCP or A2A, not yet chosen), connected to actual business-system interfaces, with a website connection lab and all six pillars in `docs/company-agent-platform.md`. Read the shared Devin index and `docs/website-integrations.md`. You are not alone; coordinate rather than overwrite other bots.
 
 ## Ownership
 
@@ -18,7 +18,7 @@ Own integration decisions, dependency/contract records, the Devin plan, top-leve
 ## Integrated milestones
 
 - **Website to action:** bot 01/11/12/06 create a reachable fixture website/API, inspect, connect account, check scopes, publish a reviewed capability, read, preview, approve, mutate, verify and export evidence. Test replay and response-loss recovery.
-- **MCP to company agent:** bot 09/10/13/14 use an independent MCP client, scoped knowledge, typed planner, clarification, approval wait and common execution service. HTTP remains a compatible surface; MCP is a required deliverable.
+- **Agent protocol to company agent:** bot 09/10/13/14 use an independent MCP or A2A client, scoped knowledge, typed planner, clarification, approval wait and common execution service. HTTP remains a compatible surface; an inbound agent protocol is a required deliverable, but MCP vs A2A is not yet chosen.
 - **Real provider:** bot 05 repeats the flow in an actual authorized sandbox. Make provider/merchant/account/operation/fee/currency/verifier decisions explicit; don't invent credentials or let their absence stop fixture work.
 - **Reliability/trust:** bot 02/03/04/07 replace demo shortcuts for pilot configuration;08 tests actual Postgres, independent provider effects and process crashes. Preserve versioned in-flight work.
 - **Measurement/improvement:** bot 07/15/16 deliver cross-surface traces, meaningful outcomes/costs, authorized cache/routing, and evaluated approval/rollout/rollback.

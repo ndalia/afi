@@ -83,7 +83,7 @@ Completion requires all declared isolation/retry/recovery cases passing and no k
 
 ## Six-pillar company-agent acceptance through MCP
 
-The expanded product is the company agent behind MCP in `docs/company-agent-platform.md`. Verify working interactions across all six pillars, not only tool exposure and website connectivity. Coordinate fixtures with Bot 13 (knowledge), Bot 14 (runtime), Bot 15 (cache/routing), and Bot 16 (optimization), while retaining independence of final assertions.
+The expanded product is the company agent behind the inbound agent protocol (MCP or A2A, not yet chosen) in `docs/company-agent-platform.md`. Verify working interactions across all six pillars, not only tool exposure and website connectivity. Coordinate fixtures with Bot 13 (knowledge), Bot 14 (runtime), Bot 15 (cache/routing), and Bot 16 (optimization), while retaining independence of final assertions.
 
 | Pillar | Required independent assertions |
 | --- | --- |

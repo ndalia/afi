@@ -12,7 +12,7 @@ Own `gateway/connectors.py`, new `gateway/commerce/` and `gateway/integrations/`
 
 Agree the connection record and API boundary before implementing. Bot 11's detected platform is a candidate with evidence, not an authenticated connection and not permission to invoke a provider. The connection lab calls this framework; it must not implement a second connector stack.
 
-This framework is the company agent's downstream execution layer. The required inbound MCP company gateway is owned by 09 and the company-agent runtime by 14; do not confuse downstream MCP tool connectivity with the product's public MCP interface. Read [the company-agent platform specification](../company-agent-platform.md).
+This framework is the company agent's downstream execution layer. The inbound agent-protocol company gateway (MCP or A2A, not yet chosen) is owned by 09 and the company-agent runtime by 14; do not confuse downstream MCP tool connectivity with the product's public inbound agent interface. Read [the company-agent platform specification](../company-agent-platform.md).
 
 ## Required connector types
 

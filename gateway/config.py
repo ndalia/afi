@@ -34,6 +34,8 @@ class Settings:
     writes_enabled: bool = True
     # Local fixture file mapping tenant -> {credential reference: value} for the connection lab.
     connection_fixture_secrets: str | None = None
+    # Optional local MCP transport; real production authentication is still a release gate.
+    mcp_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -55,4 +57,5 @@ class Settings:
             limit_provider_writes_per_minute=int(os.getenv("GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE", "60")),
             writes_enabled=_writes_enabled(os.getenv("GATEWAY_WRITES_ENABLED")),
             connection_fixture_secrets=os.getenv("GATEWAY_CONNECTION_FIXTURE_SECRETS") or None,
+            mcp_enabled=os.getenv("GATEWAY_MCP_ENABLED", "false").lower() == "true",
         )

@@ -46,3 +46,11 @@ Verification owns these suites, separate from implementation owners' unit tests.
 - No load or latency measurement was taken, so this report makes no performance or capacity claim.
 - Runbooks are on `main` (#16) in `docs/runbooks/` but were not rehearsed, because there is no staging environment.
 - Still open for people to supply: merchant and provider account, delegated authorization and consent, the fee and currency model, operator staffing, commercial validation and launch approval.
+
+## November 14 MCP transport verification
+
+With the optional `mcp==2.3.0` extra installed, `PYTHONPATH=. python -m unittest discover -s tests -q` discovered 465 tests: 358 passed and 107 were skipped. The import path is propagated to crash-test subprocesses in this local environment. Skipped suites require separately configured Postgres or browser dependencies; this run does not verify those services.
+
+Ten SDK client/ASGI tests verify the actual tool protocol, schemas, tenant/customer isolation, revoked scopes, strict request input, replay/conflict, approval/uncertainty, write kill switch, protocol authentication and Host/Origin checks. A tenth test launches independent gateway and provider processes, injects commit-then-timeout, and verifies reconciliation against the provider's own return record without a second effect. These are controlled fixture results, not merchant sandbox transactions or model-planning evaluations.
+
+The standalone `examples/clients/mcp_client.py` was run against the gateway on loopback port 8027. It listed the three tools, discovered Maison Demo, submitted order tracking, and retrieved the same successful intent and receipt. Ten read-only fixture questions were added for later model-usability evaluation; no model was called and no model accuracy was measured.
