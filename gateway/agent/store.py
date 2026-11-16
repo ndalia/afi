@@ -1,8 +1,9 @@
 """Tenant-scoped SQLite storage for company-agent requests.
 
-Lives beside the core schema in the same file but is owned here (no migration in wave 2;
-the PostgreSQL table is a follow-up for bot 03). Every query filters by tenant and principal.
+Lives beside the core schema in the same file but is owned here. PostgreSQL mode uses
+``gateway.agent.postgres`` (migration 0010) instead. Every query filters by tenant and principal.
 """
+from contextlib import nullcontext
 import json
 
 SCHEMA = """
@@ -23,6 +24,10 @@ class AgentStore:
         with store.tx() as conn:
             for statement in filter(str.strip, SCHEMA.split(";")):
                 conn.execute(statement)
+
+    def request_lock(self, actor, request_id: str):
+        """One process owns the SQLite file; the service's in-process lock already serializes a request."""
+        return nullcontext()
 
     def insert(self, actor, key: str, request_hash: str, doc: dict) -> tuple[dict, str] | None:
         """Insert a new request, or return the existing (document, hash) for this key."""

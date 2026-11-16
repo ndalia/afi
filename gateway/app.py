@@ -171,6 +171,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
     mcp_server = None
+    pools = []
     @asynccontextmanager
     async def lifespan(app):
         if configure_logs:
@@ -186,6 +187,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             if loop is not None:
                 loop.stop()
             websites.close()
+            for extra in pools:
+                extra.close()
             if worker is not None:
                 engine_store.pool.close()
             store.close()
@@ -327,9 +330,16 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         """Switch external writes off or on for the caller's business. Reads and reconciliation keep working."""
         return engine.set_write_controls(actor, body)
 
-    app.state.intake = IntakeService(*resolve_planner(), DecisionLog(store))
+    if config.database_url:
+        from .agent.postgres import PostgresAgentStore
+        from .intake.decisions import PostgresDecisionLog
+        agent_store, decisions = PostgresAgentStore(engine_store.pool), PostgresDecisionLog(engine_store.pool)
+        pools.append(agent_store)
+    else:
+        agent_store, decisions = None, DecisionLog(store)
+    app.state.intake = IntakeService(*resolve_planner(), decisions)
     app.include_router(company_agent_router(app, store, engine, registry, tenant_capabilities, agent,
-                                            planner=app.state.intake.runtime_planner()))
+                                            planner=app.state.intake.runtime_planner(), agent_store=agent_store))
     lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
     app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
     app.include_router(knowledge_router(knowledge, operator, reader))

@@ -139,8 +139,8 @@ The claimed approval has no effect. The engine still returns `pending_approval` 
     code, capabilities, step_kinds, notices, citations, planner_id, planner_version, evidence_class, model_calls,
     known_cost_micros, latency_ms, created_at}`;
   - never outcome text, inputs or prose;
-  - stored in the SQLite store's own `intake_decisions` table. There is no migration; the PostgreSQL table is a
-    follow-up for bot 03.
+  - stored in the SQLite store's own `intake_decisions` table, or in PostgreSQL (migration `0011`, tenant RLS,
+    append-only) when `GATEWAY_DATABASE_URL` is set.
 
 ## Planners and configuration
 
@@ -256,5 +256,5 @@ evidence: not run.** No model is configured in this environment, and no paid pro
 - The deterministic planner is regex-based and English-only. It recognises the three demo capabilities, and generalisation beyond them is limited (see held-out results).
 - Recorded replies are synthetic. Recorded results measure the adapter and validation path, not model quality.
 - Order-ID grounding covers `order_id` only. Product names are not resolved to orders; the planner asks for the order ID.
-- Decision records live in the SQLite store's own `intake_decisions` table. In PostgreSQL mode they still go to the local SQLite store; a PostgreSQL table is a follow-up for bot 03 (no migration in this wave).
+- Decision records live in the SQLite store's own `intake_decisions` table; in PostgreSQL mode they go to the ledger's `intake_decisions` table (`0011`).
 - Cross-customer orders are not detected by the planner, which has no data access. The engine's ownership check rejects them (see `tests/intake/test_evaluation_and_runtime.py`).
