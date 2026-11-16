@@ -52,6 +52,7 @@ class FixtureWebsite:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 path = self.path.split("?", 1)[0]
+                path = path.rstrip("/") or "/"
                 with fixture.lock:
                     fixture.hits.append(path)
                 if path in fixture.redirects:

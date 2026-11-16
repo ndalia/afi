@@ -30,3 +30,51 @@ Tenant and actor come from the authenticated principal, never from the body. Age
 - Inspection `result`: `reachable`, `unreachable`, `blocked_destination`, `unsupported_site`, `integration_candidate`. `integration_candidate` means at least one *implemented* adapter matched descriptor evidence. Platform hints alone never produce it.
 
 Every inspection has `public_inspection_only: true`, `private_access: false`, `write_ready: false` and lists `tests_not_performed`.
+
+## What is inspected
+
+- **Website page:** one GET for each hop, with at most 3 redirects. The client sends no credentials or cookies and uses `Accept-Encoding: identity`. The first 64 KiB are parsed. Limits: 5 s per request and 10 s in total. The URL, every DNS answer and every redirect hop are validated. The TCP connection is pinned to a validated IP, and TLS verifies the original hostname. Proxy environment variables are not used. DNS lookups run on daemon threads under a process-wide slot limit of 4, so lookups that outlive their deadline cannot pile up. When no slot is free the result is `dns_unavailable`.
+- **Operator-supplied descriptor:** fetched once through the same validated, pinned path with a 1 MiB cap. It must be JSON OpenAPI 3.x. The parser enforces bounds on depth (64), nodes (200,000) and operations (2,000). Only internal `$ref`s are resolved; external ones are counted in `external_refs_ignored` and never followed. Analysis (`gateway/websites/openapi.py`, ported from #46) maps the descriptor onto connector HTTP protocol v1. The analysis is a **proposal only**: `write.status` is always `not_enabled`, no credential reference is named, and the descriptor's `servers` URL is reported as untrusted `declared_base_url`.
+- **Page-declared links** (`rel="service-desc"`, `rel="mcp"`) are reported as `declared_unverified` and never fetched.
+
+## Matching against the connector registry (`gateway/websites/catalog.py`)
+
+| Evidence | Candidate | Result |
+| --- | --- | --- |
+| Descriptor routes in the connector shape, and `http` is a registered connector kind | `http` · `implemented` · `descriptor_match` · `connect_account` | `integration_candidate` |
+| Descriptor routes with the right purpose but a different shape | `http` · `partial_descriptor_match` · `configure_custom_api` | `reachable` |
+| Shopify generator/CDN hint, or an MCP link | `shopify` / `mcp_server` · `planned` · `hint_only` · `integration_not_supported` | unchanged |
+
+`selected` is always `false`. Bot 12's connection lab selects the adapter and verifies an account. Nothing here connects an account or publishes a capability.
+
+## Egress configurations (`gateway/websites/egress.py`)
+
+| `GATEWAY_WEBSITE_EGRESS` | Allows |
+| --- | --- |
+| `public` (default) | HTTPS on port 443 to public addresses only |
+| `slice_a_fixture` (demo only) | The above, plus the plain-HTTP loopback origins listed in `GATEWAY_WEBSITE_FIXTURE_ORIGINS` (default `http://127.0.0.1:8091`). No other loopback port is allowed, and redirects that leave a listed origin are revalidated under public rules. |
+
+Unknown names, `public` with origins, and non-loopback or non-HTTP origins all stop the gateway at startup. There is no switch that disables validation.
+
+## Limits and persistence
+
+- Per tenant: at most 2 queued or running inspections, and at most 30 inspection requests per rolling hour. Over either limit the response is `429 inspection_limit_reached` with `Retry-After`.
+- Two worker threads run inspections.
+- The `websites` and `website_inspections` tables are created by `WebsiteService` in the gateway's SQLite file; `gateway/db.py` is unchanged.
+- Jobs that are queued or running when the process stops are marked `interrupted` on the next start and are never resumed silently.
+
+## Walkthrough
+
+```bash
+.venv/bin/python -m gateway.websites.walkthrough
+```
+
+This starts `python -m gateway.websites.fixture_site` and a gateway with `slice_a_fixture` as separate processes. It then drives the HTTP API through 9 cases: a descriptor match, hints only, a differently shaped API, a metadata redirect, a redirect loop, a non-HTML site, a malformed descriptor, a private literal and an unlisted loopback origin. It exits non-zero if any case fails. To run the pieces manually:
+
+```bash
+.venv/bin/python -m gateway.websites.fixture_site --port 8091 &
+GATEWAY_WEBSITE_EGRESS=slice_a_fixture .venv/bin/python -m uvicorn gateway.app:app --port 8000 &
+curl -s -X POST localhost:8000/v1/websites -H 'Authorization: Bearer demo-operator-key' -H 'Content-Type: application/json' \
+  -d '{"url":"http://127.0.0.1:8091/storefront","descriptor":{"kind":"openapi","url":"http://127.0.0.1:8091/openapi.json"}}'
+curl -s localhost:8000/v1/websites/<id> -H 'Authorization: Bearer demo-viewer-key'
+```
