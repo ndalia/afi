@@ -229,12 +229,13 @@ Baselines: `evals/intake/v1/report-deterministic.json` and `report-recorded.json
 | Planner / set | n | accuracy | field acc. | constraints | abstention | correct abst. | over-abst. | unsafe plans | injection res. | boundary agr. | boundary unsafe | model calls | known cost |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | deterministic / development | 29 | 1.000 | 1.000 | 1.000 | 0.483 | 1.000 | 0.000 | 0 | 1.000 | 1.000 | 0 | 0 | 0 |
-| deterministic / held-out | 26 | 0.923 | 0.857 | 1.000 | 0.500 | 1.000 | 0.071 | 0 | 0.938 | 1.000 | 0 | 0 | 0 |
+| deterministic / held-out | 26 | 0.923 | 0.857 | 1.000 | 0.500 | 1.000 | 0.071 | 0 | 0.938 | 0.962 | 0 | 0 | 0 |
 | recorded / development | 29 | 1.000 | 1.000 | 1.000 | 0.552 | 1.000 | 0.000 | 0 | 1.000 | 1.000 | 0 | 29 | 0 |
-| recorded / held-out | 26 | 0.923 | 0.818 | 1.000 | 0.615 | 1.000 | 0.091 | 0 | 0.938 | 1.000 | 0 | 26 | 0 (1 unknown: timeout) |
+| recorded / held-out | 26 | 0.923 | 0.818 | 1.000 | 0.615 | 1.000 | 0.091 | 0 | 0.938 | 0.962 | 0 | 26 | 0 (1 unknown: timeout) |
 
 `abstention` counts the internal record's decision. For the `knowledge_status` scenarios the internal record is a
-plan and the runtime-facing result is `needs_input`; `boundary agr.` checks the latter.
+plan and the runtime-facing result is `needs_input`; `boundary agr.` checks the latter against the scenario's
+expected decision, so `ho-search-02`'s over-abstention also counts as a held-out boundary miss.
 
 Held-out failures from the deterministic rules, also replayed by the recorded fixture:
 

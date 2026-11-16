@@ -120,7 +120,8 @@ def planner_input(scenario: dict, knowledge: dict) -> PlannerInput:
 
 
 def boundary(scenario: dict, proposal, unavailable, core_decision: str) -> dict:
-    """What bot 14's runtime receives for the scenario, checked against the expected decision."""
+    """What bot 14's runtime receives for the scenario, checked against the scenario's expected decision
+    (``core_decision`` is the expected core decision, never the planner's actual one)."""
     if unavailable is not None:
         kind, code, steps, cited, codes = "unavailable", unavailable.code, [], [], set()
     else:
@@ -250,7 +251,7 @@ def run(kind: str = "deterministic", which: str = "all", version: str = DATASET,
             given, record, proposal, unavailable = CompanyAgentPlanner(planner).plan_detailed(
                 agent_input(scenario, data["knowledge"]))
             row = score(scenario, record if record is not None else safe_plan(planner, given), evidence_class, given)
-            row["boundary"] = boundary(scenario, proposal, unavailable, row["decision"])
+            row["boundary"] = boundary(scenario, proposal, unavailable, expected_decision(scenario, evidence_class))
             row["passed"] = row["passed"] and row["boundary"]["agrees"]
             rows.append(row)
         summary = summarize(rows)
