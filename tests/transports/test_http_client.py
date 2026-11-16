@@ -564,6 +564,15 @@ class CompanyAgentRequests(ClientCase):
         code, doc = self.client("agent-status", "--request-id", doc["request_id"], token="demo-other-agent-key")
         self.assertEqual(doc["error"]["code"], "not_found")
 
+    def test_default_output_shows_the_agent_read_result(self):
+        track = {"kind": "structured", "capability": "orders.track", "input": {"order_id": ORDER}}
+        done = subprocess.run([sys.executable, str(CLIENT), "agent-submit", "--request", self.agent_file(track),
+                               "--key", "agent-text", "--gateway", self.gw.origin], cwd=ROOT, capture_output=True,
+                              text=True, timeout=60, env=self.env())
+        self.assertEqual(done.returncode, OK, done.stderr)
+        self.assertIn(f"tracking DEMO-{ORDER}", done.stdout)
+        self.assertIn("company-agent-receipt/v1", done.stdout)
+
     def test_cancel_stops_a_waiting_request(self):
         outcome = {**RETURN, "input": {"order_id": ORDER, "reason": "Too small"}}
         code, doc = self.client("agent-submit", "--request", self.agent_file(outcome), "--key", "agent-cancel")
@@ -617,6 +626,49 @@ class ClientUnitTests(TestCase):
         with __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
             code = gateway_client.submit(Namespace(retries=0, wait=False), stub, ledger, out, body, "k")
         self.assertEqual((code, stub.sent), (WAITING, (body, "k")))
+
+    def test_a_refusal_after_an_uncertain_send_keeps_the_key_unresolved(self):
+        ledger = gateway_client.Ledger(self.tmp / "l.json")
+        record = self.record("k")
+        ledger.put(record)
+        replies = iter([gateway_client.ClientError("transport_uncertain", "lost"),
+                        gateway_client.ClientError("rate_limited", "slow down", status=429)])
+
+        def call():
+            raise next(replies)
+        with __import__("unittest.mock").mock.patch.object(gateway_client.time, "sleep"):
+            with self.assertRaises(gateway_client.ClientError):
+                gateway_client.send_once(call, Namespace(retries=3), ledger, record, True)
+        self.assertEqual(ledger.get(record["gateway"], "k")["status"], "sending")
+        with self.assertRaises(gateway_client.ClientError):  # A later command's retry of the same key.
+            gateway_client.send_once(lambda: (_ for _ in ()).throw(
+                gateway_client.ClientError("rate_limited", "x", status=429)), Namespace(retries=0), ledger, record,
+                False)
+        self.assertEqual(ledger.get(record["gateway"], "k")["status"], "sending")
+
+    def test_recorded_continuation_is_resent_after_the_request_moved_on(self):
+        ledger = gateway_client.Ledger(self.tmp / "l.json")
+        body = {"revision": 1, "answers": {"reason": "Too small"}}
+        ledger.put({**self.record("c1"), "capability": "company-agent-continuation", "request": body,
+                    "continues": "agr_1", "fingerprint": gateway_client.fingerprint({"request": "agr_1", **body})})
+        view = {"id": "agr_1", "contract": "company-agent/v1", "revision": 2, "status": "awaiting_approval",
+                "next_actions": [], "effects": [], "citations": []}
+
+        class Stub:
+            origin = "http://127.0.0.1:1"
+
+            def agent_request(self, request_id):
+                raise AssertionError("a recorded continuation is resent as recorded")
+
+            def agent_continue(self, request_id, sent, key):
+                self.sent = (request_id, sent, key)
+                return view
+
+        stub = Stub()
+        args = Namespace(key="c1", request_id="agr_1", retries=0, wait=False, set=None, interactive=False)
+        with __import__("contextlib").redirect_stdout(__import__("io").StringIO()):
+            code = gateway_client.cmd_agent_continue(args, stub, ledger, gateway_client.Output(True, "tok"))
+        self.assertEqual((code, stub.sent), (WAITING, ("agr_1", body, "c1")))
 
     def test_finished_failures_advise_a_new_request_not_a_same_key_retry(self):
         for code in ("provider_throttled", "connector_unavailable", "provider_unreachable", "writes_disabled"):
