@@ -285,7 +285,7 @@ class WebsiteMigrationTest(PostgresTestCase):
             conn.execute("INSERT INTO tenants VALUES ('maison_demo', 'Maison', 1)")
             conn.execute("INSERT INTO provisioning_events (tenant_id, type, actor) VALUES ('maison_demo', 'grant', 'ops')")
             self.assertIsNone(conn.execute("SELECT to_regclass('websites')").fetchone()[0])
-        self.assertEqual(migrate(self.owner_url), 8)
+        self.assertEqual(migrate(self.owner_url, target=8), 8)
         self.grant_app_role()
         with FixtureWebsite() as site:
             pool = create_pool(self.app_url, max_size=2)

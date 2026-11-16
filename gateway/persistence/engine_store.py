@@ -36,6 +36,22 @@ class PostgresEngineStore:
 
     def __init__(self, pool: ConnectionPool):
         self.pool = pool
+        self._registered: set[str] = set()
+
+    def register_runtime_versions(self, tenant_id: str, pins: list[dict]) -> None:
+        """Record the connector versions a tenant's published connections bind (migration 0009), before any
+        operation can pin one. Idempotent; an existing row is never rewritten."""
+        refs = {connector_version(pin): pin for pin in pins}
+        new = {ref: pin for ref, pin in refs.items() if ref not in self._registered}
+        if not new:
+            return
+        with self.pool.connection() as conn, conn.transaction():
+            conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+            for ref, pin in sorted(new.items()):
+                conn.execute("INSERT INTO connector_versions (ref, digest, source, tenant_id, pin) "
+                             "VALUES (%s, %s, 'runtime', %s, %s) ON CONFLICT (ref) DO NOTHING",
+                             (ref, ref.removeprefix("pin:"), tenant_id, Jsonb(pin)))
+        self._registered.update(new)
 
     @contextmanager
     def tx(self):
@@ -297,4 +313,6 @@ def open_engine_store(database_url: str, migration_database_url: str | None, pro
         pool.close()
         raise RuntimeError("The PostgreSQL ledger is not provisioned for: " + ", ".join(missing)
                            + ". Set GATEWAY_MIGRATION_DATABASE_URL to provision it at startup.")
+    if hasattr(registry, "version_registrar"):  # connections published at runtime (gateway/connections)
+        registry.version_registrar = store.register_runtime_versions
     return store
