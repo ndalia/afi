@@ -141,7 +141,7 @@ Engineering gaps that span briefs. None of them needs a human decision.
 | Move website records (`websites`, `website_inspections`) from `WebsiteService`'s SQLite tables into the PostgreSQL ledger | 03 (11 reviews) | waits on #53 merging |
 | Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`) | 02 or 07 | open |
 | #54 accepted any well-formed `web_*` id (`PendingWebsiteDirectory`). Now `gateway/app.py` wires `InspectionWebsites(WebsiteService.lookup)`, so a connection needs a website in the same tenant; `discovery_proposal` needs a `connect_account` action for the adapter | 00 | done on #54 (`195335a`) |
-| [#55](https://github.com/ndalia/afi/pull/55)'s `LabCase.create` defaults to the unregistered `web_slice_a_storefront`, so 9 lab tests get `404 website_not_found` once #54 checks websites. Register the storefront through `POST /v1/websites` first (as `test_url_to_verified_action` does) | 08 | open; blocks #55 |
+| [#55](https://github.com/ndalia/afi/pull/55)'s `LabCase.create` defaults to the unregistered `web_slice_a_storefront`, so 9 lab tests get `404 website_not_found` once #54 checks websites. Register the storefront through `POST /v1/websites` first (as `test_url_to_verified_action` does) | 08 | done on #55 (`4e60734`) |
 
 ## PR tracker
 
@@ -191,11 +191,25 @@ All five rebase cleanly on main `b8c5c63` and pass the suite against PostgreSQL 
 
 Merge order: **#53 → #54 → #55 → #52 → #56 → #57**; the owner merges. #54 contains #53 through a merge commit, so its diff shows #53's commits until #53 merges.
 
+Final combined validation (bot 00, 2026-11-15, local; GitHub Actions ignored per owner): #54 at `799666b` with #55 at `4e60734` merged on top (clean merge, not pushed).
+
+| Run | Result |
+| --- | --- |
+| Slice A tests (`test_slice_a_*.py`), minimal install | 71 run, OK (18 PostgreSQL tests skipped; 2 expected failures, F-06/F-07) |
+| Slice A tests, `.[postgres,mcp]` on PostgreSQL 16 | 71 run, OK (4 expected failures, F-06/F-07) |
+| Full suite, minimal install | 622 run, OK (136 skipped; 2 expected failures) |
+| Full suite, `.[postgres,mcp]` on PostgreSQL 16 | 622 run, OK (38 skipped; 4 expected failures) |
+| `python -m gateway.websites.walkthrough` | pass |
+| `python scripts/connection_lab.py` | pass |
+| `python scripts/export_openapi.py` | no drift |
+
+Nothing failed, so nothing was pushed to #53, #54 or #55. The expected failures are removed by bot 02 in #56 after #55 lands.
+
 | PR | Bot | Depends on | State |
 | --- | --- | --- | --- |
 | [#53](https://github.com/ndalia/afi/pull/53) tenant-scoped websites, bounded public inspection, `website-inspection/v1` | 11 | none | open; merge first |
 | [#54](https://github.com/ndalia/afi/pull/54) connections, checks, capability publication, connection lab | 12 | #53 | open; #53 merged in (`75afa6a`), website store wired (`195335a`); `799666b` (bot 12): `discovery_proposal` needs a completed inspection with a matching integration candidate |
-| [#55](https://github.com/ndalia/afi/pull/55) Slice A black-box verification and acceptance matrix | 08 | #53, #54 | open; needs the `LabCase` website-registration fix above |
+| [#55](https://github.com/ndalia/afi/pull/55) Slice A black-box verification and acceptance matrix | 08 | #53, #54 | open; website-registration fix in (`4e60734`) |
 | [#52](https://github.com/ndalia/afi/pull/52) this log | 00 | none | open; after #55 |
 | [#56](https://github.com/ndalia/afi/pull/56) engine: preview `plan_only=True`; codes `authorization_required`, `reauthorization_required`, `insufficient_scope`, `provider_throttled` | 02 | #55 | open; after #55 lands, merge main in and update #55's 12 `connector_unavailable` assertions and 4 `expectedFailure`s |
 | [#57](https://github.com/ndalia/afi/pull/57) D-2: `scripts/provision_demo_grants.py`, migration `0007_provisioning_events` | 02 | none | open; after #56. The #48–#50 identity stack's `0007_identity_login` must then renumber |
