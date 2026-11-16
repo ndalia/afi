@@ -27,6 +27,7 @@ from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
 from .websites import EgressPolicy, WebsiteService, website_router
+from .agent.wiring import company_agent_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
                      WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
@@ -311,6 +312,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         """Switch external writes off or on for the caller's business. Reads and reconciliation keep working."""
         return engine.set_write_controls(actor, body)
 
+    app.include_router(company_agent_router(app, store, engine, registry, tenant_capabilities, agent))
     lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
     app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
 

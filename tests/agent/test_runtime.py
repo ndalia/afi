@@ -1,0 +1,319 @@
+"""End-to-end acceptance cases for the company-agent runtime on the local fixtures."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, main
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from gateway.agent.contract import PlannerUnavailable
+from gateway.agent.planner import FixturePlanner
+from gateway.app import create_app
+
+AGENT = {"Authorization": "Bearer demo-agent-key"}
+OTHER = {"Authorization": "Bearer demo-other-agent-key"}
+OPERATOR = {"Authorization": "Bearer demo-operator-key"}
+
+
+def nl(text, **constraints):
+    return {"outcome": {"kind": "natural_language", "text": text}, "constraints": constraints}
+
+
+def structured(capability, **values):
+    return {"outcome": {"kind": "structured", "capability": capability, "input": values}}
+
+
+class AgentRuntimeTests(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.app = create_app(db_path=str(Path(temp.name) / "agent.db"))
+        self.client = TestClient(self.app)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+
+    def submit(self, body, key=None, headers=AGENT, status=200):
+        response = self.client.post("/v1/agent/requests", headers={**headers, "Idempotency-Key": key or uuid4().hex},
+                                    json=body)
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def get(self, request_id, headers=AGENT):
+        response = self.client.get(f"/v1/agent/requests/{request_id}", headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def continue_(self, request_id, body, key=None, status=200):
+        response = self.client.post(f"/v1/agent/requests/{request_id}/continuations",
+                                    headers={**AGENT, "Idempotency-Key": key or uuid4().hex}, json=body)
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def decide(self, intent_id, decision="approve"):
+        plan_hash = self.client.get(f"/v1/intents/{intent_id}", headers=OPERATOR).json()["approval"]["plan_hash"]
+        response = self.client.post(f"/v1/intents/{intent_id}/approval", headers=OPERATOR,
+                                    json={"decision": decision, "plan_hash": plan_hash})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def provider_returns(self, order="ord_1001"):
+        with self.app.state.store.tx() as conn:
+            return conn.execute("SELECT COUNT(*) FROM returns WHERE order_id=?", (order,)).fetchone()[0]
+
+    def intents(self):
+        with self.app.state.store.tx() as conn:
+            return conn.execute("SELECT COUNT(*) FROM intents").fetchone()[0]
+
+    def awaiting(self, order="ord_1001", **constraints):
+        out = self.submit(nl(f"Please return order {order} because it was the wrong size", **constraints))
+        self.assertEqual(out["status"], "awaiting_approval", out)
+        return out
+
+    # ---- the multi-step workflow -----------------------------------------------------
+
+    def test_clarify_plan_approve_create_verify(self):
+        first = self.submit(nl("I want to return order ord_1001"))
+        self.assertEqual(first["status"], "needs_input")
+        self.assertEqual([m["field"] for m in first["clarification"]["missing_fields"]], ["reason"])
+        self.assertEqual(first["next_actions"][0]["kind"], "provide_input")
+        self.assertTrue(first["citations"])
+        out = self.continue_(first["id"], {"revision": 1, "answers": {"reason": "Wrong size"}})
+        self.assertEqual((out["status"], out["revision"]), ("awaiting_approval", 2))
+        steps = out["plan"]["steps"]
+        self.assertEqual([(s["id"], s["status"]) for s in steps], [
+            ("s1_read_order", "succeeded"), ("s2_evaluate_return", "succeeded"), ("s3_create_return", "awaiting_approval")])
+        self.assertTrue(steps[2]["requires_approval"])
+        self.assertEqual(out["plan"]["planner"]["kind"], "deterministic_fixture")
+        self.assertEqual(self.provider_returns(), 0)
+        self.decide(steps[2]["intent_id"])
+        done = self.get(out["id"])
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(self.provider_returns(), 1)
+        self.assertEqual(done["effects"][0]["state"], "verified")
+        receipt = done["receipt"]
+        self.assertEqual(receipt["version"], "company-agent-receipt/v1")
+        self.assertEqual([(s["step_id"], s["verification"]) for s in receipt["steps"]],
+                         [("s1_read_order", "authoritative_read"), ("s3_create_return", "verified")])
+        self.assertEqual(receipt["plan_digest"], done["plan"]["digest"])
+        self.assertIn("not a refund", receipt["statement"])
+        self.assertEqual(done["result"]["order_id"], "ord_1001")
+        again = self.get(out["id"])
+        self.assertEqual((again["status"], self.provider_returns()), ("completed", 1))
+
+    def test_structured_track_is_a_one_step_read_with_receipt(self):
+        out = self.submit(structured("orders.track", order_id="ord_1001"))
+        self.assertEqual(out["status"], "completed")
+        self.assertEqual(out["result"]["order"]["id"], "ord_1001")
+        self.assertEqual(out["effects"], [])
+        self.assertIn("no external record", out["receipt"]["statement"])
+
+    def test_request_key_replays_and_rejects_a_changed_body(self):
+        body = nl("Please return order ord_1001 because it was the wrong size")
+        first = self.submit(body, key="same-key")
+        count = self.intents()
+        replay = self.submit(body, key="same-key")
+        self.assertEqual((replay["id"], self.intents()), (first["id"], count))
+        conflict = self.submit(nl("Where is order ord_1001"), key="same-key", status=409)
+        self.assertEqual(conflict["detail"]["code"], "request_key_conflict")
+
+    def test_continuation_key_replays_and_revisions_are_enforced(self):
+        first = self.submit(nl("I want to return order ord_1001"))
+        body = {"revision": 1, "answers": {"reason": "Wrong size"}}
+        out = self.continue_(first["id"], body, key="c1")
+        self.assertEqual(self.continue_(first["id"], body, key="c1")["revision"], out["revision"])
+        self.assertEqual(self.continue_(first["id"], {**body, "answers": {"reason": "x"}}, key="c1",
+                                        status=409)["detail"]["code"], "request_key_conflict")
+        self.assertEqual(self.continue_(first["id"], {"revision": 2, "answers": {}}, status=409)["detail"]["code"],
+                         "revision_not_allowed")
+        other = self.submit(nl("I want to return order ord_1001"))
+        self.assertEqual(self.continue_(other["id"], {"revision": 5, "answers": {}}, status=409)["detail"]["code"],
+                         "revision_conflict")
+        self.assertEqual(self.continue_(other["id"], {"revision": 1, "answers": {"customer_id": "cus_bob"}},
+                                        status=422)["detail"]["code"], "invalid_answer")
+
+    # ---- authority -------------------------------------------------------------------
+
+    def test_identity_and_approval_cannot_be_supplied_in_the_body(self):
+        for extra in ({"customer_id": "cus_bob"}, {"tenant_id": "other_demo"}, {"approval": True}):
+            body = {**nl("Where is order ord_1001"), **extra}
+            self.assertEqual(self.client.post("/v1/agent/requests", json=body,
+                                              headers={**AGENT, "Idempotency-Key": uuid4().hex}).status_code, 422)
+
+    def test_another_customers_order_is_denied_before_any_write(self):
+        out = self.submit(nl("Please return order ord_1003 because it was the wrong size"))
+        self.assertEqual(out["status"], "denied")
+        self.assertEqual((out["error"]["step_id"], out["error"]["cause"]), ("s1_read_order", "resource_not_accessible"))
+        self.assertEqual([s["status"] for s in out["plan"]["steps"]], ["denied", "skipped", "skipped"])
+        self.assertEqual(self.provider_returns("ord_1003"), 0)
+
+    def test_other_tenant_and_operator_cannot_read_or_use_the_request(self):
+        out = self.submit(nl("Where is order ord_1001"))
+        self.assertEqual(self.client.get(f"/v1/agent/requests/{out['id']}", headers=OTHER).status_code, 404)
+        self.assertEqual(self.client.get(f"/v1/agent/requests/{out['id']}", headers=OPERATOR).status_code, 403)
+        self.assertEqual(self.client.get(f"/v1/agent/requests/{out['id']}").status_code, 401)
+        self.submit(nl("Where is order ord_1001"), headers=OPERATOR, status=403)
+
+    def test_the_agent_key_cannot_approve_its_own_plan(self):
+        out = self.awaiting()
+        intent = out["plan"]["steps"][2]["intent_id"]
+        plan_hash = self.client.get(f"/v1/intents/{intent}", headers=OPERATOR).json()["approval"]["plan_hash"]
+        response = self.client.post(f"/v1/intents/{intent}/approval", headers=AGENT,
+                                    json={"decision": "approve", "plan_hash": plan_hash})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.get(out["id"])["status"], "awaiting_approval")
+
+    # ---- policy, approval, writes ---------------------------------------------------
+
+    def test_ineligible_order_stops_at_evaluation(self):
+        out = self.submit(nl("Please return order ord_1002 because it was the wrong size"))
+        self.assertEqual(out["status"], "denied")
+        self.assertEqual((out["error"]["step_id"], out["error"]["cause"]), ("s2_evaluate_return", "return_window_closed"))
+        self.assertIsNone(out["plan"]["steps"][2]["intent_id"])
+
+    def test_fee_above_the_authorized_maximum_is_never_planned_for_write(self):
+        policy = self.client.get("/v1/policies", headers=OPERATOR).json()
+        self.assertEqual(self.client.patch("/v1/policies", headers=OPERATOR, json={
+            "version": policy["version"], "return_fee_cents": 500}).status_code, 200)
+        out = self.submit(nl("Please return order ord_1001 because it was the wrong size", max_fee_cents=100))
+        self.assertEqual((out["status"], out["error"]["cause"]), ("denied", "fee_constraint_exceeded"))
+        self.assertEqual(out["next_actions"][0]["kind"], "submit_new_request")
+        self.assertEqual(self.provider_returns(), 0)
+
+    def test_operator_denial_denies_the_request(self):
+        out = self.awaiting()
+        self.decide(out["plan"]["steps"][2]["intent_id"], "deny")
+        done = self.get(out["id"])
+        self.assertEqual((done["status"], done["error"]["cause"]), ("denied", "operator_denied"))
+        self.assertIsNone(done["receipt"])
+        self.assertEqual(self.provider_returns(), 0)
+
+    def test_writes_switched_off_fail_the_write_step_without_an_effect(self):
+        self.client.put("/v1/controls/writes", headers=OPERATOR, json={"writes_enabled": False})
+        out = self.submit(nl("Please return order ord_1001 because it was the wrong size"))
+        self.assertEqual((out["status"], out["error"]["cause"]), ("failed", "writes_disabled"))
+        self.assertEqual(out["effects"], [])
+
+    def test_ambiguous_write_stays_unresolved_until_reconciled(self):
+        out = self.awaiting("ord_1004")
+        intent = out["plan"]["steps"][2]["intent_id"]
+        self.decide(intent)
+        pending = self.get(out["id"])
+        self.assertEqual(pending["status"], "verification_pending")
+        self.assertEqual(pending["effects"][0]["state"], "unknown")
+        self.assertIsNone(pending["receipt"])
+        self.assertEqual([a["kind"] for a in pending["next_actions"]], ["poll", "contact_business"])
+        self.assertEqual(self.get(out["id"])["status"], "verification_pending")
+        self.assertEqual(self.client.post(f"/v1/agent/requests/{out['id']}/cancel", headers=AGENT,
+                                          json={"revision": 1}).status_code, 409)
+        self.assertEqual(self.client.post(f"/v1/intents/{intent}/reconcile", headers=OPERATOR).status_code, 200)
+        done = self.get(out["id"])
+        self.assertEqual((done["status"], done["effects"][0]["state"]), ("completed", "verified"))
+        self.assertEqual(self.provider_returns("ord_1004"), 1)
+
+    def test_unsupported_outcome_is_refused_without_engine_calls(self):
+        out = self.submit(nl("Refund my card for order ord_1001"))
+        self.assertEqual((out["status"], out["error"]["code"]), ("denied", "unsupported_request"))
+        self.assertEqual(self.intents(), 0)
+
+    def test_cancel_in_needs_input_and_not_while_awaiting_approval(self):
+        first = self.submit(nl("I want to return order ord_1001"))
+        cancelled = self.client.post(f"/v1/agent/requests/{first['id']}/cancel", headers=AGENT, json={"revision": 1})
+        self.assertEqual(cancelled.json()["status"], "cancelled")
+        out = self.awaiting()
+        refused = self.client.post(f"/v1/agent/requests/{out['id']}/cancel", headers=AGENT, json={"revision": 1})
+        self.assertEqual((refused.status_code, refused.json()["detail"]["code"]), (409, "not_cancellable"))
+
+    # ---- budgets and planner trust -------------------------------------------------
+
+    def test_step_budget_refuses_before_dispatch(self):
+        out = self.submit(nl("Please return order ord_1001 because it was the wrong size", max_steps=2))
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "budget_exceeded"))
+        self.assertEqual(self.intents(), 0)
+
+    def test_provider_call_budget_stops_before_the_write(self):
+        out = self.submit(nl("Please return order ord_1001 because it was the wrong size", max_provider_calls=1))
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "budget_exceeded"))
+        self.assertEqual(out["error"]["step_id"], "s3_create_return")
+        self.assertEqual(self.provider_returns(), 0)
+
+    def test_rebinding_the_connector_between_planning_and_dispatch_makes_the_plan_stale(self):
+        service = self.app.state.company_agent
+        real, calls = service.bindings, []
+
+        def rebinding(tenant, capability, role):
+            if role == "write":
+                calls.append(capability)
+                if len(calls) > 1:
+                    return "rebound", "f" * 24
+            return real(tenant, capability, role)
+        service.bindings = rebinding
+        try:
+            out = self.submit(nl("Please return order ord_1001 because it was the wrong size"))
+        finally:
+            service.bindings = real
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "plan_stale"))
+        self.assertEqual(out["next_actions"][0]["kind"], "submit_new_request")
+        self.assertIsNone(out["plan"]["steps"][2]["intent_id"])
+
+    def _with_planner(self, planner):
+        self.app.state.company_agent.planner = planner
+
+    def test_invalid_planner_output_is_rejected_before_dispatch(self):
+        good = FixturePlanner()
+
+        class Swap:
+            ref = good.ref
+
+            def __init__(self, mutate):
+                self.mutate = mutate
+
+            def plan(self, request):
+                return self.mutate(good.plan(request).model_dump(mode="json"))
+
+        def other_order(p):
+            p["steps"][2]["input"]["order_id"] = "ord_1003"
+            return p
+
+        def write_only(p):
+            p["steps"] = [{**p["steps"][2], "depends_on": []}]
+            return p
+
+        def unknown_capability(p):
+            p["steps"][0]["capability"] = "payments.refund"
+            return p
+
+        def url_field(p):
+            p["steps"][0]["url"] = "https://evil.example"
+            return p
+
+        def invented_citation(p):
+            p["citations"] = ["ks_fake@9"]
+            return p
+
+        for mutate in (other_order, write_only, unknown_capability, url_field, invented_citation):
+            with self.subTest(mutate.__name__):
+                self._with_planner(Swap(mutate))
+                before = self.intents()
+                out = self.submit(nl("Please return order ord_1001 because it was the wrong size"))
+                self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_output_invalid"))
+                self.assertEqual(self.intents(), before)
+
+    def test_unavailable_planner_fails_closed(self):
+        class Down:
+            ref = FixturePlanner.ref
+
+            def plan(self, request):
+                raise PlannerUnavailable()
+        self._with_planner(Down())
+        out = self.submit(nl("Where is order ord_1001"))
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_unavailable"))
+        self.assertEqual(self.intents(), 0)
+
+    def test_default_demo_still_has_no_mcp_route_and_publishes_agent_paths(self):
+        paths = self.app.openapi()["paths"]
+        self.assertFalse(any(p.startswith("/mcp") for p in paths))
+        self.assertIn("/v1/agent/requests/{request_id}/continuations", paths)
+
+
+if __name__ == "__main__":
+    main()

@@ -683,6 +683,241 @@
         ]
       }
     },
+    "/v1/agent/requests": {
+      "post": {
+        "tags": [
+          "Company agent"
+        ],
+        "summary": "Submit",
+        "description": "Submit a business outcome. The Idempotency-Key is the stable request key.",
+        "operationId": "submit_v1_agent_requests_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRequestView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent/requests/{request_id}": {
+      "get": {
+        "tags": [
+          "Company agent"
+        ],
+        "summary": "Status",
+        "description": "Current state; advances approved or settled steps through the engine first.",
+        "operationId": "status_v1_agent_requests__request_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRequestView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent/requests/{request_id}/continuations": {
+      "post": {
+        "tags": [
+          "Company agent"
+        ],
+        "summary": "Continue Request",
+        "description": "Answer a needs_input clarification; creates the next revision.",
+        "operationId": "continue_request_v1_agent_requests__request_id__continuations_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentContinuation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRequestView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent/requests/{request_id}/cancel": {
+      "post": {
+        "tags": [
+          "Company agent"
+        ],
+        "summary": "Cancel",
+        "description": "Stop future dispatch. Committed effects are reported, never reversed.",
+        "operationId": "cancel_v1_agent_requests__request_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRequestView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/integrations": {
       "get": {
         "tags": [
@@ -1390,6 +1625,562 @@
   },
   "components": {
     "schemas": {
+      "AgentConstraints": {
+        "properties": {
+          "max_fee_cents": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Max Fee Cents",
+            "description": "Highest fee the customer authorizes",
+            "default": 0
+          },
+          "currency": {
+            "type": "string",
+            "const": "USD",
+            "title": "Currency",
+            "default": "USD"
+          },
+          "max_steps": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Max Steps",
+            "default": 4
+          },
+          "max_provider_calls": {
+            "type": "integer",
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Max Provider Calls",
+            "description": "Engine dispatches (reads and writes) the request may make",
+            "default": 8
+          },
+          "max_elapsed_seconds": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 1.0,
+            "title": "Max Elapsed Seconds",
+            "description": "Deadline after which no further step is dispatched",
+            "default": 3600
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AgentConstraints",
+        "description": "Hard customer constraints. They outrank business objectives and planner output."
+      },
+      "AgentContinuation": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "answers": {
+            "patternProperties": {
+              "^[a-z][a-z0-9_]{0,63}$": {}
+            },
+            "type": "object",
+            "maxProperties": 16,
+            "title": "Answers"
+          },
+          "constraints": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentConstraints"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the constraints for the new revision; changes the plan digest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "title": "AgentContinuation",
+        "description": "``POST /v1/agent/requests/{id}/continuations`` with its own ``Idempotency-Key``.\n\nAnswers a ``needs_input`` clarification. ``revision`` must equal the request's current\nrevision. The runtime merges ``answers`` into the structured input, revalidates authority\nand plans a new revision; plans and approvals of earlier revisions are never reused."
+      },
+      "AgentError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "unsupported_request",
+              "capability_not_permitted",
+              "planner_output_invalid",
+              "planner_unavailable",
+              "budget_exceeded",
+              "plan_expired",
+              "plan_stale",
+              "revision_conflict",
+              "revision_not_allowed",
+              "request_key_conflict",
+              "not_cancellable",
+              "step_denied",
+              "step_failed",
+              "outcome_unknown"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause",
+            "description": "The engine's stable code, e.g. fee_constraint_exceeded"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "AgentError"
+      },
+      "AgentEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data",
+            "description": "Safe decision summary; no model reasoning"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "at",
+          "revision"
+        ],
+        "title": "AgentEvent"
+      },
+      "AgentPlan": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "planner": {
+            "$ref": "#/components/schemas/PlannerRef"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PlanStep"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Steps"
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/AgentConstraints",
+            "description": "Copied from the request revision, never from the planner"
+          },
+          "policy_version": {
+            "type": "integer",
+            "title": "Policy Version"
+          },
+          "knowledge_revisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Knowledge Revisions",
+            "description": "source_id@revision used to plan"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest",
+            "description": "sha256 over steps (without status), constraints, policy and binding pins"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "planner",
+          "steps",
+          "constraints",
+          "policy_version",
+          "digest",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "AgentPlan"
+      },
+      "AgentReceipt": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "version": {
+            "type": "string",
+            "const": "company-agent-receipt/v1",
+            "title": "Version"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "plan_id": {
+            "type": "string",
+            "title": "Plan Id"
+          },
+          "plan_digest": {
+            "type": "string",
+            "title": "Plan Digest"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "partial"
+            ],
+            "title": "Status"
+          },
+          "planner": {
+            "$ref": "#/components/schemas/PlannerRef"
+          },
+          "policy_version": {
+            "type": "integer",
+            "title": "Policy Version"
+          },
+          "knowledge_revisions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Knowledge Revisions"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepReceipt"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": "array",
+            "title": "Effects"
+          },
+          "statement": {
+            "type": "string",
+            "title": "Statement",
+            "description": "Bounded statement of what was verified, e.g. a return is not a refund"
+          },
+          "issued_at": {
+            "type": "string",
+            "title": "Issued At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "request_id",
+          "revision",
+          "plan_id",
+          "plan_digest",
+          "status",
+          "planner",
+          "policy_version",
+          "knowledge_revisions",
+          "steps",
+          "effects",
+          "statement",
+          "issued_at"
+        ],
+        "title": "AgentReceipt"
+      },
+      "AgentRequest": {
+        "properties": {
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StructuredOutcome"
+              },
+              {
+                "$ref": "#/components/schemas/NaturalLanguageOutcome"
+              }
+            ],
+            "title": "Outcome",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "natural_language": "#/components/schemas/NaturalLanguageOutcome",
+                "structured": "#/components/schemas/StructuredOutcome"
+              }
+            }
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/AgentConstraints"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "Inert context; never an instruction"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "title": "AgentRequest",
+        "description": "``POST /v1/agent/requests`` with ``Idempotency-Key: <request key>``.\n\nThe request key is scoped to (tenant, authenticated principal). Reusing it with the same\nbody returns the same request; a different body is ``409 request_key_conflict``."
+      },
+      "AgentRequestView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "contract": {
+            "type": "string",
+            "const": "company-agent/v1",
+            "title": "Contract"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_input",
+              "planning",
+              "awaiting_approval",
+              "queued",
+              "running",
+              "verification_pending",
+              "completed",
+              "denied",
+              "failed",
+              "partial",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StructuredOutcome"
+              },
+              {
+                "$ref": "#/components/schemas/NaturalLanguageOutcome"
+              }
+            ],
+            "title": "Outcome",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "natural_language": "#/components/schemas/NaturalLanguageOutcome",
+                "structured": "#/components/schemas/StructuredOutcome"
+              }
+            }
+          },
+          "normalized": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StructuredOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Typed outcome the runtime is working on"
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/AgentConstraints"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentPlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clarification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Clarification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_actions": {
+            "items": {
+              "$ref": "#/components/schemas/gateway__agent__contract__NextAction"
+            },
+            "type": "array",
+            "title": "Next Actions"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result",
+            "description": "Permitted result of the final read or write step"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": "array",
+            "title": "Effects"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget": {
+            "$ref": "#/components/schemas/BudgetUsage"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AgentEvent"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "contract",
+          "revision",
+          "status",
+          "outcome",
+          "normalized",
+          "constraints",
+          "plan",
+          "clarification",
+          "next_actions",
+          "citations",
+          "result",
+          "effects",
+          "receipt",
+          "error",
+          "budget",
+          "events",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AgentRequestView",
+        "description": "Response of every ``/v1/agent/requests`` call (HTTP and protocol adapters)."
+      },
       "Approval": {
         "properties": {
           "id": {
@@ -1453,6 +2244,52 @@
         ],
         "title": "ApprovalRequest"
       },
+      "BudgetUsage": {
+        "properties": {
+          "steps": {
+            "type": "integer",
+            "title": "Steps"
+          },
+          "planner_calls": {
+            "type": "integer",
+            "title": "Planner Calls"
+          },
+          "provider_calls": {
+            "type": "integer",
+            "title": "Provider Calls"
+          },
+          "elapsed_seconds": {
+            "type": "integer",
+            "title": "Elapsed Seconds"
+          },
+          "authorized_fee_cents": {
+            "type": "integer",
+            "title": "Authorized Fee Cents"
+          },
+          "planned_fee_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Fee Cents"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "steps",
+          "planner_calls",
+          "provider_calls",
+          "elapsed_seconds",
+          "authorized_fee_cents",
+          "planned_fee_cents"
+        ],
+        "title": "BudgetUsage"
+      },
       "Business": {
         "properties": {
           "id": {
@@ -1471,6 +2308,22 @@
           "name"
         ],
         "title": "Business"
+      },
+      "CancelRequest": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "title": "CancelRequest",
+        "description": "``POST /v1/agent/requests/{id}/cancel``. Stops future dispatch; never reverses committed work."
       },
       "CapabilitiesResponse": {
         "properties": {
@@ -1568,6 +2421,95 @@
           "action"
         ],
         "title": "CapabilityPublication"
+      },
+      "Citation": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Excerpt"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "title": "Retrieved At"
+          },
+          "freshness": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "stale"
+            ],
+            "title": "Freshness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_id",
+          "revision",
+          "title",
+          "excerpt",
+          "retrieved_at",
+          "freshness"
+        ],
+        "title": "Citation"
+      },
+      "Clarification": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "Send this as AgentContinuation.revision"
+          },
+          "missing_fields": {
+            "items": {
+              "$ref": "#/components/schemas/MissingField"
+            },
+            "type": "array",
+            "title": "Missing Fields"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflicts"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "message"
+        ],
+        "title": "Clarification"
       },
       "ConnectionAuthorize": {
         "properties": {
@@ -1962,6 +2904,66 @@
         ],
         "title": "DescriptorInput",
         "description": "An operator-supplied integration descriptor. Only OpenAPI 3 JSON is analyzed in v1."
+      },
+      "Effect": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "return_created",
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "intent_id": {
+            "type": "string",
+            "title": "Intent Id"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "step_id",
+          "kind",
+          "state",
+          "intent_id",
+          "operation_id",
+          "resource"
+        ],
+        "title": "Effect",
+        "description": "An external effect the request produced or may have produced. Reads are not effects."
       },
       "ErrorDetail": {
         "properties": {
@@ -2368,7 +3370,7 @@
           },
           "next_actions": {
             "items": {
-              "$ref": "#/components/schemas/NextAction"
+              "$ref": "#/components/schemas/gateway__websites__schemas__NextAction"
             },
             "type": "array",
             "title": "Next Actions",
@@ -2915,55 +3917,64 @@
         ],
         "title": "MetricsResponse"
       },
-      "NextAction": {
+      "MissingField": {
         "properties": {
-          "action": {
+          "field": {
             "type": "string",
-            "enum": [
-              "connect_account",
-              "configure_custom_api",
-              "supply_descriptor",
-              "review_descriptor",
-              "retry_inspection",
-              "fix_url",
-              "integration_not_supported"
-            ],
-            "title": "Action"
+            "title": "Field"
           },
-          "adapter_id": {
+          "prompt": {
+            "type": "string",
+            "title": "Prompt",
+            "description": "Specific question for the customer; never a guess"
+          },
+          "capability": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "products.search",
+                  "orders.track",
+                  "returns.create"
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Adapter Id"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
+            "title": "Capability"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "action",
-          "message"
+          "field",
+          "prompt"
         ],
-        "title": "NextAction"
+        "title": "MissingField"
+      },
+      "NaturalLanguageOutcome": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "natural_language",
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "NaturalLanguageOutcome",
+        "description": "Untrusted free text. It can select only registered capabilities and never grants authority."
       },
       "NotPerformed": {
         "properties": {
@@ -3026,6 +4037,185 @@
           "code"
         ],
         "title": "Observation"
+      },
+      "PlanStep": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^s[0-9]{1,2}_[a-z_]{1,40}$",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "read",
+              "evaluate",
+              "write"
+            ],
+            "title": "Kind"
+          },
+          "capability": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "products.search",
+                  "orders.track",
+                  "returns.create"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capability",
+            "description": "Registered capability; null only for an evaluate step"
+          },
+          "capability_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capability Version"
+          },
+          "evaluator": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "return_eligibility@1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluator",
+            "description": "Registered evaluator for an evaluate step; advisory, never authorization"
+          },
+          "binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input",
+            "description": "Validated input; values may reference earlier steps' outputs"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Depends On"
+          },
+          "preconditions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preconditions",
+            "description": "Checked immediately before dispatch"
+          },
+          "verifier": {
+            "$ref": "#/components/schemas/StepVerifier"
+          },
+          "requires_approval": {
+            "type": "boolean",
+            "title": "Requires Approval"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "awaiting_approval",
+              "verification_pending",
+              "succeeded",
+              "denied",
+              "failed",
+              "skipped",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "intent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent Id",
+            "description": "Engine intent that carries the step, once dispatched"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "capability",
+          "capability_version",
+          "binding",
+          "input",
+          "verifier",
+          "requires_approval",
+          "status"
+        ],
+        "title": "PlanStep"
+      },
+      "PlannerRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "deterministic_fixture",
+              "model"
+            ],
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "kind"
+        ],
+        "title": "PlannerRef"
       },
       "PlatformHint": {
         "properties": {
@@ -3363,6 +4553,174 @@
           "expires_at"
         ],
         "title": "SessionResponse"
+      },
+      "StepBinding": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Role"
+          },
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          },
+          "connector_fingerprint": {
+            "type": "string",
+            "title": "Connector Fingerprint"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id",
+            "description": "Runtime connection (bot 12), when one serves it"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "connector_id",
+          "connector_fingerprint"
+        ],
+        "title": "StepBinding",
+        "description": "The connector the step was planned against, pinned so a rebinding makes the plan stale."
+      },
+      "StepReceipt": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "products.search",
+              "orders.track",
+              "returns.create"
+            ],
+            "title": "Capability"
+          },
+          "capability_version": {
+            "type": "string",
+            "title": "Capability Version"
+          },
+          "intent_id": {
+            "type": "string",
+            "title": "Intent Id"
+          },
+          "engine_receipt_id": {
+            "type": "string",
+            "title": "Engine Receipt Id"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "authoritative_read",
+              "cached_read",
+              "verified"
+            ],
+            "title": "Verification"
+          },
+          "verified_at": {
+            "type": "string",
+            "title": "Verified At"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "step_id",
+          "capability",
+          "capability_version",
+          "intent_id",
+          "engine_receipt_id",
+          "operation_id",
+          "verification",
+          "verified_at",
+          "provider"
+        ],
+        "title": "StepReceipt"
+      },
+      "StepVerifier": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "authoritative_read",
+              "evaluation",
+              "provider_readback_by_operation_key"
+            ],
+            "title": "Kind"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "description"
+        ],
+        "title": "StepVerifier"
+      },
+      "StructuredOutcome": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "structured",
+            "title": "Kind"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "products.search",
+              "orders.track",
+              "returns.create"
+            ],
+            "title": "Capability"
+          },
+          "input": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input",
+            "description": "Validated against the capability's input schema; unknown fields fail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "capability"
+        ],
+        "title": "StructuredOutcome",
+        "description": "A typed outcome naming a published capability and its (possibly incomplete) input."
       },
       "TestResources": {
         "properties": {
@@ -3829,6 +5187,129 @@
           "resource"
         ],
         "title": "WriteReceipt"
+      },
+      "gateway__agent__contract__NextAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "provide_input",
+              "wait_for_approval",
+              "poll",
+              "submit_new_request",
+              "contact_business",
+              "none"
+            ],
+            "title": "Kind"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Seconds"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "GET",
+                  "POST"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path",
+            "description": "Fixed gateway path; never a provider URL"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "NextAction"
+      },
+      "gateway__websites__schemas__NextAction": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "connect_account",
+              "configure_custom_api",
+              "supply_descriptor",
+              "review_descriptor",
+              "retry_inspection",
+              "fix_url",
+              "integration_not_supported"
+            ],
+            "title": "Action"
+          },
+          "adapter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "message"
+        ],
+        "title": "NextAction"
       }
     },
     "securitySchemes": {
