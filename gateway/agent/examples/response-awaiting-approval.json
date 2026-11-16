@@ -1,0 +1,203 @@
+{
+  "contract": "company-agent/v1",
+  "constraints": {
+    "max_fee_cents": 0,
+    "currency": "USD",
+    "max_steps": 4,
+    "max_provider_calls": 8,
+    "max_elapsed_seconds": 3600
+  },
+  "citations": [
+    {
+      "source_id": "ks_return_policy",
+      "revision": "3",
+      "title": "Returns policy",
+      "excerpt": "Delivered orders can be returned within 30 days at no fee.",
+      "url": null,
+      "retrieved_at": "2026-11-16T02:40:00+00:00",
+      "freshness": "fresh"
+    }
+  ],
+  "created_at": "2026-11-16T02:40:00+00:00",
+  "updated_at": "2026-11-16T02:40:00+00:00",
+  "id": "agr_7d1c0b2e",
+  "revision": 2,
+  "status": "awaiting_approval",
+  "outcome": {
+    "kind": "structured",
+    "capability": "returns.create",
+    "input": {
+      "order_id": "ord_1001"
+    }
+  },
+  "normalized": {
+    "kind": "structured",
+    "capability": "returns.create",
+    "input": {
+      "order_id": "ord_1001",
+      "reason": "Wrong size"
+    }
+  },
+  "plan": {
+    "id": "apl_31c9",
+    "revision": 2,
+    "planner": {
+      "id": "fixture",
+      "version": "1",
+      "kind": "deterministic_fixture"
+    },
+    "steps": [
+      {
+        "id": "s1_read_order",
+        "kind": "read",
+        "capability": "orders.track",
+        "capability_version": "1",
+        "evaluator": null,
+        "binding": {
+          "role": "read",
+          "connector_id": "demo",
+          "connector_fingerprint": "c0ffeec0ffeec0ffeec0ffee",
+          "connection_id": null
+        },
+        "input": {
+          "order_id": "ord_1001"
+        },
+        "depends_on": [],
+        "preconditions": [
+          "caller owns the order (engine)"
+        ],
+        "verifier": {
+          "kind": "authoritative_read",
+          "description": "Order read through the bound connector"
+        },
+        "requires_approval": false,
+        "status": "succeeded",
+        "intent_id": "int_5a1f",
+        "error": null
+      },
+      {
+        "id": "s2_evaluate_return",
+        "kind": "evaluate",
+        "capability": null,
+        "capability_version": null,
+        "evaluator": "return_eligibility@1",
+        "binding": null,
+        "input": {
+          "order": "$s1_read_order.result.order"
+        },
+        "depends_on": [
+          "s1_read_order"
+        ],
+        "preconditions": [],
+        "verifier": {
+          "kind": "evaluation",
+          "description": "Advisory: the order is delivered; the engine still decides eligibility"
+        },
+        "requires_approval": false,
+        "status": "succeeded",
+        "intent_id": null,
+        "error": null
+      },
+      {
+        "id": "s3_create_return",
+        "kind": "write",
+        "capability": "returns.create",
+        "capability_version": "1",
+        "evaluator": null,
+        "binding": {
+          "role": "write",
+          "connector_id": "demo",
+          "connector_fingerprint": "c0ffeec0ffeec0ffeec0ffee",
+          "connection_id": null
+        },
+        "input": {
+          "order_id": "ord_1001",
+          "reason": "Wrong size"
+        },
+        "depends_on": [
+          "s2_evaluate_return"
+        ],
+        "preconditions": [
+          "binding unchanged",
+          "plan not expired",
+          "within budget"
+        ],
+        "verifier": {
+          "kind": "provider_readback_by_operation_key",
+          "description": "Read the provider return by the server-issued operation key"
+        },
+        "requires_approval": true,
+        "status": "awaiting_approval",
+        "intent_id": "int_9b2e",
+        "error": null
+      }
+    ],
+    "constraints": {
+      "max_fee_cents": 0,
+      "currency": "USD",
+      "max_steps": 4,
+      "max_provider_calls": 8,
+      "max_elapsed_seconds": 3600
+    },
+    "policy_version": 1,
+    "knowledge_revisions": [
+      "ks_return_policy@3"
+    ],
+    "digest": "e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0",
+    "created_at": "2026-11-16T02:40:00+00:00",
+    "expires_at": "2026-11-16T03:40:00+00:00"
+  },
+  "clarification": null,
+  "next_actions": [
+    {
+      "kind": "wait_for_approval",
+      "message": "A business operator must approve the exact return plan",
+      "after_seconds": 5,
+      "fields": [],
+      "method": "GET",
+      "path": "/v1/agent/requests/agr_7d1c0b2e"
+    }
+  ],
+  "result": null,
+  "effects": [],
+  "receipt": null,
+  "error": null,
+  "budget": {
+    "steps": 3,
+    "planner_calls": 2,
+    "provider_calls": 2,
+    "elapsed_seconds": 4,
+    "authorized_fee_cents": 0,
+    "planned_fee_cents": 0
+  },
+  "events": [
+    {
+      "type": "revision.created",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 2,
+      "data": {
+        "answered": [
+          "reason"
+        ]
+      }
+    },
+    {
+      "type": "plan.validated",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 2,
+      "data": {
+        "plan_id": "apl_31c9",
+        "steps": 3
+      }
+    },
+    {
+      "type": "step.awaiting_approval",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 2,
+      "data": {
+        "step_id": "s3_create_return",
+        "intent_id": "int_9b2e"
+      }
+    }
+  ]
+}

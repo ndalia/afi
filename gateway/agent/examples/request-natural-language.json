@@ -1,0 +1,10 @@
+{
+  "outcome": {
+    "kind": "natural_language",
+    "text": "Please return order ord_1001 because it was the wrong size"
+  },
+  "constraints": {
+    "max_fee_cents": 0,
+    "max_steps": 4
+  }
+}
