@@ -121,19 +121,18 @@ ORDER_REF = "$s1_read_order.result.order"
 
 
 def expand(core_steps, permitted: set[str], limit: int) -> list[ac.ProposedStep]:
-    """Typed steps with ``kind``/``evaluator``. A return becomes read order -> evaluate eligibility -> write, or read
-    order -> write when only two steps fit; a write always depends on an ``orders.track`` read. The engine still
-    decides eligibility, ownership and fees. Callers check ``return_fits`` first."""
+    """Typed steps with ``kind``/``evaluator``. A return becomes s1 read of its own order -> evaluate eligibility ->
+    write, or read -> write when only two steps fit; any other read is dropped. The engine still decides eligibility,
+    ownership and fees. Callers check ``return_fits`` first."""
     plan: list[tuple[str, str | None, str | None, dict]] = []  # (kind, capability, evaluator, input)
-    for step in core_steps:
-        if step.capability == "returns.create":
-            order = {"order_id": step.input["order_id"]}
-            if ("read", "orders.track", None, order) not in plan:
-                plan.append(("read", "orders.track", None, order))
-            plan += [("evaluate", None, EVALUATORS["returns.create"], {"order": ORDER_REF}),
-                     ("write", step.capability, None, dict(step.input))]
-        else:
-            plan.append(("read", step.capability, None, dict(step.input)))
+    returns = [s for s in core_steps if s.capability == "returns.create"]
+    if returns:  # exactly the return's own order read as s1 (ORDER_REF), so other reads are left out
+        write = returns[0]
+        plan = [("read", "orders.track", None, {"order_id": write.input["order_id"]}),
+                ("evaluate", None, EVALUATORS["returns.create"], {"order": ORDER_REF}),
+                ("write", write.capability, None, dict(write.input))]
+    else:
+        plan = [("read", s.capability, None, dict(s.input)) for s in core_steps]
     if len(plan) > limit:  # the evaluate step goes first; the engine re-checks eligibility anyway
         plan = [p for p in plan if p[0] != "evaluate"]
     steps: list[ac.ProposedStep] = []
@@ -146,8 +145,11 @@ def expand(core_steps, permitted: set[str], limit: int) -> list[ac.ProposedStep]
 
 def return_fits(core_steps, permitted: set[str], limit: int) -> str | None:
     """Why a return cannot be planned safely, or ``None``: its write needs an authoritative order read first."""
-    if not any(s.capability == "returns.create" for s in core_steps):
+    returns = [s for s in core_steps if s.capability == "returns.create"]
+    if not returns:
         return None
+    if len(returns) > 1:
+        return "multiple_writes_not_supported"
     if "orders.track" not in permitted:
         return "order_read_not_permitted"
     if limit < 2:

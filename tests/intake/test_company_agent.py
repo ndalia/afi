@@ -115,6 +115,20 @@ class ProtocolTests(TestCase):
                          [("s1_read_order", "read"), ("s2_create_return", "write")])
         self.assertEqual(proposal.steps[1].depends_on, ["s1_read_order"])
 
+    def test_return_eligibility_reads_the_returned_order_even_after_other_reads(self):
+        from types import SimpleNamespace as NS
+        from gateway.intake.company_agent import expand, return_fits
+        core = [NS(capability="products.search", input={"query": "socks"}),
+                NS(capability="orders.track", input={"order_id": "ord_1002"}),
+                NS(capability="returns.create", input={"order_id": "ord_1001", "reason": "wrong size"})]
+        ids = {"products.search", "orders.track", "returns.create"}
+        steps = expand(core, ids, 8)
+        self.assertEqual([(s.id, s.input) for s in steps], [
+            ("s1_read_order", {"order_id": "ord_1001"}), ("s2_evaluate_return", {"order": "$s1_read_order.result.order"}),
+            ("s3_create_return", {"order_id": "ord_1001", "reason": "wrong size"})])
+        two = core[2:] + [NS(capability="returns.create", input={"order_id": "ord_1002", "reason": "x"})]
+        self.assertEqual(return_fits(two, ids, 8), "multiple_writes_not_supported")
+
     def test_return_without_an_order_read_is_unsupported(self):
         proposal = self.planner.plan(request(RETURN, max_steps=1))
         self.assertEqual((proposal.kind, proposal.reason), ("unsupported", "step_budget_too_small"))

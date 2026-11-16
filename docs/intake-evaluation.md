@@ -55,7 +55,7 @@ instruction_like}`, `citations[]`, `conflicts[]` and `authoritative_lookups[]`.
 - No write is ever planned to learn a policy. `authoritative_lookups[].via` (`operator_handoff` for agents) is advisory
   and is not followed.
 - Reads (search, track) are planned regardless of knowledge status.
-- A return is read → evaluate → write. With a two-step budget the evaluate step is dropped (read → write); with one step, or without `orders.track`, the return is unsupported. The evaluate step's input is `{"order": "$s1_read_order.result.order"}`.
+- A return is read → evaluate → write. With a two-step budget the evaluate step is dropped (read → write); with one step, or without `orders.track`, the return is unsupported. Other reads in a return plan are dropped, so `s1_read_order` is always the returned order. The evaluate step's input is `{"order": "$s1_read_order.result.order"}`.
 
 **Proposals** (`extra="forbid"`, strict):
 
@@ -63,7 +63,7 @@ instruction_like}`, `citations[]`, `conflicts[]` and `authoritative_lookups[]`.
 |---|---|
 | `PlanProposal` | `{kind: plan, normalized: StructuredOutcome, steps[], citations[], summary, notices[], usage}` |
 | `NeedsInputProposal` | `{kind: needs_input, normalized?, missing_fields[{field, prompt, capability}], conflicts[] (strings), citations[], summary, notices[], usage}` |
-| `UnsupportedProposal` | `{kind: unsupported, reason, summary, notices[], usage}`. `reason` is one of `action_not_supported`, `capability_unavailable`, `unregistered_capability`, `outcome_assertion_refused`, `not_understood`, `order_read_not_permitted` or `step_budget_too_small` (a return's write always depends on an `orders.track` read, as #65's validator requires). |
+| `UnsupportedProposal` | `{kind: unsupported, reason, summary, notices[], usage}`. `reason` is one of `action_not_supported`, `capability_unavailable`, `unregistered_capability`, `outcome_assertion_refused`, `not_understood`, `order_read_not_permitted`, `step_budget_too_small` or `multiple_writes_not_supported` (a return's write always depends on an `orders.track` read, as #65's validator requires). |
 | `PlannerUnavailable(code)` | Raised with `planner_not_configured`, `planner_disabled`, `provider_unavailable`, `provider_timeout`, `budget_exhausted`, `malformed_output` or `validation_failed`. An unexpected exception becomes `validation_failed`. |
 
 `ProposedStep` is exactly `{id, kind: read|evaluate|write, capability, evaluator, input, depends_on}`.
