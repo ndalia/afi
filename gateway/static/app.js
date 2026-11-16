@@ -523,6 +523,7 @@ function showJourney(intent, canManage = true) {
 function renderDetail() {
   const intent = state.selected;
   if (!intent) return;
+  renderReceipt(intent);
   $("dialog-title").textContent = CAPABILITY_LABELS[intent.capability] || intent.capability;
   $("detail-status").replaceChildren(statusBadge(intent.status));
   $("detail-created").textContent = readableDate(intent.created_at, true);
@@ -558,6 +559,49 @@ function renderDetail() {
     events.append(item);
   }
   if (!intent.events?.length) events.append(element("li", "event-data", "No events returned for this intent."));
+}
+
+async function renderReceipt(intent) {
+  let section = $("operation-receipt");
+  if (!section) {
+    section = $("receipt-section-template").content.firstElementChild.cloneNode(true);
+    $("detail-result").closest("section").before(section);
+  }
+  section.replaceChildren(element("h3", "", "Receipt"), element("p", "", "Loading receipt…"));
+  try {
+    const receipt = await api(`/v1/intents/${encodeURIComponent(intent.id)}/receipt`);
+    if (state.selected !== intent) return;
+    const card = element("article", "receipt-card");
+    card.append(element("p", "receipt-business", receipt.business.display_name), element("span", `receipt-outcome receipt-${receipt.outcome}`, receipt.outcome.replaceAll("_", " ")), element("h4", "receipt-headline", receipt.headline));
+    if (receipt.simulated) card.append(element("p", "receipt-simulated", receipt.simulated_notice));
+    const auth = receipt.authorization;
+    const operator = receipt.operator_decision;
+    const confirmation = receipt.company_confirmation;
+    const rows = [
+      ["Requested by", `${receipt.requested_by.principal_id} on behalf of ${receipt.requested_by.customer_id || "—"} · ${readableDate(receipt.requested_by.at, true)}`],
+      ["Authorization", `${auth.decision} · ${auth.reason} Grant: ${auth.grant_id || "—"}. Scope: ${auth.scope}.`],
+      ["Policy", `Version ${auth.policy_version} · ${auth.policy_decision}. ${auth.policy_reason}${auth.terms ? ` Fee: ${(auth.terms.fee_cents / 100).toFixed(2)} ${auth.terms.currency}.` : ""}`],
+      ["Operator decision", `${operator.status}${operator.operator_id ? ` · ${operator.operator_id} · ${readableDate(operator.at, true)}` : ""}`],
+      ["Company confirmation", `${confirmation.status.replaceAll("_", " ")}${confirmation.provider ? ` · ${confirmation.provider}` : ""}${confirmation.return_id ? ` · ${confirmation.return_id}` : ""}${confirmation.verified_at ? ` · ${readableDate(confirmation.verified_at, true)}` : ""}${confirmation.as_of ? ` · As of ${readableDate(confirmation.as_of, true)}` : ""}`],
+      ["Still unresolved", receipt.unresolved.join(" ") || "Nothing is open."],
+    ];
+    const list = element("dl", "receipt-rows");
+    rows.forEach(([label, value]) => list.append(element("dt", "", label), element("dd", "", value)));
+    card.append(list, element("p", "receipt-reference", `${receipt.title} · ${receipt.intent_id}`));
+    const actions = element("div", "detail-buttons");
+    for (const [label, value] of [["Copy receipt", [receipt.business.display_name, receipt.title, receipt.headline, receipt.simulated_notice, ...rows.map(([key, text]) => `${key}: ${text}`), receipt.intent_id].filter(Boolean).join("\n")], ["Copy JSON", json(receipt)]]) {
+      const button = element("button", "inline-button", label);
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(value); button.textContent = "Copied"; }
+        catch { button.textContent = "Copy unavailable"; }
+      });
+      actions.append(button);
+    }
+    section.replaceChildren(element("h3", "", "Receipt"), card, actions);
+  } catch (error) {
+    if (state.selected === intent) section.replaceChildren(element("h3", "", "Receipt"), element("p", "detail-error", `Receipt unavailable: ${error.message}`));
+  }
 }
 
 async function performDecision(decision) {

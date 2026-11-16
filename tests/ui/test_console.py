@@ -5,6 +5,19 @@ RETURN = {"order_id": "ord_1001", "reason": "Wrong item"}
 
 
 class ConsoleStates(ConsoleTestCase):
+    def test_plain_language_receipt_renders(self):
+        intent = self.submit("returns.create", RETURN, "receipt-ui")
+        self.open("journeys")
+        self.page.get_by_role("button", name=f"Inspect intent {intent['id']}").click()
+        self.page.locator(".receipt-card").wait_for()
+        card = self.page.locator(".receipt-card")
+        self.assertIn("waiting for operator approval", card.inner_text())
+        self.assertIn("Simulated: fixture/test provider data", card.inner_text())
+        self.assertIn("grant_demo_alice", card.inner_text())
+        self.assertIn("Still unresolved", card.text_content())
+        self.assertEqual(self.page.get_by_role("button", name="Copy receipt", exact=True).count(), 1)
+        self.screenshot("receipt")
+
     def test_empty_workspace_shows_explicit_no_data_states(self):
         self.open()
         self.assertIn("Your first journey starts here", self.page.locator("#recent-journeys").inner_text())

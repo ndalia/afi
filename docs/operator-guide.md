@@ -1,5 +1,11 @@
 # Operator console guide
 
+## Operation receipts
+
+The journey detail includes a read-only plain-language receipt. Operators with
+viewer permission can also fetch `GET /v1/intents/{intent_id}/receipt`. See
+[receipt prototype and fake-provider commands](operation-receipts.md).
+
 The console at `/` is the business operator's view of the gateway: what agents asked for, what policy decided, what needs a human, and what was verified. It is part of the **local demo**. All data, credentials and connector effects are fixtures; a "Verified" receipt in local mode comes from the mock commerce connector, not real fulfillment.
 
 ## Sign in

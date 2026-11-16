@@ -21,6 +21,8 @@ from .connections.routes import build_router as connection_router
 from .connlab.service import LabService
 from .db import SqliteEngineStore, Store
 from .engine import Engine, api_error
+from .receipts import load_receipt
+from .models import OperationReceipt
 from .identity import OperatorContext, OperatorPermission
 from .identity.http import permission_error, require_permission, session_view
 from .intake import IntakeService, resolve as resolve_planner
@@ -287,6 +289,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     @app.get("/v1/intents/{intent_id}", response_model=IntentResponse, tags=["Agent intents"])
     def get_intent(intent_id: str, actor: Annotated[Principal, Depends(reader)]):
         return engine.get(actor, intent_id)
+
+    @app.get("/v1/intents/{intent_id}/receipt", response_model=OperationReceipt, tags=["Operator console"])
+    def intent_receipt(intent_id: str, actor: Annotated[Principal, Depends(viewer)]):
+        return load_receipt(engine, actor, intent_id, profiles[actor.tenant_id])
 
     @app.post("/v1/intents/{intent_id}/approval", response_model=IntentResponse, tags=["Operator console"])
     def approval(intent_id: str, body: ApprovalRequest, actor: Annotated[Principal, Depends(reviewer)]):

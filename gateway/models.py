@@ -90,6 +90,27 @@ class ReadReceipt(StrictModel):
     as_of: str
 
 
+class OperationReceipt(StrictModel):
+    version: Literal["operation-receipt/v1"]
+    id: str
+    intent_id: str
+    capability: str
+    title: str
+    issued_at: str
+    business: dict[str, Any]
+    environment: Literal["mock", "sandbox", "live"]
+    simulated: bool
+    simulated_notice: str | None
+    outcome: Literal["completed", "denied", "unresolved", "awaiting_approval", "needs_input", "failed"]
+    headline: str
+    requested_by: dict[str, Any]
+    authorization: dict[str, Any]
+    operator_decision: dict[str, Any]
+    company_confirmation: dict[str, Any]
+    unresolved: list[str]
+    timeline: list[dict[str, str]]
+
+
 class WriteReceipt(StrictModel):
     id: str
     operation_id: str

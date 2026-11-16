@@ -412,6 +412,53 @@
         }
       }
     },
+    "/v1/intents/{intent_id}/receipt": {
+      "get": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Intent Receipt",
+        "operationId": "intent_receipt_v1_intents__intent_id__receipt_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "intent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Intent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/intents/{intent_id}/approval": {
       "post": {
         "tags": [
@@ -5370,6 +5417,140 @@
           "code"
         ],
         "title": "Observation"
+      },
+      "OperationReceipt": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "const": "operation-receipt/v1",
+            "title": "Version"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "intent_id": {
+            "type": "string",
+            "title": "Intent Id"
+          },
+          "capability": {
+            "type": "string",
+            "title": "Capability"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "issued_at": {
+            "type": "string",
+            "title": "Issued At"
+          },
+          "business": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Business"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "sandbox",
+              "live"
+            ],
+            "title": "Environment"
+          },
+          "simulated": {
+            "type": "boolean",
+            "title": "Simulated"
+          },
+          "simulated_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulated Notice"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "denied",
+              "unresolved",
+              "awaiting_approval",
+              "needs_input",
+              "failed"
+            ],
+            "title": "Outcome"
+          },
+          "headline": {
+            "type": "string",
+            "title": "Headline"
+          },
+          "requested_by": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Requested By"
+          },
+          "authorization": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Authorization"
+          },
+          "operator_decision": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Operator Decision"
+          },
+          "company_confirmation": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Company Confirmation"
+          },
+          "unresolved": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unresolved"
+          },
+          "timeline": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Timeline"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "id",
+          "intent_id",
+          "capability",
+          "title",
+          "issued_at",
+          "business",
+          "environment",
+          "simulated",
+          "simulated_notice",
+          "outcome",
+          "headline",
+          "requested_by",
+          "authorization",
+          "operator_decision",
+          "company_confirmation",
+          "unresolved",
+          "timeline"
+        ],
+        "title": "OperationReceipt"
       },
       "Passage": {
         "properties": {
