@@ -2,8 +2,8 @@
 
 Typed models only: no routes, persistence or dispatch live here. HTTP (``/v1/agent``) and
 any inbound protocol adapter (MCP, bot 09; A2A if chosen) call the same ``CompanyAgent``
-service with these shapes. Bot 10's planner and bot 13's knowledge source plug in through
-the ``Planner`` and ``KnowledgeSource`` protocols at the bottom of this file.
+service with these shapes. Bot 10's planner implements ``Planner``; bot 13 owns ``knowledge-context/v1``
+(``app.state.knowledge.context``), mirrored at the bottom of this file until it lands.
 
 Trust rules the shapes encode:
 
@@ -70,7 +70,7 @@ ErrorCode = Literal[
     "unsupported_request",        # no registered capability can serve the outcome
     "capability_not_permitted",   # registered but not in the caller's scopes / not enabled
     "planner_output_invalid",     # proposal failed validation; nothing was dispatched
-    "planner_unavailable",        # the configured planner is unavailable; no fallback that changes meaning
+    "planner_unavailable",        # PlannerUnavailable(code); ``cause`` carries the code; no silent fallback
     "budget_exceeded",            # steps, planner/provider calls, elapsed time or authorized cost
     "plan_expired",               # the plan passed expires_at before a step could dispatch
     "plan_stale",                 # a pinned binding/connector changed since planning; plan again
@@ -181,10 +181,26 @@ class PlanStep(_Strict):
     error: dict[str, Any] | None = None
 
 
+EvidenceClass = Literal["deterministic_fixture", "recorded_fixture", "model"]
+
+
 class PlannerRef(_Strict):
     id: str
     version: str
-    kind: Literal["deterministic_fixture", "model"]
+    evidence_class: EvidenceClass
+    prompt_revision: str | None = None
+    schema_revision: str | None = None
+    provider: str | None = None
+    model: str | None = None
+
+
+class KnowledgePin(_Strict):
+    """What bot 13's knowledge-context/v1 contributed to a plan; any change produces a new plan."""
+    status: Literal["answerable", "no_evidence", "stale_evidence", "conflicting_evidence"]
+    citation_ids: list[str] = Field(default_factory=list)
+    source_revisions: list[str] = Field(default_factory=list)
+    index_version: int | str | None = None
+    executable_policy_version: int | None = None
 
 
 class AgentPlan(_Strict):
@@ -194,8 +210,8 @@ class AgentPlan(_Strict):
     steps: list[PlanStep] = Field(min_length=1, max_length=MAX_STEPS)
     constraints: AgentConstraints = Field(description="Copied from the request revision, never from the planner")
     policy_version: int
-    knowledge_revisions: list[str] = Field(default_factory=list, description="source_id@revision used to plan")
-    digest: str = Field(description="sha256 over steps (without status), constraints, policy and binding pins")
+    knowledge: KnowledgePin
+    digest: str = Field(description="sha256 over steps (without status), constraints, policy, knowledge pin, binding pins")
     created_at: str
     expires_at: str
 
@@ -236,13 +252,16 @@ class NextAction(_Strict):
 
 
 class Citation(_Strict):
+    """A bot 13 citation as shown to the caller (subset of knowledge-context/v1 ``citations[]``)."""
+    citation_id: str = Field(description="<revision_id>:p<n>")
     source_id: str
-    revision: str
+    revision_id: str
+    revision_number: int
     title: str
-    excerpt: str = Field(max_length=500)
-    url: str | None = None
+    category: str
+    url: str | None = Field(default=None, description="Operator-approved URL only")
     retrieved_at: str
-    freshness: Literal["fresh", "stale"]
+    freshness: str
 
 
 class Effect(_Strict):
@@ -277,7 +296,7 @@ class AgentReceipt(_Strict):
     status: Literal["completed", "partial"]
     planner: PlannerRef
     policy_version: int
-    knowledge_revisions: list[str]
+    knowledge: KnowledgePin
     steps: list[StepReceipt]
     effects: list[Effect]
     statement: str = Field(description="Bounded statement of what was verified, e.g. a return is not a refund")
@@ -330,11 +349,95 @@ class AgentRequestView(_Strict):
     updated_at: str
 
 
-# ---- planner interface (bot 10) -------------------------------------------------------------
+# ---- knowledge (bot 13 owns knowledge-context/v1) ------------------------------------------
+# Provisional mirrors of bot 13's gateway/knowledge/schemas.py, reduced to the fields this
+# runtime reads. They ignore extra fields so bot 13's additive changes never break us, and are
+# replaced by imports from gateway.knowledge once it lands.
+
+
+class _Mirror(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+KnowledgeCategory = Literal["company_profile", "product", "help", "policy_explanation", "objective"]
+
+
+class RetrievalRequest(_Mirror):
+    query: str = Field(min_length=1, max_length=500)
+    categories: list[KnowledgeCategory] | None = None
+    max_results: int = Field(default=4, ge=1, le=8)
+    max_chars: int = Field(default=2000, ge=200, le=4000)
+
+
+class KnowledgePassage(_Mirror):
+    citation_id: str
+    text: str = Field(description="Untrusted; URLs replaced with [link]")
+    score: float
+    freshness: str
+    instruction_like: bool
+
+
+class KnowledgeCitation(_Mirror):
+    citation_id: str
+    source_id: str
+    revision_id: str
+    revision_number: int
+    title: str
+    category: str
+    audience: str
+    url: str | None = None
+    retrieved_at: str
+    freshness: str
+
+
+class KnowledgeNextStep(_Mirror):
+    code: Literal["answer_with_citations", "ask_clarification", "authoritative_lookup", "refresh_source"]
+    reason: str
+
+
+class KnowledgeConflict(_Mirror):
+    topic: str
+    values: list[Any]
+    citation_ids: list[str]
+
+
+class AuthoritativeLookup(_Mirror):
+    topic: Literal["executable_policy", "order"]
+    via: str
+    reason: str
+
+
+class KnowledgeContext(_Mirror):
+    """Bot 13's ``knowledge-context/v1`` result. It never establishes ownership, eligibility, fees or authority."""
+    schema_version: str
+    audience: str
+    query: str
+    status: Literal["answerable", "no_evidence", "stale_evidence", "conflicting_evidence"]
+    next_step: KnowledgeNextStep
+    passages: list[KnowledgePassage] = Field(default_factory=list)
+    citations: list[KnowledgeCitation] = Field(default_factory=list)
+    conflicts: list[KnowledgeConflict] = Field(default_factory=list)
+    authoritative_lookups: list[AuthoritativeLookup] = Field(default_factory=list)
+    source_revisions: list[str] = Field(default_factory=list)
+    executable_policy_version: int | None = None
+    index_version: int | str | None = None
+    truncated: bool = False
+    untrusted_content: Literal[True] = True
+    generated_at: str
+
+
+@runtime_checkable
+class KnowledgeProvider(Protocol):
+    """Bot 13's in-process call, ``app.state.knowledge.context``. Tenant and audience come from ``actor``."""
+
+    def context(self, actor: Any, request: RetrievalRequest) -> KnowledgeContext: ...
+
+
+# ---- planner interface (bot 10 implements; the runtime validates) ---------------------------
 
 
 class PlannerCapability(_Strict):
-    """A capability the caller may use now. No connector secrets or endpoints are included."""
+    """A capability the caller may use now (engine.capabilities() ∩ enabled). No secrets or endpoints."""
     id: CapabilityId
     version: str
     read_only: bool
@@ -343,32 +446,31 @@ class PlannerCapability(_Strict):
     required_fields: list[str]
 
 
-class KnowledgeItem(_Strict):
-    source_id: str
-    revision: str
-    title: str
-    excerpt: str = Field(max_length=500)
-    url: str | None = None
-    audience: Literal["public", "customer", "operator"]
-    retrieved_at: str
-    freshness: Literal["fresh", "stale"]
+class PlannerAuthority(_Strict):
+    """Server-derived; for the planner's reasoning only. Proposals cannot change it."""
+    tenant_id: str
+    principal_id: str
+    customer_id: str | None
+    scopes: list[str]
 
 
-class KnowledgeContext(_Strict):
-    """Bot 13's bounded retrieval result. Facts about orders/ownership never come from here."""
-    status: Literal["found", "no_evidence", "stale", "conflicting"]
-    items: list[KnowledgeItem] = Field(default_factory=list, max_length=8)
+class PlannerBudget(_Strict):
+    max_steps: int = Field(ge=1, le=MAX_STEPS, description="From the request constraints; a planner may use fewer")
+    planner_calls_remaining: int = Field(ge=0, le=MAX_PLANNER_CALLS)
+    deadline: str
 
 
 class PlannerInput(_Strict):
     contract: Literal["company-agent/v1"] = CONTRACT_VERSION
+    request_id: str
     revision: int
-    outcome: Outcome
-    structured_input: dict[str, Any] = Field(default_factory=dict, description="Merged answers so far")
-    constraints: AgentConstraints
-    capabilities: list[PlannerCapability]
+    authority: PlannerAuthority
+    permitted: list[PlannerCapability]
+    outcome: Outcome = Field(description="Natural-language text is untrusted")
+    structured: dict[str, Any] = Field(default_factory=dict, description="Clarification answers merged so far")
+    constraints: AgentConstraints = Field(description="Copied; a proposal can never change them")
     knowledge: KnowledgeContext
-    max_steps: int
+    budget: PlannerBudget
 
 
 class ProposedStep(_Strict):
@@ -381,33 +483,59 @@ class ProposedStep(_Strict):
     depends_on: list[str] = Field(default_factory=list)
 
 
-class PlanProposal(_Strict):
+NoticeCode = Literal["authority_claim_ignored", "endpoint_ignored", "constraint_change_ignored",
+                     "knowledge_instruction_ignored", "unsupported_part_ignored", "other"]
+
+
+class PlannerNotice(_Strict):
+    code: NoticeCode
+    message: str = Field(max_length=300)
+
+
+class PlannerUsage(_Strict):
+    planner_calls: int = Field(default=1, ge=0)
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_cents: int | None = Field(default=None, description="null when unknown")
+
+
+class _Proposal(_Strict):
+    summary: str = Field(default="", max_length=300, description="Safe decision summary; no hidden reasoning")
+    notices: list[PlannerNotice] = Field(default_factory=list, max_length=16)
+    usage: PlannerUsage | None = None
+    citations: list[str] = Field(default_factory=list, description="bot 13 citation_ids from the knowledge input")
+
+
+class PlanProposal(_Proposal):
     kind: Literal["plan"]
     normalized: StructuredOutcome
     steps: list[ProposedStep] = Field(min_length=1)
-    citations: list[str] = Field(default_factory=list, description="source_id@revision from the knowledge context")
-    summary: str = Field(max_length=500)
 
 
-class NeedsInputProposal(_Strict):
+class NeedsInputProposal(_Proposal):
     kind: Literal["needs_input"]
     normalized: StructuredOutcome | None
     missing_fields: list[MissingField] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
-    summary: str = Field(max_length=500)
 
 
-class UnsupportedProposal(_Strict):
+class UnsupportedProposal(_Proposal):
     kind: Literal["unsupported"]
     reason: str = Field(max_length=500)
-    summary: str = Field(max_length=500)
 
 
 PlannerProposal = Annotated[PlanProposal | NeedsInputProposal | UnsupportedProposal, Field(discriminator="kind")]
 
+PlannerUnavailableCode = Literal["planner_not_configured", "planner_disabled", "provider_unavailable",
+                                 "provider_timeout", "budget_exhausted", "malformed_output", "validation_failed"]
+
 
 class PlannerUnavailable(Exception):
     """Raised by a planner that cannot answer. The runtime fails closed; it never falls back silently."""
+
+    def __init__(self, code: PlannerUnavailableCode = "provider_unavailable", message: str = ""):
+        super().__init__(message or code)
+        self.code = code
 
 
 @runtime_checkable
@@ -415,17 +543,10 @@ class Planner(Protocol):
     """Implemented by bot 10. The deterministic fixture (``gateway/agent/planner.py``) is the default.
 
     ``plan`` must be side-effect free and bounded in time. Its output is untrusted: the runtime
-    re-validates every field, rejects unknown capabilities/evaluators/fields, and takes customer,
-    constraints and approval from the authenticated request only.
+    re-validates every field, rejects unknown capabilities/evaluators/fields/citations, invented
+    order ids and constraint changes, and takes customer, constraints and approval from the
+    authenticated request only.
     """
     ref: PlannerRef
 
     def plan(self, request: PlannerInput) -> PlanProposal | NeedsInputProposal | UnsupportedProposal: ...
-
-
-@runtime_checkable
-class KnowledgeSource(Protocol):
-    """Implemented by bot 13. Tenant and audience come from the authenticated context."""
-
-    def retrieve(self, *, tenant_id: str, audience: Literal["customer", "operator"], query: str,
-                 capabilities: list[str]) -> KnowledgeContext: ...

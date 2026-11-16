@@ -9,10 +9,12 @@
   },
   "citations": [
     {
-      "source_id": "ks_return_policy",
-      "revision": "3",
+      "citation_id": "rev_policy_3:p1",
+      "source_id": "src_return_policy",
+      "revision_id": "rev_policy_3",
+      "revision_number": 3,
       "title": "Returns policy",
-      "excerpt": "Delivered orders can be returned within 30 days at no fee.",
+      "category": "policy_explanation",
       "url": null,
       "retrieved_at": "2026-11-16T02:40:00+00:00",
       "freshness": "fresh"
@@ -88,10 +90,11 @@
       "at": "2026-11-16T02:40:00+00:00",
       "revision": 1,
       "data": {
-        "status": "found",
-        "sources": [
-          "ks_return_policy@3"
-        ]
+        "status": "answerable",
+        "citation_ids": [
+          "rev_policy_3:p1"
+        ],
+        "index_version": 7
       }
     },
     {
