@@ -281,7 +281,7 @@ Test-harness note: `tests/transports/agent_fixture.py` starts as a script, so it
 | Run | Result |
 | --- | --- |
 | Full suite, minimal install | 859 run, OK (179 skipped) |
-| Full suite, extras on PostgreSQL 16 | PGCOUNT |
+| Full suite, extras on PostgreSQL 16 | 859 run, OK (38 skipped) |
 | `python -m gateway.websites.walkthrough` | pass |
 | `python scripts/connection_lab.py`, SQLite | pass; provider effects 0 before approval, 1 after execute, 1 after replay |
 | `python scripts/connection_lab.py`, PostgreSQL 16 (`GATEWAY_DATABASE_URL` as an `afi_app` member, migrations `0001`–`0009`) | pass; provider effects 0 / 1 / 1 |
