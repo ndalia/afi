@@ -1,0 +1,316 @@
+{
+  "contract": "company-agent/v1",
+  "constraints": {
+    "max_fee_cents": 0,
+    "currency": "USD",
+    "max_steps": 4,
+    "max_provider_calls": 8,
+    "max_elapsed_seconds": 3600
+  },
+  "citations": [
+    {
+      "citation_id": "rev_policy_3:p1",
+      "source_id": "src_return_policy",
+      "revision_id": "rev_policy_3",
+      "revision_number": 3,
+      "passage": 1,
+      "title": "Returns policy",
+      "category": "policy_explanation",
+      "audience": "customer",
+      "url": null,
+      "document_name": "returns.md",
+      "content_sha256": "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c",
+      "retrieved_at": "2026-11-16T02:40:00+00:00",
+      "published_at": "2026-11-01T00:00:00+00:00",
+      "expires_at": "2026-12-01T00:00:00+00:00",
+      "freshness": "fresh"
+    }
+  ],
+  "created_at": "2026-11-16T02:40:00+00:00",
+  "updated_at": "2026-11-16T02:40:00+00:00",
+  "id": "agr_7d1c0b2e",
+  "revision": 2,
+  "status": "completed",
+  "outcome": {
+    "kind": "structured",
+    "capability": "returns.create",
+    "input": {
+      "order_id": "ord_1001"
+    }
+  },
+  "normalized": {
+    "kind": "structured",
+    "capability": "returns.create",
+    "input": {
+      "order_id": "ord_1001",
+      "reason": "Wrong size"
+    }
+  },
+  "plan": {
+    "id": "apl_31c9",
+    "revision": 2,
+    "planner": {
+      "id": "fixture",
+      "version": "1",
+      "evidence_class": "deterministic_fixture",
+      "prompt_revision": null,
+      "schema_revision": null,
+      "provider": null,
+      "model": null
+    },
+    "steps": [
+      {
+        "id": "s1_read_order",
+        "kind": "read",
+        "capability": "orders.track",
+        "capability_version": "1",
+        "evaluator": null,
+        "binding": {
+          "role": "read",
+          "connector_id": "demo",
+          "connector_fingerprint": "c0ffeec0ffeec0ffeec0ffee",
+          "connection_id": null
+        },
+        "input": {
+          "order_id": "ord_1001"
+        },
+        "depends_on": [],
+        "preconditions": [
+          "caller owns the order (engine)"
+        ],
+        "verifier": {
+          "kind": "authoritative_read",
+          "description": "Order read through the bound connector"
+        },
+        "requires_approval": false,
+        "status": "succeeded",
+        "intent_id": "int_5a1f",
+        "error": null,
+        "idempotency_key": "agent:agr_7d1c0b2e:r2:s1_read_order",
+        "engine_plan_hash": null
+      },
+      {
+        "id": "s2_evaluate_return",
+        "kind": "evaluate",
+        "capability": null,
+        "capability_version": null,
+        "evaluator": "return_eligibility@1",
+        "binding": null,
+        "input": {
+          "order": "$s1_read_order.result.order"
+        },
+        "depends_on": [
+          "s1_read_order"
+        ],
+        "preconditions": [],
+        "verifier": {
+          "kind": "evaluation",
+          "description": "Advisory: the order is delivered; the engine still decides eligibility"
+        },
+        "requires_approval": false,
+        "status": "succeeded",
+        "intent_id": null,
+        "error": null,
+        "idempotency_key": null,
+        "engine_plan_hash": null
+      },
+      {
+        "id": "s3_create_return",
+        "kind": "write",
+        "capability": "returns.create",
+        "capability_version": "1",
+        "evaluator": null,
+        "binding": {
+          "role": "write",
+          "connector_id": "demo",
+          "connector_fingerprint": "c0ffeec0ffeec0ffeec0ffee",
+          "connection_id": null
+        },
+        "input": {
+          "order_id": "ord_1001",
+          "reason": "Wrong size"
+        },
+        "depends_on": [
+          "s2_evaluate_return"
+        ],
+        "preconditions": [
+          "binding unchanged",
+          "plan not expired",
+          "within budget"
+        ],
+        "verifier": {
+          "kind": "provider_readback_by_operation_key",
+          "description": "Read the provider return by the server-issued operation key"
+        },
+        "requires_approval": true,
+        "status": "succeeded",
+        "intent_id": "int_9b2e",
+        "error": null,
+        "idempotency_key": "agent:agr_7d1c0b2e:r2:s3_create_return",
+        "engine_plan_hash": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+      }
+    ],
+    "constraints": {
+      "max_fee_cents": 0,
+      "currency": "USD",
+      "max_steps": 4,
+      "max_provider_calls": 8,
+      "max_elapsed_seconds": 3600
+    },
+    "policy_version": 1,
+    "digest": "e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0",
+    "created_at": "2026-11-16T02:40:00+00:00",
+    "expires_at": "2026-11-16T03:40:00+00:00",
+    "knowledge": {
+      "status": "answerable",
+      "citation_ids": [
+        "rev_policy_3:p1"
+      ],
+      "source_revisions": [
+        {
+          "source_id": "src_return_policy",
+          "revision_id": "rev_policy_3",
+          "revision_number": 3
+        }
+      ],
+      "index_version": 7,
+      "executable_policy_version": 1
+    }
+  },
+  "clarification": null,
+  "next_actions": [
+    {
+      "kind": "none",
+      "message": "The return was created and verified",
+      "after_seconds": null,
+      "fields": [],
+      "method": null,
+      "path": null
+    }
+  ],
+  "result": {
+    "return_id": "ret_44aa",
+    "order_id": "ord_1001",
+    "status": "created",
+    "fee_cents": 0,
+    "currency": "USD"
+  },
+  "effects": [
+    {
+      "step_id": "s3_create_return",
+      "kind": "return_created",
+      "state": "verified",
+      "intent_id": "int_9b2e",
+      "operation_id": "op_77d0",
+      "resource": {
+        "return_id": "ret_44aa",
+        "order_id": "ord_1001",
+        "status": "created",
+        "fee_cents": 0,
+        "currency": "USD"
+      }
+    }
+  ],
+  "receipt": {
+    "id": "arc_0e12",
+    "version": "company-agent-receipt/v1",
+    "request_id": "agr_7d1c0b2e",
+    "revision": 2,
+    "plan_id": "apl_31c9",
+    "plan_digest": "e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0e3b0",
+    "status": "completed",
+    "planner": {
+      "id": "fixture",
+      "version": "1",
+      "evidence_class": "deterministic_fixture",
+      "prompt_revision": null,
+      "schema_revision": null,
+      "provider": null,
+      "model": null
+    },
+    "policy_version": 1,
+    "steps": [
+      {
+        "step_id": "s1_read_order",
+        "capability": "orders.track",
+        "capability_version": "1",
+        "intent_id": "int_5a1f",
+        "engine_receipt_id": "rcpt_a1",
+        "operation_id": null,
+        "verification": "authoritative_read",
+        "verified_at": "2026-11-16T02:40:00+00:00",
+        "provider": "demo"
+      },
+      {
+        "step_id": "s3_create_return",
+        "capability": "returns.create",
+        "capability_version": "1",
+        "intent_id": "int_9b2e",
+        "engine_receipt_id": "rcpt_b2",
+        "operation_id": "op_77d0",
+        "verification": "verified",
+        "verified_at": "2026-11-16T02:40:00+00:00",
+        "provider": "demo"
+      }
+    ],
+    "effects": [
+      {
+        "step_id": "s3_create_return",
+        "kind": "return_created",
+        "state": "verified",
+        "intent_id": "int_9b2e",
+        "operation_id": "op_77d0",
+        "resource": {
+          "return_id": "ret_44aa",
+          "order_id": "ord_1001",
+          "status": "created",
+          "fee_cents": 0,
+          "currency": "USD"
+        }
+      }
+    ],
+    "statement": "A return record was created for order ord_1001 and read back from the provider. This is not a refund.",
+    "issued_at": "2026-11-16T02:40:00+00:00",
+    "knowledge": {
+      "status": "answerable",
+      "citation_ids": [
+        "rev_policy_3:p1"
+      ],
+      "source_revisions": [
+        {
+          "source_id": "src_return_policy",
+          "revision_id": "rev_policy_3",
+          "revision_number": 3
+        }
+      ],
+      "index_version": 7,
+      "executable_policy_version": 1
+    }
+  },
+  "error": null,
+  "budget": {
+    "steps": 3,
+    "planner_calls": 2,
+    "provider_calls": 3,
+    "elapsed_seconds": 40,
+    "authorized_fee_cents": 0,
+    "planned_fee_cents": 0
+  },
+  "events": [
+    {
+      "type": "step.succeeded",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 2,
+      "data": {
+        "step_id": "s3_create_return",
+        "verification": "verified"
+      }
+    },
+    {
+      "type": "request.completed",
+      "at": "2026-11-16T02:40:00+00:00",
+      "revision": 2,
+      "data": {}
+    }
+  ]
+}
