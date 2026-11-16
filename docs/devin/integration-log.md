@@ -119,6 +119,7 @@ These block live or sandbox work. Contract and test work continues without them.
 | 2026-11-15 | [#53](https://github.com/ndalia/afi/pull/53)'s per-tenant inspection limits are confirmed: 2 concurrent and 30 per hour. #53 is unchanged | "yes sounds good" (to the relayed proposal) |
 | 2026-11-15 | Website records move into the PostgreSQL ledger in a follow-up PR after #53 merges, owned by bot 03 with bot 11 reviewing. Until then #53 stays SQLite-only (tables owned by `WebsiteService`) | "yes sounds good" (to the relayed proposal) |
 | 2026-11-15 | Wave 2 (Slice B) starts in parallel with the Wave 1 follow-ups; bot 00 integrates. Bots 03, 13, 14, 10, 09 and 11 start. No A2A this wave; MCP stays off by default | "Both: follow-ups and wave 2 in parallel" |
+| 2026-11-15 | No agent-facing policy route for now. Outside agents get `via: "operator_handoff"` from knowledge ([#62](https://github.com/ndalia/afi/pull/62)) for executable policy; the company-agent runtime reads policy in-process from the engine and passes it to the planner | Relayed: "I've decided not to add an agent policy route for now. The company-agent runtime reads policy in-process from the engine and passes it to the planner" |
 | 2026-11-15 | Bot 00 integrates Wave 1 in the order #53 → #54 → #55 → #52 (then #56 → #57); the owner merges. Bot 02 starts now on the engine fixes in its own PR from main and holds `engine.py` | Relayed: "approved bot 00 integrating the wave 1 PRs now"; "approved starting bot 02 now on the engine fixes" |
 
 ## Cross-brief follow-ups
