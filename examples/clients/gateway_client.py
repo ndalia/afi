@@ -848,7 +848,7 @@ def send_once(gateway_call, args, ledger, record, fresh):
         try:
             return gateway_call()
         except ClientError as exc:
-            if exc.code == "transport_uncertain" and record.get("status") == "rejected":
+            if not definitive_rejection(exc) and record.get("status") == "rejected":
                 record["status"] = "sending"
                 ledger.put(record)
             elif fresh and attempt == 0 and not record.get("intent_id") and definitive_rejection(exc):
