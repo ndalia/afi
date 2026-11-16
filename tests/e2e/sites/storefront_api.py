@@ -94,7 +94,7 @@ class StorefrontAPI:
         operation = next((name for name, m, pattern, _ in OPERATIONS if m == method and pattern.match(path)), None)
         scope_needed = next((s for name, _, _, s in OPERATIONS if name == operation), None)
         with self.lock:
-            key = operation or ("account" if path == "/v1/account" else "other")
+            key = operation or ("account" if path == "/v1/account" else f"other {method} {path}")
             self.attempts[key] = self.attempts.get(key, 0) + 1
         account = self.accounts.get(authorization.removeprefix("Bearer ")) if authorization.startswith("Bearer ") else None
         if account is None:
