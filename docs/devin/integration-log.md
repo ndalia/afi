@@ -242,6 +242,29 @@ Integration and merge order: **[#58](https://github.com/ndalia/afi/pull/58) → 
 | Runtime connector registration on PostgreSQL (`0009`) | 03 | `0008` | [#66](https://github.com/ndalia/afi/pull/66) open at `de34edc` (stacked on #64; runtime pin reads now tenant-scoped in `0009`) |
 | Business knowledge | 13 | 03 follow-ups | [#62](https://github.com/ndalia/afi/pull/62) open at `a940d1b` (crash-recoverable policy publish, per-revision `document_name`) |
 | Company-agent runtime; contracts-only PR first | 14 | 13 | contracts in [#60](https://github.com/ndalia/afi/pull/60) at `3e6b1c7`, reviewed by bot 00; runtime in [#65](https://github.com/ndalia/afi/pull/65) open at `cd34f14`, reviewed by bot 00; both include #62 at `a940d1b` |
-| Planner, deterministic by default | 10 | 13, 14 contracts | [#67](https://github.com/ndalia/afi/pull/67) open at `8247a66` (includes `297e276`; fixes 3 contract mismatches with #65) (planner and evals; `app.py` +5, OpenAPI regenerated); bot 00 runs its PostgreSQL 16 suite at integration if bot 10's run was blocked by Docker Hub 429 |
+| Planner, deterministic by default | 10 | 13, 14 contracts | [#67](https://github.com/ndalia/afi/pull/67) open at `707d4b4` (includes `297e276` and `8247a66`, which fix 3 contract mismatches with #65; `707d4b4` fixes review round 4's one finding) (planner and evals; `app.py` +5, OpenAPI regenerated); bot 00 runs its PostgreSQL 16 suite at integration if bot 10's run was blocked by Docker Hub 429 |
 | Standalone HTTP client, then company tools on the off-by-default MCP adapter | 09 | 14, 10 | [#61](https://github.com/ndalia/afi/pull/61) client; [#63](https://github.com/ndalia/afi/pull/63) MCP tools at `bc48572` (contains #61 at `654aa33`) |
 | Inspection-duration fix | 11 | none | [#59](https://github.com/ndalia/afi/pull/59) open at `11ce341` |
+
+#### Pre-merge stack check (2026-11-15, bot 00, local only)
+
+One local merge of main + #58 → #59 `11ce341` → #64 `f962acb` → #66 `de34edc` → #62 `a940d1b` → #60 `3e6b1c7` → #65 `cd34f14` → #67 `707d4b4` → #61 `654aa33` → #63 `bc48572`. Nothing pushed to bot branches.
+
+| Run | Result |
+| --- | --- |
+| Full suite, minimal install | 855 run, OK (180 skipped) |
+| Full suite, extras on PostgreSQL 16 | 855 run, OK (39 skipped) |
+| Website, connection-lab and knowledge walkthroughs | all pass |
+| Planner evaluations (`--planner deterministic`, `--planner recorded`) | both pass |
+| `python scripts/export_openapi.py` | no drift |
+
+Conflicts each PR hits when it merges second (all others merge cleanly in this order):
+
+| PR | Conflicts with | Files | Fix owner | Resolution |
+| --- | --- | --- | --- | --- |
+| #64 (and #66, which contains it) | #59 | `docs/website-inspection.md`, `tests/websites/test_websites.py` | bot 03 (bot 11 reviews) | Keep #59's whole-job `duration_ms` bullet and test plus #64's lease/status bullets and interrupt test |
+| #67 | #62 / #65 | `gateway/app.py`, `docs/openapi.json` | bot 10 | Keep the knowledge and company-agent routers and add the intake service and router; regenerate OpenAPI |
+
+Pending: #67 at `707d4b4` does not yet make `CompanyAgentPlanner` the company-agent default. `company_agent_router` in `app.py` gets no `planner`, so `CompanyAgent` falls back to `FixturePlanner`. Bot 10 owns this after #65 merges, per the recorded decision.
+
+Test-harness note: `tests/transports/agent_fixture.py` starts as a script, so its subprocess imports `gateway` from the installed package, not the checkout. With an editable install pointing at another worktree, 3 `test_http_client` tests and 1 `test_mcp_agent_http` test fail. Run the suites with `PYTHONPATH=<checkout>`.
