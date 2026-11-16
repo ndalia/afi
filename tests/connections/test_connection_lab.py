@@ -80,6 +80,29 @@ class ConnectionLabTest(unittest.TestCase):
         self.assertEqual(self.h.publish(run["connection"], "returns.create").status_code, 409)
         self.assertNoSecrets(run)
 
+    def test_check_run_survives_a_concurrent_connection_change(self):
+        from unittest import mock
+        import gateway.connections.service as service
+        conn = self.h.authorize(self.h.create())
+        conns = self.h.app.state.connections
+        original = service.run_checks
+
+        def bump_then_check(doc, *args):
+            with conns.db.tx() as c:
+                current = conns.db.connection(c, doc["tenant_id"], doc["id"])
+                current["revision"] += 1
+                conns.db.save_connection(c, current)
+            return original(doc, *args)
+
+        with mock.patch.object(service, "run_checks", bump_then_check):
+            r = self.h.post(f"/v1/connections/{conn['id']}/checks", {"expected_revision": conn["revision"]})
+        self.assertEqual(r.status_code, 409, r.text)
+        run_id = r.json()["detail"]["check_run_id"]
+        stored = self.client.get(f"/v1/connections/{conn['id']}/checks/{run_id}", headers=OPERATOR)
+        self.assertEqual(stored.status_code, 200, stored.text)
+        self.assertEqual(stored.json()["connection_revision"], conn["revision"])
+        self.assertIsNone(self.client.get(f"/v1/connections/{conn['id']}", headers=OPERATOR).json()["last_check"])
+
     def test_missing_credential_and_rejected_credential(self):
         conn = self.h.create()
         run = self.h.check(conn)

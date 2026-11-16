@@ -186,30 +186,36 @@ class ConnectionService:
         with self.db.tx() as conn:
             current = self._load(conn, actor, connection_id)
             self.db.insert_check_run(conn, run)
-            if current["revision"] != doc["revision"]:
-                raise error(409, "revision_changed_during_check", "The connection changed while checks ran",
-                            check_run_id=run["id"])
-            failed = next((checks[n] for n in REQUIRED_FOR_CONNECTED if checks[n]["status"] != "passed"), None) \
-                or next((r for r in results if r["status"] == "failed"), None)
-            if failed is None:
-                current["state"], current["state_reason"] = "connected", None
-                if current.get("account") is None:
-                    current["account"] = {"id": observed["account_id"], "verified_at": run["finished_at"]}
-            elif failed["code"] == "credential_missing":
-                current["state"], current["state_reason"] = "authorization_required", "credential_missing"
-            elif failed["name"] == "authentication":
-                current["state"] = "reauthorization_required" if current.get("account") else "authorization_required"
-                current["state_reason"] = failed["code"]
-            else:
-                current["state"], current["state_reason"] = "degraded", failed["code"]
-            current["last_check"] = {"id": run["id"], "status": run["status"], "at": run["finished_at"],
-                                     "connection_revision": run["connection_revision"]}
-            current["updated_at"] = run["finished_at"]
-            self.db.save_connection(conn, current)
-            self.db.event(conn, current, "connection.checked", actor.principal_id,
-                          {"check_run_id": run["id"], "status": run["status"], "state": current["state"]},
-                          run["finished_at"])
+            changed = current["revision"] != doc["revision"]
+            if not changed:
+                self._apply_check(conn, actor, current, run, results, checks, observed)
+        if changed:
+            # The run stays as evidence for the revision it tested; it does not change the connection.
+            raise error(409, "revision_changed_during_check", "The connection changed while checks ran",
+                        check_run_id=run["id"])
         return {"check_run": run, "connection": self.get(actor, connection_id)}
+
+    def _apply_check(self, conn, actor, current: dict, run: dict, results: list, checks: dict, observed: dict):
+        failed = next((checks[n] for n in REQUIRED_FOR_CONNECTED if checks[n]["status"] != "passed"), None) \
+            or next((r for r in results if r["status"] == "failed"), None)
+        if failed is None:
+            current["state"], current["state_reason"] = "connected", None
+            if current.get("account") is None:
+                current["account"] = {"id": observed["account_id"], "verified_at": run["finished_at"]}
+        elif failed["code"] == "credential_missing":
+            current["state"], current["state_reason"] = "authorization_required", "credential_missing"
+        elif failed["name"] == "authentication":
+            current["state"] = "reauthorization_required" if current.get("account") else "authorization_required"
+            current["state_reason"] = failed["code"]
+        else:
+            current["state"], current["state_reason"] = "degraded", failed["code"]
+        current["last_check"] = {"id": run["id"], "status": run["status"], "at": run["finished_at"],
+                                 "connection_revision": run["connection_revision"]}
+        current["updated_at"] = run["finished_at"]
+        self.db.save_connection(conn, current)
+        self.db.event(conn, current, "connection.checked", actor.principal_id,
+                      {"check_run_id": run["id"], "status": run["status"], "state": current["state"]},
+                      run["finished_at"])
 
     def publish(self, actor, connection_id: str, body: CapabilityPublication) -> dict:
         with self._lock:
