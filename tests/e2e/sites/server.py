@@ -104,6 +104,8 @@ class Site:
                                  '<a href="/products">Products</a><p>Free returns within 30 days.</p>')
         if path == "/products":
             return 200, {}, page("Products", body="<ul><li>Gentle Cleanser</li></ul>")
+        if path == "/openapi.json":  # not advertised on the page; the operator supplies it
+            return 200, {"Content-Type": "application/json"}, json.dumps(openapi_document(self.api_origin)).encode()
         return 404, {}, page("Not found")
 
     def site_openapi(self, path):

@@ -30,15 +30,21 @@ SITES = Path(__file__).resolve().parent / "sites"
 AGENT = {"Authorization": "Bearer demo-agent-key"}
 OPERATOR = {"Authorization": "Bearer demo-operator-key"}
 CREDENTIAL_ENV = "MAISON_DEMO_OMS_TOKEN"
-ALL_SCOPES = "products.read,orders.read,returns.read,returns.write"
+VIEWER = {"Authorization": "Bearer demo-viewer-key"}
+REVIEWER = {"Authorization": "Bearer demo-reviewer-key"}
+ALL_SCOPES = "products:read,orders:read,returns:write"
 # Fixture-only tokens, one per provider account. They mean nothing outside these processes.
 ACCOUNTS = {
     "tok-maison": f"maison_demo:acct_maison:{ALL_SCOPES}",
-    "tok-maison-readonly": "maison_demo:acct_maison:products.read,orders.read,returns.read",
-    "tok-maison-noorders": "maison_demo:acct_maison:products.read",
+    "tok-maison-readonly": "maison_demo:acct_maison:products:read,orders:read",
+    "tok-maison-noorders": "maison_demo:acct_maison:products:read",
     "tok-maison-expired": f"maison_demo:acct_maison:{ALL_SCOPES}:expired",
     "tok-other-store": f"other_demo:acct_other:{ALL_SCOPES}",
 }
+# Server-provisioned credential references for bot 12's connections (GATEWAY_CONNECTION_FIXTURE_SECRETS).
+CONNECTION_SECRETS = {"maison_demo": {"fixture-oms": "tok-maison", "fixture-readonly": "tok-maison-readonly",
+                                      "fixture-expired": "tok-maison-expired", "fixture-other-store": "tok-other-store",
+                                      "fixture-revoked": "tok-not-issued"}}
 SETTLED = {"succeeded", "failed", "denied", "needs_input"}
 
 
@@ -132,11 +138,17 @@ class Fleet:
 
     # Gateway ----------------------------------------------------------------------------------
     def start_gateway(self, api_origin: str, credential: str | None, postgres_dsn: str | None = None,
-                      timeout_ms: int = 400, seed_demo_grant: bool = True) -> "Gateway":
+                      timeout_ms: int = 400, seed_demo_grant: bool = True,
+                      website_origins=(), connection_secrets=CONNECTION_SECRETS) -> "Gateway":
         """Start (or restart: the SQLite file and PostgreSQL database persist per fleet) the gateway.
 
         On PostgreSQL, ``seed_demo_grant`` writes the demo agent's delegation row for the sandbox
-        tenant, as a test fixture; the gateway itself seeds demo grants for ``mock`` tenants only (F-05)."""
+        tenant, as a test fixture; the gateway itself seeds demo grants for ``mock`` tenants only (F-05).
+
+        ``website_origins`` names the loopback fixture origins website inspection may reach, through bot
+        11's named ``slice_a_fixture`` egress configuration (#53); every other destination keeps the public
+        rules. ``connection_secrets`` is the local credential file bot 12's connections resolve references
+        from (#54). On a gateway without those features the variables are ignored."""
         profiles = Path(self.tmp.name, f"profiles-{uuid4().hex[:6]}")
         profiles.mkdir()
         (profiles / "maison.json").write_text(json.dumps(company_profile(api_origin, timeout_ms)))
@@ -145,6 +157,13 @@ class Fleet:
                "GATEWAY_LOG_ACCESS": "false", "GATEWAY_LOG_LEVEL": "WARNING", "GATEWAY_WORKER_POLL_SECONDS": "0.05",
                # The harness polls intents while the worker runs; the request limiter is not under test here.
                "GATEWAY_LIMIT_PRINCIPAL_PER_MINUTE": "100000", "GATEWAY_LIMIT_TENANT_PER_MINUTE": "100000"}
+        if website_origins:
+            env |= {"GATEWAY_WEBSITE_EGRESS": "slice_a_fixture",
+                    "GATEWAY_WEBSITE_FIXTURE_ORIGINS": ",".join(website_origins)}
+        if connection_secrets:
+            secrets_file = Path(self.tmp.name, "connection-secrets.json")
+            secrets_file.write_text(json.dumps(connection_secrets))
+            env["GATEWAY_CONNECTION_FIXTURE_SECRETS"] = str(secrets_file)
         os_env_credential = {CREDENTIAL_ENV: credential} if credential is not None else {}
         if postgres_dsn:
             if self._pg_env is None:
@@ -278,3 +297,6 @@ class Gateway:
 
     def workspace(self):
         return self.http.get("/v1/workspace", headers=OPERATOR)
+
+    def routes(self) -> set[str]:
+        return set(self.http.get("/openapi.json").raise_for_status().json()["paths"])

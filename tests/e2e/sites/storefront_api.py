@@ -3,10 +3,11 @@
 Runs as its own process with its own SQLite file. Every effect stays in bot 01's provider
 (``gateway.commerce.fake_provider``); this wrapper only adds what a real provider account has and
 the fake provider does not: per-token accounts, scopes, expired tokens, an identity endpoint,
-throttling and a count of every request that reached the API.
+throttling and a count of every request that reached the API. ``GET /v1/account`` answers in the
+shape bot 12's connection checks read (#54's proposed protocol addition).
 
     python tests/e2e/sites/storefront_api.py --port 8100 --db data/storefront-api.db --admin-token A \
-        --account tok-maison=maison_demo:acct_maison:products.read,orders.read,returns.read,returns.write
+        --account tok-maison=maison_demo:acct_maison:products:read,orders:read,returns:write
 
 ``--account TOKEN=TENANT:ACCOUNT_ID:SCOPES[:expired]`` is repeatable. Admin routes (bearer admin token):
 ``GET /_admin/returns`` and ``POST|DELETE /_admin/faults`` (bot 01's), ``POST /_admin/throttle``
@@ -20,12 +21,15 @@ import threading
 
 from gateway.commerce.fake_provider import create_provider_app
 
+PROTOCOL = "gateway-connector-http/1"
+# Scope names follow the lab fixture provider's (#54): products:read, orders:read (orders and return
+# lookup), returns:write.
 OPERATIONS = (  # (operation, method, path pattern, required scope)
-    ("search_products", "GET", re.compile(r"^/v1/products$"), "products.read"),
-    ("order_evidence", "GET", re.compile(r"^/v1/customers/[^/]+/orders/[^/]+/evidence$"), "orders.read"),
-    ("get_order", "GET", re.compile(r"^/v1/customers/[^/]+/orders/[^/]+$"), "orders.read"),
-    ("create_return", "POST", re.compile(r"^/v1/returns$"), "returns.write"),
-    ("find_return", "GET", re.compile(r"^/v1/returns/[^/]+$"), "returns.read"),
+    ("search_products", "GET", re.compile(r"^/v1/products$"), "products:read"),
+    ("order_evidence", "GET", re.compile(r"^/v1/customers/[^/]+/orders/[^/]+/evidence$"), "orders:read"),
+    ("get_order", "GET", re.compile(r"^/v1/customers/[^/]+/orders/[^/]+$"), "orders:read"),
+    ("create_return", "POST", re.compile(r"^/v1/returns$"), "returns:write"),
+    ("find_return", "GET", re.compile(r"^/v1/returns/[^/]+$"), "orders:read"),
 )
 
 
@@ -98,7 +102,7 @@ class StorefrontAPI:
         if account["expired"]:
             return await self._json(send, 401, {"code": "token_expired"})
         if path == "/v1/account" and method == "GET":
-            return await self._json(send, 200, {"account_id": account["account_id"], "store": account["tenant"],
+            return await self._json(send, 200, {"account_id": account["account_id"], "protocol": PROTOCOL,
                                                 "scopes": sorted(account["scopes"])})
         if operation is None:
             return await self._json(send, 404, {"code": "not_found"})
