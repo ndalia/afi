@@ -58,8 +58,27 @@ class RuntimeConnectorVersionTest(PostgresTestCase):
         with self.assertRaises(psycopg.errors.CheckViolation):  # a runtime ref is the hash it was registered as
             app.execute("INSERT INTO connector_versions (ref, digest, source, tenant_id, pin) VALUES "
                         "('pin:abc', 'def', 'runtime', 'maison_demo', %s)", (Jsonb(other),))
+
+    def test_tenants_read_only_their_own_runtime_pins_and_the_shared_provisioned_ones(self):
+        with self.owner() as conn:
+            conn.execute("INSERT INTO connector_versions (ref, digest) VALUES ('shopify@1', 'static')")
+        pool = create_pool(self.app_url, max_size=2)
+        self.addCleanup(pool.close)
+        store = PostgresEngineStore(pool)
+        store.register_runtime_versions("maison_demo", [PIN])
+        ref = connector_version(PIN)
+        query = "SELECT ref FROM connector_versions ORDER BY ref"
+        self.assertEqual([r[0] for r in self.app("maison_demo").execute(query)], [ref, "shopify@1"])
+        self.assertEqual([r[0] for r in self.app("other_demo").execute(query)], ["shopify@1"])
+        self.assertEqual([r[0] for r in self.app("").execute(query)], ["shopify@1"])  # unbound: shared only
         self.assertEqual(self.app("other_demo").execute(
-            "SELECT count(*) FROM connector_versions WHERE ref = %s", (ref,)).fetchone()[0], 1)
+            "SELECT count(*) FROM connector_versions WHERE pin IS NOT NULL OR tenant_id IS NOT NULL").fetchone()[0], 0)
+        with self.owner() as conn:
+            conn.execute("INSERT INTO workflow_versions (ref, digest) VALUES ('wf@1', 'w')")
+        for tenant, expected in (("maison_demo", True), ("other_demo", False)):
+            with store.tx() as tx:
+                tx._q(tenant, "SELECT 1")  # bound to the operation's tenant, as the engine is before checking
+                self.assertIs(tx.versions_registered("wf@1", ref), expected)
 
     def test_registering_inside_an_engine_transaction_does_not_borrow_another_connection(self):
         pool = create_pool(self.app_url, max_size=1)

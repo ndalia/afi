@@ -10,10 +10,13 @@ ALTER TABLE connector_versions
   ADD CONSTRAINT connector_versions_runtime_pinned
     CHECK (source = 'provisioned' OR (tenant_id IS NOT NULL AND pin IS NOT NULL AND ref = 'pin:' || digest));
 
--- Every version stays readable (shared provisioned versions included); the application may only add
--- runtime versions for the tenant its transaction is bound to.
+-- Provisioned versions are global: the migration role registers the process-wide connectors every tenant
+-- shares. A runtime version belongs to the tenant whose connection published it, and only that tenant reads
+-- it (the engine checks a version inside the operation's tenant-bound transaction; foreign keys ignore RLS).
+-- The application may only add runtime versions for the tenant its transaction is bound to.
 ALTER TABLE connector_versions ENABLE ROW LEVEL SECURITY;
-CREATE POLICY versions_readable ON connector_versions FOR SELECT USING (true);
+CREATE POLICY versions_readable ON connector_versions FOR SELECT
+  USING (source = 'provisioned' OR tenant_id = current_setting('app.tenant_id', true));
 CREATE POLICY runtime_registration ON connector_versions FOR INSERT
   WITH CHECK (source = 'runtime' AND tenant_id = current_setting('app.tenant_id', true));
 
