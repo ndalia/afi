@@ -52,7 +52,7 @@ def access_code(response: httpx.Response) -> str | None:
 def retry_after(response: httpx.Response) -> int | None:
     """Retry-After in whole seconds, when it is a plain bounded number; HTTP dates are ignored."""
     value = response.headers.get("retry-after", "").strip()
-    return min(int(value), MAX_RETRY_AFTER_SECONDS) if value.isdigit() else None
+    return min(int(value), MAX_RETRY_AFTER_SECONDS) if value.isascii() and value.isdigit() else None
 
 
 class HttpCommerceConnector:

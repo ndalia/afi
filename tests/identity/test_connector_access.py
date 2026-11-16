@@ -106,9 +106,9 @@ class ConnectorClassificationTests(TestCase):
                 self.assertNotIn(SECRET, repr(raised.exception) + str(vars(raised.exception)))
 
     def test_retry_after_is_kept_only_as_bounded_seconds(self):
-        for header, seconds in (("30", 30), ("99999999", 86_400), ("Wed, 21 Oct 2026 07:28:00 GMT", None), ("-1", None)):
+        for header, seconds in (("30", 30), ("99999999", 86_400), ("Wed, 21 Oct 2026 07:28:00 GMT", None), ("-1", None), ("²", None)):
             with self.subTest(header):
-                provider = Provider(write=httpx.Response(429, headers={"Retry-After": header}))
+                provider = Provider(write=httpx.Response(429, headers=[(b"Retry-After", header.encode("latin-1"))]))
                 with self.assertRaises(KnownRejection) as raised:
                     connector(provider).create_return(CTX, return_request())
                 self.assertEqual(raised.exception.retry_after_seconds, seconds)
