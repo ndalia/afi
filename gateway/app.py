@@ -239,8 +239,6 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
             raise permission_error(OperatorPermission.VIEWER)
         return actor
 
-    app.include_router(knowledge_router(knowledge, operator, reader))
-
     @app.get("/healthz", tags=["Health"])
     def health():
         return {"status": "ok", "mode": "local_demo", "version": "0.1.0"}
@@ -318,6 +316,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
 
     lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
     app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
+    app.include_router(knowledge_router(knowledge, operator, reader))
 
     static = Path(__file__).parent / "static"
     static.mkdir(exist_ok=True)

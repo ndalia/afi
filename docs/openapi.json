@@ -185,671 +185,6 @@
         }
       }
     },
-    "/v1/knowledge/retrieve": {
-      "post": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Retrieve Knowledge",
-        "description": "The bounded ``knowledge-context/v1``. Agents see customer material; operators also see operator material.",
-        "operationId": "retrieve_knowledge_v1_knowledge_retrieve_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RetrievalRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnowledgeContext"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "422": {
-            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/v1/knowledge/sources": {
-      "get": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "List Knowledge Sources",
-        "operationId": "list_knowledge_sources_v1_knowledge_sources_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SourceList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Create Knowledge Source",
-        "description": "Register an approved source and ingest its first revision as a preview. Nothing is retrievable until published.",
-        "operationId": "create_knowledge_source_v1_knowledge_sources_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SourceCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Source"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "422": {
-            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/v1/knowledge/sources/{source_id}": {
-      "get": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Get Knowledge Source",
-        "operationId": "get_knowledge_source_v1_knowledge_sources__source_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "source_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Source Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Source"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/knowledge/sources/{source_id}/revisions/{revision_id}": {
-      "get": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Get Knowledge Revision",
-        "operationId": "get_knowledge_revision_v1_knowledge_sources__source_id__revisions__revision_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "source_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Source Id"
-            }
-          },
-          {
-            "name": "revision_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Revision Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RevisionPreview"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/knowledge/sources/{source_id}/refresh": {
-      "post": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Refresh Knowledge Source",
-        "operationId": "refresh_knowledge_source_v1_knowledge_sources__source_id__refresh_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "source_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Source Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SourceRefresh"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Source"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "409": {
-            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
-          },
-          "422": {
-            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
-          }
-        }
-      }
-    },
-    "/v1/knowledge/sources/{source_id}/revisions/{revision_id}/publish": {
-      "post": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Publish Knowledge Revision",
-        "operationId": "publish_knowledge_revision_v1_knowledge_sources__source_id__revisions__revision_id__publish_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "source_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Source Id"
-            }
-          },
-          {
-            "name": "revision_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Revision Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RevisionPublish"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Source"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "409": {
-            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
-          },
-          "422": {
-            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
-          }
-        }
-      }
-    },
-    "/v1/knowledge/sources/{source_id}/revoke": {
-      "post": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Revoke Knowledge Source",
-        "operationId": "revoke_knowledge_source_v1_knowledge_sources__source_id__revoke_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "source_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Source Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SourceRevoke"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Source"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "422": {
-            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
-          }
-        }
-      }
-    },
-    "/v1/knowledge/policy-drafts": {
-      "get": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "List Policy Drafts",
-        "operationId": "list_policy_drafts_v1_knowledge_policy_drafts_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PolicyDraftList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Create Policy Draft",
-        "description": "Propose structured policy fields. A draft never changes executable policy until a policy publisher publishes it.",
-        "operationId": "create_policy_draft_v1_knowledge_policy_drafts_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PolicyDraftCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PolicyDraft"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "422": {
-            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/v1/knowledge/policy-drafts/{draft_id}": {
-      "get": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Get Policy Draft",
-        "operationId": "get_policy_draft_v1_knowledge_policy_drafts__draft_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "draft_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Draft Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PolicyDraft"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/knowledge/policy-drafts/{draft_id}/publish": {
-      "post": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "Publish Policy Draft",
-        "description": "Publish through the engine's versioned policy update; approvals bound to the old version stop authorizing.",
-        "operationId": "publish_policy_draft_v1_knowledge_policy_drafts__draft_id__publish_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "draft_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Draft Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PolicyDraft"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          },
-          "404": {
-            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
-          },
-          "409": {
-            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/knowledge/events": {
-      "get": {
-        "tags": [
-          "Business knowledge"
-        ],
-        "summary": "List Knowledge Events",
-        "operationId": "list_knowledge_events_v1_knowledge_events_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnowledgeEventList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential"
-          },
-          "403": {
-            "description": "operator_required, permission_required or knowledge_audience_denied"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
     "/healthz": {
       "get": {
         "tags": [
@@ -2050,6 +1385,671 @@
             }
           }
         }
+      }
+    },
+    "/v1/knowledge/retrieve": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Retrieve Knowledge",
+        "description": "The bounded ``knowledge-context/v1``. Agents see customer material; operators also see operator material.",
+        "operationId": "retrieve_knowledge_v1_knowledge_retrieve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetrievalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeContext"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/knowledge/sources": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "List Knowledge Sources",
+        "operationId": "list_knowledge_sources_v1_knowledge_sources_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Create Knowledge Source",
+        "description": "Register an approved source and ingest its first revision as a preview. Nothing is retrievable until published.",
+        "operationId": "create_knowledge_source_v1_knowledge_sources_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/knowledge/sources/{source_id}": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Get Knowledge Source",
+        "operationId": "get_knowledge_source_v1_knowledge_sources__source_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/revisions/{revision_id}": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Get Knowledge Revision",
+        "operationId": "get_knowledge_revision_v1_knowledge_sources__source_id__revisions__revision_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Revision Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/refresh": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Refresh Knowledge Source",
+        "operationId": "refresh_knowledge_source_v1_knowledge_sources__source_id__refresh_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRefresh"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "409": {
+            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/revisions/{revision_id}/publish": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Publish Knowledge Revision",
+        "operationId": "publish_knowledge_revision_v1_knowledge_sources__source_id__revisions__revision_id__publish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "revision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Revision Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionPublish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "409": {
+            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        }
+      }
+    },
+    "/v1/knowledge/sources/{source_id}/revoke": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Revoke Knowledge Source",
+        "operationId": "revoke_knowledge_source_v1_knowledge_sources__source_id__revoke_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRevoke"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        }
+      }
+    },
+    "/v1/knowledge/policy-drafts": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "List Policy Drafts",
+        "operationId": "list_policy_drafts_v1_knowledge_policy_drafts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraftList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Create Policy Draft",
+        "description": "Propose structured policy fields. A draft never changes executable policy until a policy publisher publishes it.",
+        "operationId": "create_policy_draft_v1_knowledge_policy_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyDraftCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/knowledge/policy-drafts/{draft_id}": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Get Policy Draft",
+        "operationId": "get_policy_draft_v1_knowledge_policy_drafts__draft_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Draft Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/policy-drafts/{draft_id}/publish": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Publish Policy Draft",
+        "description": "Publish through the engine's versioned policy update; approvals bound to the old version stop authorizing.",
+        "operationId": "publish_policy_draft_v1_knowledge_policy_drafts__draft_id__publish_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Draft Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDraft"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "409": {
+            "description": "source_revoked, revision_not_previewable, published_revision_conflict, policy_draft_not_open or policy_version_conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/events": {
+      "get": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "List Knowledge Events",
+        "operationId": "list_knowledge_events_v1_knowledge_events_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeEventList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     }
   },
