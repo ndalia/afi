@@ -106,7 +106,7 @@ class RuntimeConnectorVersionTest(PostgresTestCase):
         migrate(self.owner_url, target=8)
         with self.owner() as conn:
             conn.execute("INSERT INTO connector_versions (ref, digest) VALUES ('pin:static', 'static')")
-        self.assertEqual(migrate(self.owner_url), 9)
+        self.assertEqual(migrate(self.owner_url, target=9), 9)
         with self.owner() as conn:
             self.assertEqual(conn.execute("SELECT source, tenant_id FROM connector_versions WHERE ref = 'pin:static'")
                              .fetchone(), ("provisioned", None))
