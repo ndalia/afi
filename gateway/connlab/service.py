@@ -129,6 +129,8 @@ class LabService:
         with self.db.tx() as conn:
             prior = self.db.lab_run_by_key(conn, actor.tenant_id, actor.principal_id, idempotency_key)
             if prior is not None:
+                if prior[0] != request_hash:
+                    raise error(409, "idempotency_conflict", "This Idempotency-Key was used for a different lab request")
                 return {**prior[1], "replayed": True}
             self.db.insert_lab_run(conn, run, idempotency_key, request_hash)
         return run
