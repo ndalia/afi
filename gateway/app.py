@@ -27,6 +27,7 @@ from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
 from .websites import EgressPolicy, WebsiteService, website_router
+from .knowledge import KnowledgeService, knowledge_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
                      WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
@@ -153,6 +154,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         websites = WebsiteService(store, policy=EgressPolicy.named(
             config.website_egress, config.website_fixture_origins, demo=config.demo), implemented_kinds=factories)
         connections.websites = InspectionWebsites(websites.lookup)
+        knowledge = KnowledgeService(store, engine, websites, policy=websites.policy)
     except Exception:
         store.close()
         raise
@@ -193,6 +195,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     app.state.registry = registry
     app.state.connections = connections
     app.state.websites = websites
+    app.state.knowledge = knowledge
     app.add_middleware(BodySizeLimit)
     app.add_middleware(RequestContext, access_log_enabled=config.log_access)
     bearer = HTTPBearer(auto_error=False)
@@ -235,6 +238,8 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         if actor.role == "operator" and OperatorPermission.VIEWER not in actor.permissions:
             raise permission_error(OperatorPermission.VIEWER)
         return actor
+
+    app.include_router(knowledge_router(knowledge, operator, reader))
 
     @app.get("/healthz", tags=["Health"])
     def health():
