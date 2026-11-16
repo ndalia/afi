@@ -3,9 +3,11 @@
 Owner: bot 14 (wave 2, Slice B). Contract module: `gateway/agent/contract.py`. Examples:
 `gateway/agent/examples/*.json` (validated by `tests/agent/test_contract.py`).
 
-**Status:** contract published; runtime behaviour lands in a follow-up PR. Until then nothing
-under `/v1/agent` is routed. This document states the contract that bots 09 (protocol
-adapter), 10 (planner) and 13 (knowledge) build against.
+**Status:** contract and local runtime implemented. `/v1/agent/*` is served by
+`gateway/agent/service.py:CompanyAgent` with the deterministic fixture planner
+(`gateway/agent/planner.py`) and fixture knowledge (`gateway/agent/knowledge.py`) by default.
+This document states the contract that bots 09 (protocol adapter), 10 (planner) and 13
+(knowledge) build against.
 
 ## What the company agent does
 
@@ -31,7 +33,7 @@ reconciliation and verification. The runtime only sequences steps and composes t
 All request models forbid unknown fields, so `tenant_id`, `customer_id`, `approval`, `plan`
 and similar fields in a body are rejected with `422`.
 
-## HTTP surface (runtime PR)
+## HTTP surface
 
 All paths require `Authorization: Bearer <agent key>`; the request key is tenant- and
 principal-scoped.
@@ -223,7 +225,68 @@ imports `RetrievalRequest`, `KnowledgeContext`, `Citation` and `SourceRevisionRe
 here first. Removing or retyping a field means `company-agent/v2`. Responses always carry
 `contract`; receipts carry `version`.
 
-## Storage (runtime PR)
 
-Tenant-scoped SQLite tables owned by `gateway/agent/` (as `gateway/websites` does). No
-migration in wave 2; the PostgreSQL follow-up is listed for bot 03.
+## Runtime behaviour
+
+* **Sequencing.** `CompanyAgent` advances the plan on submit, continuation and every `GET`.
+  Each `read`/`write` step calls `Engine.create` with the deterministic key
+  `agent:<request id>:r<revision>:<step id>`, persisted as `running` before the call, so a
+  retry or crash replays the same engine intent. A step that already has an `intent_id` is
+  refreshed with `Engine.get`. `evaluate` steps run `return_eligibility@1` on the read result
+  and the current policy (delivered, inside the window, fee ≤ `max_fee_cents`); they can stop
+  a plan early but never authorize anything. The engine re-checks everything at write time.
+* **Before each dispatch:** plan not expired, revision deadline not passed, provider-call
+  budget left, capability still in scopes ∩ enabled, connector binding and fingerprint
+  unchanged (`plan_stale` otherwise). Plans above `max_steps` are refused before any dispatch.
+* **Approval** is the engine's: the write step waits in `awaiting_approval` until an operator
+  approves or denies the engine plan on `/v1/intents/{intent_id}/approval`. The agent key
+  cannot approve.
+* **Uncertainty.** An engine `verification_pending` write makes the request
+  `verification_pending` with an `unknown` effect and no receipt. The runtime never retries
+  it and does not call reconcile itself (reconciliation stays an operator/worker action); the
+  next `GET` after reconciliation completes the request.
+* **Stops.** A denied/failed step skips the remaining steps; the request is `partial` if a
+  verified effect exists, otherwise `denied`/`failed`. The fixture plan has its only write
+  last, so `partial` arises only for planners that put reads after a write (rejected today).
+* **Cancel** is accepted while no step is in flight (`needs_input`, `planning`, between
+  steps). With a write awaiting approval it returns `409 not_cancellable`: the engine has no
+  customer-withdrawal transition (deferred to a later bot 02 PR; see Follow-ups).
+* **`queued`** is reserved for the PostgreSQL outbox mode; the inline SQLite demo goes
+  straight from `running` to the engine result.
+* **Budgets:** `provider_calls` counts engine dispatches (`Engine.create`), not status reads;
+  `planner_calls` is capped at 3 per request across revisions.
+
+## Storage
+
+Tenant-scoped SQLite tables `agent_requests` and `agent_continuations`, created by
+`gateway/agent/store.py` in the gateway's SQLite file (as `gateway/websites` does). Every
+query filters by tenant and principal (and customer on read). No migration in wave 2.
+
+## Follow-ups
+
+* **Bot 03 (PostgreSQL):** `agent_requests (id PK, tenant_id, principal_id, customer_id,
+  request_key, request_hash, document jsonb, created_at, updated_at, UNIQUE (tenant_id,
+  principal_id, request_key))` and `agent_continuations (tenant_id, principal_id, request_id,
+  continuation_key, request_hash, revision, created_at, PK (tenant_id, principal_id,
+  request_id, continuation_key))`, plus a row lock in place of the in-process per-request lock.
+* **Bot 02 (engine change, deferred to a later PR; not made here):** a customer-withdrawal transition,
+  `Engine.withdraw(actor, intent_id)`, allowed for the intent's own agent principal only
+  while `pending_approval`, setting the approval to `withdrawn` and the intent to `denied`
+  with `customer_withdrew`. With it, cancel can also stop a write that awaits approval.
+* **Bot 09:** MCP tools over the four `/v1/agent/requests` routes via the in-process ASGI
+  pattern; no direct service or engine calls.
+* **Bot 10:** set `CompanyAgent.planner` (constructor `planner=`) to the configured planner;
+  the fixture stays the default.
+* **Bot 13:** nothing to wire: the runtime calls `app.state.knowledge.context` (#62) and falls back to
+  the fixture only when no knowledge service is configured.
+
+## Run it
+
+```bash
+.venv/bin/python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000
+curl -s -X POST localhost:8000/v1/agent/requests -H 'Authorization: Bearer demo-agent-key' \
+  -H 'Idempotency-Key: demo-1' -H 'Content-Type: application/json' \
+  -d '{"outcome":{"kind":"natural_language","text":"Please return order ord_1001 because it was the wrong size"}}'
+# -> awaiting_approval; approve plan.steps[2].intent_id as demo-operator-key on /v1/intents/{id}/approval
+curl -s localhost:8000/v1/agent/requests/<id> -H 'Authorization: Bearer demo-agent-key'   # -> completed
+```
