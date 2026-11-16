@@ -16,6 +16,25 @@ python -m gateway.persistence.migrate down --target 1             # explicit tar
 
 Each migration runs in its own transaction while holding an advisory lock, so concurrent deploy jobs apply it exactly once. `schema_migrations` stores a SHA-256 checksum for every applied file. The runner refuses to start when an applied file was edited, or when the database contains a version this code does not know (for example, after a code rollback). Change the schema by adding a new numbered pair `NNNN_name.up.sql` and `NNNN_name.down.sql`. Never edit an applied migration.
 
+## Demo grants for sandbox companies
+
+Startup seeds the fixed demo customer grants (`grant_demo_alice`, `grant_demo_bob`) for **mock** companies only. A **sandbox** demo company gets none by default, so the demo agent's approved writes are refused at dispatch with `delegation_revoked` and nothing reaches the provider. To give it its demo customers' grants, run the explicit provisioning command with the owner role (owner decision D-2):
+
+```bash
+export GATEWAY_MIGRATION_DATABASE_URL=postgresql://owner@host/afi   # owner role, as for migrations
+export GATEWAY_COMPANY_CONFIG=config/companies                     # the profiles the gateway runs with
+python scripts/provision_demo_grants.py --tenant maison_demo --actor "$USER"
+make provision-demo-grants TENANT=maison_demo                      # same, actor defaults to the OS user
+```
+
+- The tenant must already be in the ledger. Start the gateway once with `GATEWAY_MIGRATION_DATABASE_URL` set so it provisions the tenant and pinned versions.
+- The command refuses `live` companies and tenants with no demo customers (exit 3 or 2). It writes nothing in those cases.
+- It is idempotent. A rerun creates no duplicate and reports the existing grant under `already_present`.
+- It refuses, and writes nothing, when a demo grant was revoked or another active grant already covers the same agent and customer. A run in that state could not make the demo agent's writes succeed.
+- Every run appends one `demo_grants.provisioned` row to `provisioning_events` (`0007`). The row records the actor, the time, the tenant and which grants were created. The table is append-only, and the application role can only read it under row-level security. Rolling `0007` back is refused while the table holds any event.
+- The output is a JSON summary of grant ids and the audit event id. It never includes the database URL or a credential.
+- The grants use the demo's labelled ids (`grant_demo_*`) and are tied to the demo agent keys, so they are fixtures, not real customer consent. Revoke them like any other grant. The SQLite demo needs no provisioning: it uses the built-in demo grants.
+
 ## Privileges and tenant isolation
 
 - The migration/owner role owns every table. It provisions tenants and registers workflow/connector versions through `gateway/persistence/admin.py`. The application never connects as this role, because table owners bypass row-level security.

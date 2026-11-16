@@ -142,8 +142,8 @@ class Fleet:
                       website_origins=(), connection_secrets=CONNECTION_SECRETS) -> "Gateway":
         """Start (or restart: the SQLite file and PostgreSQL database persist per fleet) the gateway.
 
-        On PostgreSQL, ``seed_demo_grant`` writes the demo agent's delegation row for the sandbox
-        tenant, as a test fixture; the gateway itself seeds demo grants for ``mock`` tenants only (F-05).
+        On PostgreSQL, ``seed_demo_grant`` runs ``scripts/provision_demo_grants.py`` for the sandbox
+        tenant (D-2); the gateway itself seeds demo grants for ``mock`` tenants only (F-05).
 
         ``website_origins`` names the loopback fixture origins website inspection may reach, through bot
         11's named ``slice_a_fixture`` egress configuration (#53); every other destination keeps the public
@@ -167,7 +167,7 @@ class Fleet:
         os_env_credential = {CREDENTIAL_ENV: credential} if credential is not None else {}
         if postgres_dsn:
             if self._pg_env is None:
-                self._pg_env = self._postgres(postgres_dsn, seed_demo_grant)
+                self._pg_env = self._postgres(postgres_dsn, seed_demo_grant, profiles)
             env |= self._pg_env
         cmd = [sys.executable, "-m", "uvicorn", "gateway.app:app", "--host", "127.0.0.1", "--port", str(port),
                "--log-level", "warning"]
@@ -181,10 +181,9 @@ class Fleet:
         self.case.addCleanup(gateway.close)
         return gateway
 
-    def _postgres(self, admin_dsn: str, seed_demo_grant: bool) -> dict:
+    def _postgres(self, admin_dsn: str, seed_demo_grant: bool, profiles: Path) -> dict:
         import psycopg
         from psycopg import conninfo, sql
-        from gateway.identity.demo import DEMO_GRANTS
         from gateway.persistence.engine_store import provision
         from gateway.persistence.migrate import migrate
         from persistence.support import APP_PASSWORD, APP_ROLE
@@ -204,9 +203,12 @@ class Fleet:
         migrate(owner)
         with psycopg.connect(owner, autocommit=True) as conn:
             conn.execute(sql.SQL("GRANT afi_app TO {}").format(sql.Identifier(APP_ROLE)))
+        provision(owner, {"maison_demo": "Maison fixture storefront"}, [], [])
         if seed_demo_grant:
-            provision(owner, {"maison_demo": "Maison fixture storefront"}, [],
-                      [g for g in DEMO_GRANTS if g.tenant_id == "maison_demo"])
+            script = Path(__file__).resolve().parents[2] / "scripts" / "provision_demo_grants.py"
+            subprocess.run([sys.executable, str(script), "--tenant", "maison_demo", "--actor", "slice-a-harness",
+                            "--company-config", str(profiles)], check=True, capture_output=True,
+                           env={**os.environ, "GATEWAY_MIGRATION_DATABASE_URL": owner})
         app = conninfo.make_conninfo(admin_dsn, dbname=name, user=APP_ROLE, password=APP_PASSWORD)
         return {"GATEWAY_DATABASE_URL": app, "GATEWAY_MIGRATION_DATABASE_URL": owner}
 

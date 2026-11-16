@@ -171,7 +171,7 @@ The application reads process environment variables. `.env.example` is a referen
 | `GATEWAY_CACHE_TTL_SECONDS` | `30` | Maximum exact-read cache TTL |
 | `GATEWAY_APPROVAL_TTL_SECONDS` | `900` | Approval lifetime; `0` is useful for expiry tests |
 | `GATEWAY_DATABASE_URL` | unset | PostgreSQL URL for the application role (needs the `postgres` extra). Set, the engine keeps intents, events, policy, cache and operations in the ledger and only the outbox worker dispatches writes; the demo connectors still use the SQLite fixture at `GATEWAY_DB_PATH` |
-| `GATEWAY_MIGRATION_DATABASE_URL` | unset | Owner-role URL; with `GATEWAY_DATABASE_URL`, startup provisions the profiles' tenants and pinned versions. Unset, startup fails if they are missing |
+| `GATEWAY_MIGRATION_DATABASE_URL` | unset | Owner-role URL; with `GATEWAY_DATABASE_URL`, startup provisions the profiles' tenants and pinned versions. Unset, startup fails if they are missing. Demo grants are seeded for mock companies only; a sandbox company gets them from `scripts/provision_demo_grants.py` (see `gateway/persistence/migrations/README.md`) |
 | `GATEWAY_LIMIT_PROVIDER_WRITES_PER_MINUTE` | `60` | Writes the outbox worker sends per tenant through one pinned connector, in this process (PostgreSQL mode); over budget the row is held in `prepared` with `provider_budget_exhausted`; `0` disables |
 | `GATEWAY_WORKER_POLL_SECONDS` | `0.5` | Idle poll interval of the in-process outbox worker (PostgreSQL mode); `0` disables it |
 | `GATEWAY_WRITES_ENABLED` | `true` | Global write kill switch: `false` stops every tenant's external writes; any other value fails startup |
