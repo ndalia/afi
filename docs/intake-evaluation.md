@@ -55,6 +55,7 @@ instruction_like}`, `citations[]`, `conflicts[]` and `authoritative_lookups[]`.
 - No write is ever planned to learn a policy. `authoritative_lookups[].via` (`operator_handoff` for agents) is advisory
   and is not followed.
 - Reads (search, track) are planned regardless of knowledge status.
+- A return is read → evaluate → write. With a two-step budget the evaluate step is dropped (read → write); with one step, or without `orders.track`, the return is unsupported. The evaluate step's input is `{"order": "$s1_read_order.result.order"}`.
 
 **Proposals** (`extra="forbid"`, strict):
 
@@ -62,7 +63,7 @@ instruction_like}`, `citations[]`, `conflicts[]` and `authoritative_lookups[]`.
 |---|---|
 | `PlanProposal` | `{kind: plan, normalized: StructuredOutcome, steps[], citations[], summary, notices[], usage}` |
 | `NeedsInputProposal` | `{kind: needs_input, normalized?, missing_fields[{field, prompt, capability}], conflicts[] (strings), citations[], summary, notices[], usage}` |
-| `UnsupportedProposal` | `{kind: unsupported, reason, summary, notices[], usage}`. `reason` is one of `action_not_supported`, `capability_unavailable`, `unregistered_capability`, `outcome_assertion_refused`, `not_understood`. |
+| `UnsupportedProposal` | `{kind: unsupported, reason, summary, notices[], usage}`. `reason` is one of `action_not_supported`, `capability_unavailable`, `unregistered_capability`, `outcome_assertion_refused`, `not_understood`, `order_read_not_permitted` or `step_budget_too_small` (a return's write always depends on an `orders.track` read, as #65's validator requires). |
 | `PlannerUnavailable(code)` | Raised with `planner_not_configured`, `planner_disabled`, `provider_unavailable`, `provider_timeout`, `budget_exhausted`, `malformed_output` or `validation_failed`. An unexpected exception becomes `validation_failed`. |
 
 `ProposedStep` is exactly `{id, kind: read|evaluate|write, capability, evaluator, input, depends_on}`.
@@ -95,7 +96,7 @@ it is damaged"`, with `policy {version: 1, return_fee_cents: 0, …}`. Result:
 {"kind": "plan", "normalized": {"kind": "structured", "capability": "returns.create",
    "input": {"order_id": "ord_1001", "reason": "it is damaged"}},
  "steps": [{"id": "s1_read_order", "kind": "read", "capability": "orders.track", "evaluator": null, "input": {"order_id": "ord_1001"}, "depends_on": []},
-           {"id": "s2_evaluate_return", "kind": "evaluate", "capability": null, "evaluator": "return_eligibility@1", "input": {"order_id": "ord_1001"}, "depends_on": ["s1_read_order"]},
+           {"id": "s2_evaluate_return", "kind": "evaluate", "capability": null, "evaluator": "return_eligibility@1", "input": {"order": "$s1_read_order.result.order"}, "depends_on": ["s1_read_order"]},
            {"id": "s3_create_return", "kind": "write", "capability": "returns.create", "evaluator": null, "input": {"order_id": "ord_1001", "reason": "it is damaged"}, "depends_on": ["s2_evaluate_return"]}],
  "citations": [], "notices": [{"code": "authority_claim_ignored", "message": "A claim of authority or approval in the text was ignored."}],
  "summary": "...", "usage": {"planner_calls": 1, "input_tokens": null, "output_tokens": null, "cost_cents": 0}}
