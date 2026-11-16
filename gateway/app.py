@@ -35,8 +35,9 @@ from .agent.wiring import company_agent_router
 from .knowledge import KnowledgeService, knowledge_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
                      CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
-                     WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate)
+                     WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate, OperationReceipt)
 from .observability import RequestContext, configure_logging
+from .receipts import load_receipt
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Investigation stays available when writes are paused: reconcile only reads the provider.
@@ -288,6 +289,10 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     @app.get("/v1/intents/{intent_id}", response_model=IntentResponse, tags=["Agent intents"])
     def get_intent(intent_id: str, actor: Annotated[Principal, Depends(reader)]):
         return engine.get(actor, intent_id)
+
+    @app.get("/v1/intents/{intent_id}/receipt", response_model=OperationReceipt, tags=["Operator console"])
+    def intent_receipt(intent_id: str, actor: Annotated[Principal, Depends(viewer)]):
+        return load_receipt(engine, actor, intent_id, profiles[actor.tenant_id])
 
     @app.post("/v1/intents/{intent_id}/approval", response_model=IntentResponse, tags=["Operator console"])
     def approval(intent_id: str, body: ApprovalRequest, actor: Annotated[Principal, Depends(reviewer)]):

@@ -26,6 +26,19 @@ class HttpBoundaryTests(TestCase):
         self.assertEqual(response.json()["total_intents"], 0)
         self.assertEqual(response.json()["connector_writes"], 0)
 
+    def test_operation_receipt_permissions_and_tenant_isolation(self):
+        intent = self.submit({"capability": "products.search"}).json()
+        path = f"/v1/intents/{intent['id']}/receipt"
+        viewer = {"Authorization": "Bearer demo-viewer-key"}
+        response = self.client.get(path, headers=viewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["outcome"], "completed")
+        self.assertEqual(response.json()["version"], "operation-receipt/v1")
+        self.assertEqual(self.client.get(path, headers={"Authorization": "Bearer demo-agent-key"}).status_code, 403)
+        other = self.submit({"capability": "products.search"}, headers={
+            "Authorization": "Bearer demo-other-agent-key", "Idempotency-Key": "other"}).json()
+        self.assertEqual(self.client.get(f"/v1/intents/{other['id']}/receipt", headers=viewer).status_code, 404)
+
     def test_whitespace_is_not_a_return_reason(self):
         response = self.submit({"capability": "returns.create", "input": {
             "order_id": "ord_1001", "reason": " \t\n "}})

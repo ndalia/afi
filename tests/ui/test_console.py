@@ -7,6 +7,80 @@ RETURN = {"order_id": "ord_1001", "reason": "Wrong item"}
 
 
 class ConsoleStates(ConsoleTestCase):
+    def test_plain_language_receipt_renders(self):
+        intent = self.submit("returns.create", RETURN, "receipt-ui")
+        self.open("journeys")
+        self.page.get_by_role("button", name=f"Inspect intent {intent['id']}").click()
+        self.page.locator(".receipt-card").wait_for()
+        card = self.page.locator(".receipt-card")
+        self.assertIn("waiting for operator approval", card.inner_text())
+        self.assertIn("Simulated: fixture/test provider data", card.inner_text())
+        self.assertIn("grant_demo_alice", card.inner_text())
+        self.assertIn("Still unresolved", card.text_content())
+        self.assertIn("Waiting for an operator", card.text_content())
+        self.assertIn("Allowed — customer grant grant_demo_alice covers starting a return", card.text_content())
+        self.assertIn("Not confirmed by the company's system", card.text_content())
+        self.assertTrue(self.page.locator("#operation-receipt").evaluate(
+            "section => !!(section.compareDocumentPosition(document.querySelector('#detail-events')) & Node.DOCUMENT_POSITION_FOLLOWING)"))
+        self.assertEqual(self.page.get_by_role("button", name="Copy receipt", exact=True).count(), 1)
+        self.screenshot("receipt")
+
+    def test_approved_receipt_wording_timestamps_and_copy(self):
+        intent = self.submit("returns.create", RETURN, "receipt-approved")
+        response = self.http.post(f"/v1/intents/{intent['id']}/approval", headers=OPERATOR,
+                                  json={"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.page.set_viewport_size({"width": 1280, "height": 1200})
+        self.open("journeys")
+        self.page.get_by_role("button", name=f"Inspect intent {intent['id']}").click()
+        card = self.page.locator(".receipt-card")
+        card.wait_for()
+        self.assertIn("agent_alice, acting for customer cus_alice", card.text_content())
+        self.assertIn("Approved by operator_demo", card.text_content())
+        self.assertIn("Confirmed by Local demo commerce · return ", card.text_content())
+        self.assertEqual(card.locator(".receipt-outcome.status-succeeded").inner_text(), "Completed")
+        self.assertEqual(card.locator(".receipt-time").count(), 3)
+        for timestamp in card.locator(".receipt-time").all():
+            self.assertEqual(timestamp.evaluate("node => getComputedStyle(node).whiteSpace"), "nowrap")
+            self.assertEqual(timestamp.locator("xpath=..").evaluate(
+                "node => node.scrollWidth <= node.clientWidth"), True)
+        self.page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async text => { window.receiptCopy = text; }}})")
+        self.page.get_by_role("button", name="Copy receipt", exact=True).click()
+        copied = self.page.evaluate("window.receiptCopy")
+        self.assertIn("Operator decision: Approved by operator_demo", copied)
+        self.assertIn("Company confirmation: Confirmed by Local demo commerce", copied)
+        self.assertIn("Authorization: Allowed — customer grant grant_demo_alice covers starting a return", copied)
+        self.page.locator("#operation-receipt").scroll_into_view_if_needed()
+        self.screenshot("approved-verified-receipt")
+
+    def test_denied_receipt_uses_operator_wording(self):
+        intent = self.submit("returns.create", RETURN, "receipt-denied")
+        self.http.post(f"/v1/intents/{intent['id']}/approval", headers=OPERATOR,
+                       json={"decision": "deny", "plan_hash": intent["approval"]["plan_hash"]}).raise_for_status()
+        self.open("journeys")
+        self.page.get_by_role("button", name=f"Inspect intent {intent['id']}").click()
+        card = self.page.locator(".receipt-card")
+        card.wait_for()
+        self.assertIn("Declined by operator_demo", card.text_content())
+        self.assertEqual(card.locator(".receipt-outcome.status-denied").inner_text(), "Denied")
+
+    def test_read_receipts_describe_capability_in_plain_language(self):
+        for capability, input, activity in [
+            ("orders.track", {"order_id": "ord_1001"}, "tracking an order"),
+            ("products.search", {}, "searching products"),
+        ]:
+            with self.subTest(capability=capability):
+                intent = self.submit(capability, input, f"receipt-{capability}")
+                self.open("journeys")
+                self.page.locator("#refresh-button").click()
+                self.page.get_by_role("button", name=f"Inspect intent {intent['id']}").click()
+                card = self.page.locator(".receipt-card")
+                card.wait_for()
+                self.assertIn(f"covers {activity}", card.text_content())
+                self.assertIn("Not required", card.text_content())
+                self.assertIn("Retrieved from Local demo commerce", card.text_content())
+                self.page.locator("#close-dialog").click()
+
     def test_empty_workspace_shows_explicit_no_data_states(self):
         self.open()
         self.assertIn("Your first journey starts here", self.page.locator("#recent-journeys").inner_text())

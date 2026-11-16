@@ -1,5 +1,9 @@
 """Cross-process checks: the HTTP connector against the fake provider running in its own process."""
 import socket
+import json
+import os
+from pathlib import Path
+from unittest.mock import patch
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -7,6 +11,9 @@ import time
 from unittest import TestCase, main
 
 import httpx
+from fastapi.testclient import TestClient
+from gateway.app import create_app
+from gateway.config import Settings
 
 from gateway.commerce import (AmbiguousOutcome, CommerceContext, ConnectorConfigError, ConnectorRegistry,
                               InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest, SafePreDispatchFailure,
@@ -41,6 +48,28 @@ def request(order_id="ord_1001", key="op_1", **changes) -> ReturnRequest:
 
 
 class FakeProviderTests(TestCase):
+    def test_gateway_receipt_for_unresolved_http_write(self):
+        profile = Path(self.tmp.name) / "company.json"
+        profile.write_text(json.dumps(http_profile("maison_demo", self.base_url)))
+        self.fault("create_return", "timeout")
+        with patch.dict(os.environ, {"MAISON_DEMO_OMS_TOKEN": "tok-maison"}):
+            with TestClient(create_app(settings=Settings(db_path=":memory:", company_config=str(profile)))) as client:
+                agent = {"Authorization": "Bearer demo-agent-key", "Idempotency-Key": "receipt-timeout"}
+                operator = {"Authorization": "Bearer demo-operator-key"}
+                response = client.post("/v1/intents", headers=agent, json={"capability": "returns.create",
+                                       "input": {"order_id": "ord_1001", "reason": "Wrong item"}})
+                self.assertEqual(response.status_code, 200, response.text)
+                intent = response.json()
+                approved = client.post(f"/v1/intents/{intent['id']}/approval", headers=operator,
+                                       json={"decision": "approve", "plan_hash": intent["approval"]["plan_hash"]})
+                self.assertEqual(approved.status_code, 200, approved.text)
+                receipt = client.get(f"/v1/intents/{intent['id']}/receipt", headers=operator)
+                self.assertEqual(receipt.status_code, 200, receipt.text)
+                self.assertEqual(receipt.json()["outcome"], "unresolved")
+                self.assertEqual(receipt.json()["environment"], "sandbox")
+                self.assertIn("Nothing will be resent", receipt.json()["unresolved"][0])
+                self.assertEqual(self.provider_returns(), [])
+
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
