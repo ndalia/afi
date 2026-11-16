@@ -67,7 +67,7 @@ class ErrorDetail(StrictModel):
 
 class Approval(StrictModel):
     id: str
-    status: Literal["pending", "approved", "denied", "expired", "stale", "invalidated"]
+    status: Literal["pending", "approved", "denied", "expired", "stale", "invalidated", "withdrawn"]
     expires_at: str
     plan_hash: str
 
@@ -119,7 +119,7 @@ class ReceiptAuthorization(StrictModel):
 
 
 class ReceiptOperatorDecision(StrictModel):
-    status: Literal["not_required", "pending", "approved", "denied", "expired", "stale", "invalidated"]
+    status: Literal["not_required", "pending", "approved", "denied", "expired", "stale", "invalidated", "withdrawn"]
     operator_id: str | None
     at: str | None
 

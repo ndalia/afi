@@ -101,7 +101,7 @@ class ReceiptBuilderTests(TestCase):
                 self.assertEqual(receipt["timeline"][-1]["sentence"], POLICY_REASONS[code] + ".")
 
     def test_all_engine_denials_have_plain_reasons(self):
-        codes = set(PREFLIGHT_DENIALS) | {UNRESOLVED[0], "operator_denied", "plan_changed", "connector_unavailable"}
+        codes = set(PREFLIGHT_DENIALS) | {UNRESOLVED[0], "operator_denied", "customer_withdrew", "plan_changed", "connector_unavailable"}
         self.assertEqual(set(POLICY_REASONS), codes)
         for code in codes - APPROVAL_DENIALS:
             with self.subTest(code=code):

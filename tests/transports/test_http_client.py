@@ -578,7 +578,7 @@ class CompanyAgentRequests(ClientCase):
         self.assertIn(f"tracking DEMO-{ORDER}", done.stdout)
         self.assertIn("company-agent-receipt/v1", done.stdout)
 
-    def test_cancel_stops_a_request_awaiting_input_but_not_a_write_awaiting_approval(self):
+    def test_cancel_stops_a_request_awaiting_input_and_withdraws_a_write_awaiting_approval(self):
         code, doc = self.client("agent-submit", "--request", self.agent_file(RETURN), "--key", "agent-cancel")
         self.assertEqual(doc["outcome"], "needs_input")
         request_id = doc["request_id"]
@@ -590,10 +590,9 @@ class CompanyAgentRequests(ClientCase):
         outcome = {**RETURN, "input": {"order_id": ORDER, "reason": "Too small"}}
         code, doc = self.client("agent-submit", "--request", self.agent_file(outcome), "--key", "agent-cancel-2")
         self.assertEqual(doc["outcome"], "awaiting_approval")
-        code, refused = self.client("agent-cancel", "--request-id", doc["request_id"])
-        self.assertEqual((code, refused["error"]["code"], refused["error"]["http_status"]),
-                         (CONFLICT, "not_cancellable", 409))
-        self.assertEqual(self.view(doc["request_id"])["status"], "awaiting_approval")
+        code, withdrawn = self.client("agent-cancel", "--request-id", doc["request_id"])
+        self.assertEqual((code, withdrawn["outcome"]), (DENIED, "cancelled"))
+        self.assertEqual(self.view(doc["request_id"])["status"], "cancelled")
         self.assert_no_effect()
 
 
