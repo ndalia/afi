@@ -601,10 +601,10 @@ function receiptRows(receipt) {
   let authorization = [receiptDecision(auth.decision), " — ", auth.reason];
   if (auth.decision === "allowed") {
     authorization = ["Allowed — customer grant ", receiptID(auth.grant_id), ` covers ${activity}`];
-  } else if (auth.grant_id) {
-    authorization.push(" Grant: ", receiptID(auth.grant_id));
+  } else if (auth.decision === "denied" && auth.grant_id) {
+    authorization.push(/[.!?]$/.test(auth.reason.trimEnd()) ? " Grant: " : ". Grant: ", receiptID(auth.grant_id));
   }
-  authorization.push(element("span", "receipt-scope", ` · Scope: ${auth.scope}`));
+  authorization.push(element("span", "receipt-scope", ` Scope: ${auth.scope}`));
   const policy = [`${receiptDecision(auth.policy_decision)} — policy version ${auth.policy_version}. ${auth.policy_reason}`];
   if (auth.terms) policy.push(` Fee: ${(auth.terms.fee_cents / 100).toFixed(2)} ${auth.terms.currency}.`);
   const requester = [receiptID(requested.principal_id)];

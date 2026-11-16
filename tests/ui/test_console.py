@@ -7,6 +7,39 @@ RETURN = {"order_id": "ord_1001", "reason": "Wrong item"}
 
 
 class ConsoleStates(ConsoleTestCase):
+    def test_needs_input_receipt_omits_unevaluated_grant(self):
+        intent = self.submit("returns.create", {}, "receipt-needs-input")
+        self.assertEqual(intent["status"], "needs_input")
+        self.open("journeys")
+        self.page.get_by_role("button", name=f"Inspect intent {intent['id']}").click()
+        card = self.page.locator(".receipt-card")
+        card.wait_for()
+        authorization = card.locator("dd").nth(1)
+        self.assertIn("Not evaluated", authorization.inner_text())
+        self.assertNotIn("Grant:", authorization.text_content())
+        self.assertEqual(authorization.locator(".receipt-scope").inner_text().strip(), "Scope: returns.create")
+        self.assertEqual(authorization.locator(".receipt-scope").evaluate(
+            "node => getComputedStyle(node).display"), "block")
+        self.page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async text => { window.receiptCopy = text; }}})")
+        self.page.get_by_role("button", name="Copy receipt", exact=True).click()
+        self.assertIn("authorization check. Scope: returns.create", self.page.evaluate("window.receiptCopy"))
+
+    def test_denied_authorization_preserves_grant_and_sentence_separator(self):
+        intent = self.submit("returns.create", {**RETURN, "order_id": "ord_2001"}, "receipt-auth-denied")
+        self.open("journeys")
+        self.page.get_by_role("button", name=f"Inspect intent {intent['id']}").click()
+        authorization = self.page.locator(".receipt-card dd").nth(1)
+        self.assertEqual(authorization.text_content(),
+                         "Denied — The order is unavailable to this customer. Grant: grant_demo_alice Scope: returns.create")
+        self.assertEqual(authorization.locator(".receipt-scope").inner_text().strip(), "Scope: returns.create")
+        for reason in ("Access denied.", "Access denied!", "Access denied?"):
+            with self.subTest(reason=reason):
+                rendered = self.page.evaluate("""reason => receiptRows({
+                    authorization: {decision: 'denied', reason, grant_id: 'grant_demo_alice', scope: 'returns.create'},
+                    requested_by: {}, operator_decision: {}, company_confirmation: {}, unresolved: []
+                })[1][1].map(part => typeof part === 'string' ? part : part.textContent).join('')""", reason)
+                self.assertEqual(rendered, f"Denied — {reason} Grant: grant_demo_alice Scope: returns.create")
+
     def test_plain_language_receipt_renders(self):
         intent = self.submit("returns.create", RETURN, "receipt-ui")
         self.open("journeys")
