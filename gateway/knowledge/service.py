@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS knowledge_sources (
 CREATE TABLE IF NOT EXISTS knowledge_revisions (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, source_id TEXT NOT NULL REFERENCES knowledge_sources(id),
   number INTEGER NOT NULL, state TEXT NOT NULL, content_sha256 TEXT, title TEXT, text TEXT, retrieved_at TEXT NOT NULL,
-  final_url TEXT, char_count INTEGER NOT NULL, instruction_like_lines INTEGER NOT NULL, suggested TEXT, error TEXT,
+  final_url TEXT, document_name TEXT, char_count INTEGER NOT NULL, instruction_like_lines INTEGER NOT NULL, suggested TEXT, error TEXT,
   created_at TEXT NOT NULL, created_by TEXT NOT NULL, published_at TEXT, published_by TEXT,
   UNIQUE (tenant_id, source_id, number));
 CREATE TABLE IF NOT EXISTS knowledge_passages (
@@ -45,17 +45,22 @@ CREATE INDEX IF NOT EXISTS knowledge_passages_by_scope ON knowledge_passages (te
 CREATE TABLE IF NOT EXISTS knowledge_policy_drafts (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, state TEXT NOT NULL, based_on_policy_version INTEGER NOT NULL,
   fields TEXT NOT NULL, source_revision_id TEXT, note TEXT, created_at TEXT NOT NULL, created_by TEXT NOT NULL,
-  published_at TEXT, published_by TEXT, published_policy_version INTEGER);
+  published_at TEXT, published_by TEXT, published_policy_version INTEGER, publishing_at TEXT, publishing_by TEXT);
 CREATE TABLE IF NOT EXISTS knowledge_events (
   id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL,
   source_id TEXT, revision_id TEXT, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS knowledge_events_by_tenant ON knowledge_events (tenant_id, at);
 CREATE TABLE IF NOT EXISTS knowledge_index (tenant_id TEXT PRIMARY KEY, version INTEGER NOT NULL);
 """
+# Columns added after the first release of these tables; added in place to existing local databases.
+ADDED_COLUMNS = {"knowledge_revisions": ("document_name",),
+                 "knowledge_policy_drafts": ("publishing_at", "publishing_by")}
 REVISION_LIMIT = 20
 EVENT_LIMIT = 100
 CACHE_SECONDS = 60
 CACHE_ENTRIES = 256
+# A policy-draft publish still marked `publishing` after this long is presumed interrupted and reconciled.
+PUBLISH_LEASE_SECONDS = 30
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 TEXT_TYPES = ("text/plain", "text/markdown")
 _ORDER = re.compile(r"\bord_[A-Za-z0-9_]+\b|\border(?:s|ed)?\b|\bpurchase\b|\bparcel\b|\bpackage\b", re.I)
@@ -99,6 +104,11 @@ class KnowledgeService:
         with store.tx() as conn:
             for statement in filter(str.strip, SCHEMA.split(";")):
                 conn.execute(statement)
+            for table, columns in ADDED_COLUMNS.items():
+                present = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+                for column in columns:
+                    if column not in present:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
     # ---- sources -----------------------------------------------------------------------
     def create_source(self, actor, body: SourceCreate) -> dict:
@@ -154,8 +164,9 @@ class KnowledgeService:
             conn.execute("DELETE FROM knowledge_passages WHERE tenant_id=? AND source_id=?", (actor.tenant_id, source_id))
             conn.execute("UPDATE knowledge_revisions SET state='published', published_at=?, published_by=? "
                          "WHERE tenant_id=? AND id=?", (now, actor.principal_id, actor.tenant_id, revision_id))
-            conn.execute("UPDATE knowledge_sources SET state='published', published_revision_id=? WHERE tenant_id=? AND id=?",
-                         (revision_id, actor.tenant_id, source_id))
+            conn.execute("UPDATE knowledge_sources SET state='published', published_revision_id=?,"
+                         " document_name=COALESCE(?, document_name) WHERE tenant_id=? AND id=?",
+                         (revision_id, revision["document_name"], actor.tenant_id, source_id))
             for number, text in enumerate(extract.passages(revision["text"] or ""), 1):
                 conn.execute("INSERT INTO knowledge_passages VALUES (?,?,?,?,?,?,?,?)",
                              (actor.tenant_id, source_id, revision_id, number, source["audience"], source["category"],
@@ -229,28 +240,81 @@ class KnowledgeService:
         draft = self.get_policy_draft(actor, draft_id)
         if draft["state"] != "draft":
             raise _error(409, "policy_draft_not_open", f"This draft is {draft['state']}")
+        # The publish intent is recorded before the engine write, so a crash between the two is reconciled
+        # from the engine's policy instead of leaving a published policy with no link to its draft.
+        claimed_at = _iso(self.clock())
+        with self.store.tx() as conn:
+            claimed = conn.execute("UPDATE knowledge_policy_drafts SET state='publishing', publishing_at=?, publishing_by=?"
+                                   " WHERE tenant_id=? AND id=? AND state='draft'",
+                                   (claimed_at, actor.principal_id, actor.tenant_id, draft_id)).rowcount
+            if claimed:
+                self._event(conn, actor, "policy_draft.publishing", None, None,
+                            {"draft_id": draft_id, "target_policy_version": draft["based_on_policy_version"] + 1})
+        if not claimed:
+            raise _error(409, "policy_draft_not_open", f"This draft is {self.get_policy_draft(actor, draft_id)['state']}")
         patch = PolicyPatch(version=draft["based_on_policy_version"], **draft["fields"])
         try:
             policy = self.engine.patch_policy(actor, patch)
         except HTTPException as exc:
-            if exc.status_code == 409:
-                with self.store.tx() as conn:
-                    conn.execute("UPDATE knowledge_policy_drafts SET state='stale' WHERE tenant_id=? AND id=? AND state='draft'",
-                                 (actor.tenant_id, draft_id))
-                    self._event(conn, actor, "policy_draft.stale", None, None, {"draft_id": draft_id})
+            stale = exc.status_code == 409
+            with self.store.tx() as conn:
+                conn.execute("UPDATE knowledge_policy_drafts SET state=?, publishing_at=NULL, publishing_by=NULL"
+                             " WHERE tenant_id=? AND id=? AND state='publishing' AND publishing_at=?",
+                             ("stale" if stale else "draft", actor.tenant_id, draft_id, claimed_at))
+                self._event(conn, actor, "policy_draft.stale" if stale else "policy_draft.publish_failed", None, None,
+                            {"draft_id": draft_id, "error": (exc.detail or {}).get("code")
+                             if isinstance(exc.detail, dict) else None})
             raise
-        now = _iso(self.clock())
         with self.store.tx() as conn:
-            conn.execute("UPDATE knowledge_policy_drafts SET state='published', published_at=?, published_by=?,"
-                         " published_policy_version=? WHERE tenant_id=? AND id=? AND state IN ('draft', 'stale')",
-                         (now, actor.principal_id, policy["version"], actor.tenant_id, draft_id))
-            self._bump(conn, actor.tenant_id)
-            self._event(conn, actor, "policy_draft.published", None, None,
-                        {"draft_id": draft_id, "policy_version": policy["version"]})
+            self._mark_published(conn, actor, draft_id, policy["version"], _iso(self.clock()), actor.principal_id,
+                                 claimed_at, recovered=False)
         self._evict(actor.tenant_id)
         return self.get_policy_draft(actor, draft_id)
 
+    def _mark_published(self, conn, actor, draft_id, version, at, by, claimed_at, *, recovered):
+        updated = conn.execute("UPDATE knowledge_policy_drafts SET state='published', published_at=?, published_by=?,"
+                               " published_policy_version=? WHERE tenant_id=? AND id=? AND state='publishing'"
+                               " AND publishing_at=?", (at, by, version, actor.tenant_id, draft_id, claimed_at)).rowcount
+        if updated:
+            self._bump(conn, actor.tenant_id)
+            self._event(conn, actor, "policy_draft.published", None, None,
+                        {"draft_id": draft_id, "policy_version": version, "published_by": by, "recovered": recovered})
+
+    def _reconcile_publishing(self, actor, draft_id: str | None = None) -> None:
+        """Settle drafts whose publish was interrupted, using the engine's current policy as the authority."""
+        cutoff = self.clock() - timedelta(seconds=PUBLISH_LEASE_SECONDS)
+        sql, params = "SELECT * FROM knowledge_policy_drafts WHERE tenant_id=? AND state='publishing'", [actor.tenant_id]
+        if draft_id is not None:
+            sql += " AND id=?"
+            params.append(draft_id)
+        with self.store.tx() as conn:
+            rows = [row for row in conn.execute(sql, params).fetchall() if _parse(row["publishing_at"]) <= cutoff]
+        if not rows:
+            return
+        policy = self.engine.policy(actor)
+        for row in rows:
+            based_on, fields = row["based_on_policy_version"], json.loads(row["fields"])
+            with self.store.tx() as conn:
+                if policy["version"] == based_on:
+                    # The engine never applied it: the draft can be published again.
+                    conn.execute("UPDATE knowledge_policy_drafts SET state='draft', publishing_at=NULL, publishing_by=NULL"
+                                 " WHERE tenant_id=? AND id=? AND state='publishing' AND publishing_at=?",
+                                 (actor.tenant_id, row["id"], row["publishing_at"]))
+                    self._event(conn, actor, "policy_draft.publish_abandoned", None, None, {"draft_id": row["id"]})
+                elif policy["version"] == based_on + 1 and all(policy.get(k) == v for k, v in fields.items()):
+                    self._mark_published(conn, actor, row["id"], policy["version"], row["publishing_at"],
+                                         row["publishing_by"], row["publishing_at"], recovered=True)
+                else:
+                    # The policy moved on and this draft's effect cannot be confirmed; it must be recreated.
+                    conn.execute("UPDATE knowledge_policy_drafts SET state='stale' WHERE tenant_id=? AND id=?"
+                                 " AND state='publishing' AND publishing_at=?",
+                                 (actor.tenant_id, row["id"], row["publishing_at"]))
+                    self._event(conn, actor, "policy_draft.publish_unverified", None, None,
+                                {"draft_id": row["id"], "current_policy_version": policy["version"]})
+        self._evict(actor.tenant_id)
+
     def get_policy_draft(self, actor, draft_id: str) -> dict:
+        self._reconcile_publishing(actor, draft_id)
         with self.store.tx() as conn:
             row = conn.execute("SELECT * FROM knowledge_policy_drafts WHERE tenant_id=? AND id=?",
                                (actor.tenant_id, draft_id)).fetchone()
@@ -259,6 +323,7 @@ class KnowledgeService:
         return self._draft_view(row)
 
     def list_policy_drafts(self, actor) -> dict:
+        self._reconcile_publishing(actor)
         with self.store.tx() as conn:
             rows = conn.execute("SELECT * FROM knowledge_policy_drafts WHERE tenant_id=? ORDER BY created_at DESC,"
                                 " rowid DESC LIMIT 100", (actor.tenant_id,)).fetchall()
@@ -299,7 +364,7 @@ class KnowledgeService:
         if query_terms:
             marks = ",".join("?" * len(scope))
             sql = (f"SELECT p.*, r.number, r.content_sha256, r.retrieved_at, r.published_at, r.final_url, s.title, s.url,"
-                   f" s.document_name, s.max_age_seconds FROM knowledge_passages p"
+                   f" COALESCE(r.document_name, s.document_name) AS document_name, s.max_age_seconds FROM knowledge_passages p"
                    f" JOIN knowledge_revisions r ON r.tenant_id=p.tenant_id AND r.id=p.revision_id"
                    f" JOIN knowledge_sources s ON s.tenant_id=p.tenant_id AND s.id=p.source_id"
                    f" WHERE p.tenant_id=? AND p.audience IN ({marks}) AND s.state='published'"
@@ -431,11 +496,11 @@ class KnowledgeService:
             suggested = None if error else extract.suggested_policy_fields(text)
             conn.execute(
                 "INSERT INTO knowledge_revisions (id, tenant_id, source_id, number, state, content_sha256, title, text,"
-                " retrieved_at, final_url, char_count, instruction_like_lines, suggested, error, created_at, created_by)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " retrieved_at, final_url, document_name, char_count, instruction_like_lines, suggested, error, created_at,"
+                " created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (revision_id, actor.tenant_id, source_id, number, "ingestion_failed" if error else "preview",
                  None if error else hashlib.sha256(text.encode()).hexdigest(), title, None if error else text,
-                 _iso(fetched), final_url, len(text), 0 if error else extract.count_instruction_lines(text),
+                 _iso(fetched), final_url, document.name if document else None, len(text), 0 if error else extract.count_instruction_lines(text),
                  json.dumps(suggested) if suggested else None, json.dumps(error) if error else None, now,
                  actor.principal_id))
             conn.execute("UPDATE knowledge_sources SET latest_revision_id=? WHERE tenant_id=? AND id=?",
@@ -505,7 +570,7 @@ class KnowledgeService:
         expires = _parse(row["retrieved_at"]) + timedelta(seconds=max_age_seconds)
         return {"id": row["id"], "source_id": row["source_id"], "number": row["number"], "state": row["state"],
                 "content_sha256": row["content_sha256"], "title": row["title"], "retrieved_at": row["retrieved_at"],
-                "expires_at": _iso(expires), "final_url": row["final_url"], "char_count": row["char_count"],
+                "expires_at": _iso(expires), "final_url": row["final_url"], "document_name": row["document_name"], "char_count": row["char_count"],
                 "instruction_like_lines": row["instruction_like_lines"],
                 "suggested_policy_fields": json.loads(row["suggested"]) if row["suggested"] else None,
                 "error": json.loads(row["error"]) if row["error"] else None, "created_at": row["created_at"],
