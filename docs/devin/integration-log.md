@@ -105,8 +105,7 @@ These block live or sandbox work. Contract and test work continues without them.
 | Connector-admin routes (`connector_admin` permission) | 06 connector-admin console surface |
 | Session expiry for operator sessions (demo keys return `expires_at: null`) | 06 session-expiry display |
 | Who may flip the write kill switch (`policy_editor` for now) and alerting when it is flipped (none for now) | Deployment |
-| [#53](https://github.com/ndalia/afi/pull/53) inspection limits: 2 in-flight and 30 per hour per tenant (2 worker threads), and whether any viewer may trigger outbound fetches on hosted deployments | Hosted website inspection |
-| [#53](https://github.com/ndalia/afi/pull/53) website storage is SQLite only (tables owned by `WebsiteService`; `gateway/db.py` untouched); a PostgreSQL store is not built | Website records on the PostgreSQL deployment |
+| Whether any viewer may trigger [#53](https://github.com/ndalia/afi/pull/53)'s outbound website fetches on hosted deployments (the per-tenant limits are decided, below) | Hosted website inspection |
 
 ### Recorded owner decisions
 
@@ -115,6 +114,8 @@ These block live or sandbox work. Contract and test work continues without them.
 | 2026-11-15 | The external agent protocol is not chosen; MCP and A2A are both acceptable. [#47](https://github.com/ndalia/afi/pull/47)'s MCP adapter may land once fixed, off by default (`GATEWAY_MCP_ENABLED=false`, optional `mcp` extra). No doc may describe MCP as the chosen protocol | "Either MCP or A2A is acceptable, nothing is locked in yet. #47's MCP adapter can land once it's fixed, off by default" |
 | 2026-11-15 | Slice A D-1 approved: [#53](https://github.com/ndalia/afi/pull/53)'s demo-only fixture allowlist (`GATEWAY_WEBSITE_EGRESS=slice_a_fixture` with exact `GATEWAY_WEBSITE_FIXTURE_ORIGINS`; `public` stays the default) is acceptable | Relayed: "D-1 is approved: #53's demo-only fixture allowlist is acceptable" |
 | 2026-11-15 | Slice A D-2 decided ([#55](https://github.com/ndalia/afi/pull/55), F-05): on PostgreSQL a sandbox demo company gets grants only through an explicit provisioning command that creates the grants and records an audit event. Nothing is seeded automatically | Relayed: "a sandbox demo company gets grants through an explicit provisioning command that creates the grants and records an audit event. Nothing is seeded automatically" |
+| 2026-11-15 | [#53](https://github.com/ndalia/afi/pull/53)'s per-tenant inspection limits are confirmed: 2 concurrent and 30 per hour. #53 is unchanged | "yes sounds good" (to the relayed proposal) |
+| 2026-11-15 | Website records move into the PostgreSQL ledger in a follow-up PR after #53 merges, owned by bot 03 with bot 11 reviewing. Until then #53 stays SQLite-only (tables owned by `WebsiteService`) | "yes sounds good" (to the relayed proposal) |
 | 2026-11-15 | Bot 00 integrates Wave 1 in the order #53 → #54 → #55 → #52; the owner merges. Bot 02 starts now on the engine fixes in its own PR from main and holds `engine.py` | Relayed: "approved bot 00 integrating the wave 1 PRs now"; "approved starting bot 02 now on the engine fixes" |
 
 ## Cross-brief follow-ups
@@ -134,6 +135,7 @@ Engineering gaps that span briefs. None of them needs a human decision.
 | F-06/F-07 ([#55](https://github.com/ndalia/afi/pull/55)): an intent-level provider 429 and a missing write scope are both reported as `provider_conflict`; credential read failures show as `connector_unavailable`. #55 pins these as expected failures | 02 | started (same PR) |
 | D-2: PostgreSQL grant-provisioning command for a sandbox demo company (creates grants, records an audit event; no automatic seeding) | 02 | open; separate PR |
 | Move [#55](https://github.com/ndalia/afi/pull/55)'s labelled grant fixture to bot 02's provisioning command once it lands | 08 | waits on the D-2 command |
+| Move website records (`websites`, `website_inspections`) from `WebsiteService`'s SQLite tables into the PostgreSQL ledger | 03 (11 reviews) | waits on #53 merging |
 | Runtime connector registration on PostgreSQL (connections published at runtime through #54's `ConnectionRegistry`) | 02 or 07 | open |
 | #54 accepted any well-formed `web_*` id (`PendingWebsiteDirectory`). Now `gateway/app.py` wires `InspectionWebsites(WebsiteService.lookup)`, so a connection needs a website in the same tenant; `discovery_proposal` needs a `connect_account` action for the adapter | 00 | done on #54 (`195335a`) |
 | [#55](https://github.com/ndalia/afi/pull/55)'s `LabCase.create` defaults to the unregistered `web_slice_a_storefront`, so 9 lab tests get `404 website_not_found` once #54 checks websites. Register the storefront through `POST /v1/websites` first (as `test_url_to_verified_action` does) | 08 | open; blocks #55 |
