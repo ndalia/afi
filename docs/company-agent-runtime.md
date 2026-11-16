@@ -46,7 +46,7 @@ principal-scoped.
 Approval stays on the existing operator route against the step's `intent_id`
 (`POST /v1/intents/{intent_id}/approval` with the engine plan hash). The agent key cannot approve.
 
-MCP (bot 09, optional, off by default) maps tools to these same paths through the in-process
+MCP (bot 09, optional, off by default) maps tools to these same paths (agreed names) through the in-process
 ASGI pattern in `gateway/transports/mcp.py`: `afi_agent_request`, `afi_agent_status`,
 `afi_agent_continue`, `afi_agent_cancel`. No adapter calls the engine or a connector directly.
 
@@ -97,7 +97,7 @@ are `pending`, `running`, `awaiting_approval`, `verification_pending`, `succeede
 
 ## Plan / step graph
 
-`AgentPlan {id, revision, planner, steps[1..8], constraints, policy_version, knowledge_revisions, digest, created_at, expires_at}`.
+`AgentPlan {id, revision, planner, steps[1..8], constraints, policy_version, knowledge (KnowledgePin), digest, created_at, expires_at}`.
 
 `PlanStep {id, kind: read|evaluate|write, capability, capability_version, evaluator, binding, input, depends_on, preconditions, verifier, requires_approval, status, intent_id, error}`.
 
@@ -106,7 +106,7 @@ are `pending`, `running`, `awaiting_approval`, `verification_pending`, `succeede
 * `input` values may reference earlier step outputs as `"$<step_id>.result.<path>"`.
 * `evaluate` steps run registered evaluators (`return_eligibility@1`) on authoritative reads.
   They are advisory: the engine still decides eligibility and can deny.
-* `digest` covers steps (without status), constraints, policy version, knowledge revisions and
+* `digest` covers steps (without status), constraints, policy version, the knowledge pin and
   binding pins. Any change produces a new plan.
 * `constraints` are copied from the request revision, never from the planner.
 
@@ -123,12 +123,12 @@ See `examples/response-awaiting-approval.json` and `examples/response-completed.
 
 * `NextAction {kind, message, after_seconds, fields, method, path}`; `path` is always a fixed
   gateway path, never a provider URL.
-* `Citation {source_id, revision, title, excerpt, url, retrieved_at, freshness}` from bot 13.
+* `Citation {citation_id, source_id, revision_id, revision_number, title, category, url, retrieved_at, freshness}` (bot 13 citation subset).
 * `Effect {step_id, kind: return_created, state: verified|unknown, intent_id, operation_id, resource}`.
   Reads are not effects. `unknown` means reconciliation is pending.
 * `AgentReceipt` (`company-agent-receipt/v1`) is issued only for `completed` or `partial`.
   It references each step's engine intent, engine receipt and operation, plus planner,
-  policy and knowledge revisions and a bounded `statement` ("not a refund").
+  policy version and knowledge pin and a bounded `statement` ("not a refund").
 
 ## Errors
 
@@ -140,41 +140,50 @@ See `examples/response-awaiting-approval.json` and `examples/response-completed.
 `return_window_closed`, `order_not_found`). HTTP errors use the existing
 `{"error": {"code", "message"}}` envelope.
 
-## Planner interface (bot 10)
+## Planner interface (bot 10 implements; the runtime validates)
 
 ```python
 class Planner(Protocol):
-    ref: PlannerRef                      # {id, version, kind: deterministic_fixture|model}
+    ref: PlannerRef   # {id, version, evidence_class: deterministic_fixture|recorded_fixture|model,
+                      #  prompt_revision?, schema_revision?, provider?, model?}
     def plan(self, request: PlannerInput) -> PlanProposal | NeedsInputProposal | UnsupportedProposal: ...
 ```
 
-* `PlannerInput {contract, revision, outcome, structured_input, constraints, capabilities[PlannerCapability], knowledge: KnowledgeContext, max_steps}`.
-  Capabilities are already filtered to what the caller may use; no secrets or endpoints.
-* `PlanProposal {kind: plan, normalized, steps[ProposedStep], citations, summary}`;
-  `ProposedStep {id, kind, capability, evaluator, input, depends_on}` — nothing else.
-* `NeedsInputProposal {kind: needs_input, normalized, missing_fields, conflicts, summary}`.
-* `UnsupportedProposal {kind: unsupported, reason, summary}`.
-* Raise `PlannerUnavailable` to fail closed (`planner_unavailable`). There is no silent
-  fallback to a different planner.
+* `PlannerInput {contract, request_id, revision, authority (server-side: tenant_id, principal_id,
+  customer_id, scopes), permitted[PlannerCapability] (engine.capabilities() ∩ enabled), outcome
+  (untrusted text), structured (answers so far), constraints (copied, never changed), knowledge
+  (bot 13 KnowledgeContext), budget {max_steps ≤ 8 from the request, planner_calls_remaining, deadline}}`.
+* Every proposal carries optional `summary` (≤ 300 chars), `notices[] {code: authority_claim_ignored |
+  endpoint_ignored | constraint_change_ignored | knowledge_instruction_ignored | unsupported_part_ignored |
+  other, message}`, `usage {planner_calls, input_tokens?, output_tokens?, cost_cents (null when unknown)}`
+  and `citations` (bot 13 `citation_id`s from the input).
+* `PlanProposal {kind: plan, normalized, steps[ProposedStep]}`; `ProposedStep {id, kind, capability, evaluator,
+  input, depends_on}` and nothing else. `NeedsInputProposal {kind: needs_input, normalized, missing_fields,
+  conflicts}`. `UnsupportedProposal {kind: unsupported, reason}`.
+* `PlannerUnavailable(code)` with `code` in `planner_not_configured | planner_disabled | provider_unavailable |
+  provider_timeout | budget_exhausted | malformed_output | validation_failed`. The runtime fails closed with
+  `planner_unavailable` (`cause` = code). There is no silent fallback to another planner.
 
-The runtime treats proposals as untrusted: unknown capabilities, evaluators, fields, URLs,
-cycles, dangling dependencies, write steps without a preceding read, or more steps than the
-budget fail as `planner_output_invalid` before any dispatch. The deterministic fixture
-(`gateway/agent/planner.py`, runtime PR) is the default; a model planner is opt-in config.
+The runtime re-validates every proposal: unknown capabilities, evaluators, fields, URLs or citations,
+order ids that differ from the request, cycles, dangling dependencies, a write without a preceding
+authoritative order read, or more steps than the budget fail before any dispatch. The deterministic
+fixture (`gateway/agent/planner.py`) is the default; a model planner is opt-in configuration.
 
-## Knowledge interface (bot 13)
+## Knowledge (bot 13 owns `knowledge-context/v1`)
 
-```python
-class KnowledgeSource(Protocol):
-    def retrieve(self, *, tenant_id: str, audience: Literal["customer", "operator"], query: str,
-                 capabilities: list[str]) -> KnowledgeContext: ...
-```
+The runtime calls `app.state.knowledge.context(actor, RetrievalRequest) -> KnowledgeContext`
+(`KnowledgeProvider` protocol); tenant and audience come from the principal. `contract.py` holds
+provisional mirrors of the fields it reads (`RetrievalRequest`, `KnowledgeContext` with `status:
+answerable|no_evidence|stale_evidence|conflicting_evidence`, `next_step`, `passages`, `citations`,
+`conflicts`, `authoritative_lookups`, `source_revisions`, `executable_policy_version`,
+`index_version`); they ignore extra fields and become imports from `gateway.knowledge` when it lands.
 
-`KnowledgeContext {status: found|no_evidence|stale|conflicting, items[KnowledgeItem ≤ 8]}`;
-`KnowledgeItem {source_id, revision, title, excerpt, url, audience, retrieved_at, freshness}`.
-Tenant and audience come from the authenticated context. Knowledge informs explanations and
-planning; it never establishes ownership, eligibility, fees or authority. Until bot 13 lands,
-a fixture source supplies the demo returns policy.
+* Plans and receipts pin `knowledge: KnowledgePin {status, citation_ids, source_revisions, index_version,
+  executable_policy_version}`; the plan digest covers it.
+* Knowledge informs explanations and clarifications only. Ownership, eligibility, fees and authority come
+  from the engine (`orders.track`, current policy). On `stale_evidence` or `conflicting_evidence` the
+  runtime never takes a value from prose: it relies on the authoritative lookups the plan already performs.
+* Until bot 13 lands, a fixture provider returns the demo returns-policy passage.
 
 ## Versioning
 

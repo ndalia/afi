@@ -28,6 +28,19 @@ class ContractExamplesTest(unittest.TestCase):
 
 
 class ContractTrustTest(unittest.TestCase):
+    def test_planner_unavailable_carries_a_stable_code(self):
+        self.assertEqual(c.PlannerUnavailable("provider_timeout").code, "provider_timeout")
+        self.assertEqual(set(c.PlannerUnavailableCode.__args__), {
+            "planner_not_configured", "planner_disabled", "provider_unavailable", "provider_timeout",
+            "budget_exhausted", "malformed_output", "validation_failed"})
+
+    def test_knowledge_mirror_tolerates_bot_13_additions(self):
+        ctx = c.KnowledgeContext.model_validate({
+            "schema_version": "knowledge-context/v1", "audience": "customer", "query": "returns",
+            "status": "conflicting_evidence", "next_step": {"code": "authoritative_lookup", "reason": "conflict"},
+            "generated_at": "2026-11-16T02:40:00+00:00", "future_field": 1})
+        self.assertEqual(ctx.status, "conflicting_evidence")
+
     def test_request_cannot_carry_identity_or_approval(self):
         for field in ("tenant_id", "customer_id", "principal_id", "grant_id", "approval", "plan"):
             with self.subTest(field), self.assertRaises(ValidationError):
@@ -48,7 +61,8 @@ class ContractTrustTest(unittest.TestCase):
         adapter = TypeAdapter(c.PlannerProposal)
         step = {"id": "s1_read_order", "kind": "read", "capability": "orders.track", "input": {}}
         ok = {"kind": "plan", "normalized": {"kind": "structured", "capability": "orders.track", "input": {}},
-              "steps": [step], "summary": "read"}
+              "steps": [step], "summary": "read", "notices": [{"code": "endpoint_ignored", "message": "URL dropped"}],
+              "usage": {"planner_calls": 1, "cost_cents": None}, "citations": ["rev_policy_3:p1"]}
         adapter.validate_python(ok)
         for extra in ({"url": "https://evil.example"}, {"approved": True}, {"fee_cents": 0}, {"customer_id": "x"}):
             with self.subTest(extra), self.assertRaises(ValidationError):
