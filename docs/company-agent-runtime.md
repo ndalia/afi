@@ -137,8 +137,10 @@ See `examples/response-awaiting-approval.json` and `examples/response-completed.
 `budget_exceeded`, `plan_expired`, `plan_stale`, `revision_conflict`, `revision_not_allowed`,
 `request_key_conflict`, `not_cancellable`, `step_denied`, `step_failed`, `outcome_unknown`.
 `cause` carries the engine's stable code (for example `fee_constraint_exceeded`,
-`return_window_closed`, `order_not_found`). HTTP errors use the existing
-`{"error": {"code", "message"}}` envelope.
+`return_window_closed`, `order_not_found`). HTTP errors use the gateway's existing
+envelope, `{"detail": {"code", "message"}}` (validation errors: `{"detail": {"code": "invalid_request",
+"errors": [...]}}`); there is no second error shape. `AgentError` is the `error` field of a
+`200` `AgentRequestView` for a request that reached a terminal state, not an HTTP error body.
 
 ## Planner interface (bot 10 implements; the runtime validates)
 
