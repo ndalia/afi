@@ -116,5 +116,9 @@ class IntakeService:
         """Bot 14's ``Planner`` bound to the authenticated caller, so its decisions are recorded for that tenant."""
         return self.planner.bind(self.log, actor)
 
+    def runtime_planner(self) -> CompanyAgentPlanner:
+        """Bot 14's runtime default. Decisions are recorded for the request's server-derived authority."""
+        return CompanyAgentPlanner(self.core, log=self.log, ref=self.planner.ref)
+
     def decisions(self, actor, limit: int = 50) -> list[dict]:
         return self.log.list(actor, limit) if self.log is not None else []

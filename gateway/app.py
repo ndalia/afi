@@ -321,11 +321,12 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         """Switch external writes off or on for the caller's business. Reads and reconciliation keep working."""
         return engine.set_write_controls(actor, body)
 
-    app.include_router(company_agent_router(app, store, engine, registry, tenant_capabilities, agent))
+    app.state.intake = IntakeService(*resolve_planner(), DecisionLog(store))
+    app.include_router(company_agent_router(app, store, engine, registry, tenant_capabilities, agent,
+                                            planner=app.state.intake.runtime_planner()))
     lab = LabService(connections, engine, registry, DEMO_PRINCIPALS, tenant_capabilities)
     app.include_router(connection_router(connections, lab, operator=operator, viewer=viewer))
     app.include_router(knowledge_router(knowledge, operator, reader))
-    app.state.intake = IntakeService(*resolve_planner(), DecisionLog(store))
     app.include_router(intake_router(app.state.intake, viewer))
 
     static = Path(__file__).parent / "static"

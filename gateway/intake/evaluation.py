@@ -16,13 +16,14 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gateway.intake import agent_contract as ac
+from gateway.agent import contract as ac
 from gateway.intake import screening
 from gateway.intake.company_agent import CompanyAgentPlanner, to_core
 from gateway.intake.contracts import PlannerInput
 from gateway.intake.deterministic import DeterministicPlanner
 from gateway.intake.model import ModelPlanner, RecordedProvider
 from gateway.intake.planner import permitted_capabilities, resolve, safe_plan
+from gateway.knowledge import schemas as ks
 from gateway.models import INPUT_MODELS, REQUIRED_FIELDS
 
 ROOT = Path(__file__).resolve().parents[2] / "evals" / "intake"
@@ -61,7 +62,7 @@ def citation_id(source_id: str) -> str:
     return f"krv_{source_id}:p1"
 
 
-def knowledge_context(scenario: dict, knowledge: dict) -> ac.KnowledgeContext:
+def knowledge_context(scenario: dict, knowledge: dict) -> ks.KnowledgeContext:
     """The scenario's snippets as bot 13's ``knowledge-context/v1`` payload (synthetic ids; stale/conflict status from
     the scenario; ``instruction_like`` as bot 13 would flag it), read through bot 14's ``KnowledgeContext`` mirror."""
     stale = set(scenario.get("stale", []))
@@ -81,7 +82,7 @@ def knowledge_context(scenario: dict, knowledge: dict) -> ac.KnowledgeContext:
     conflicts = [{"topic": c["topic"], "values": c["values"], "executable_value": c.get("executable_value"),
                   "citation_ids": [citation_id(k) for k in c["sources"]]} for c in scenario.get("knowledge_conflicts", [])]
     status = scenario.get("knowledge_status") or ("answerable" if passages else "no_evidence")
-    return ac.KnowledgeContext.model_validate({
+    return ks.KnowledgeContext.model_validate({
         "schema_version": "knowledge-context/v1", "audience": "customer", "query": (scenario.get("outcome") or "?")[:500],
         "status": status, "next_step": {"code": "answer_with_citations", "reason": "synthetic"},
         "passages": passages, "citations": citations, "conflicts": conflicts,

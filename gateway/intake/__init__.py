@@ -1,5 +1,5 @@
 """Intent interpretation and typed planning (bot 10). Advisory only: the runtime validates and executes."""
-from gateway.intake.agent_contract import (NeedsInputProposal, PlannerInput, PlannerRef, PlannerUnavailable,
+from gateway.agent.contract import (NeedsInputProposal, PlannerInput, PlannerRef, PlannerUnavailable,
                                            PlanProposal, ProposedStep, UnsupportedProposal, Planner)
 from gateway.intake.company_agent import CompanyAgentPlanner
 from gateway.intake.contracts import INPUT_CONTRACT, PROPOSAL_CONTRACT

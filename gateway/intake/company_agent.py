@@ -10,18 +10,20 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from gateway.intake import agent_contract as ac
+from gateway.agent import contract as ac
 from gateway.intake.contracts import (TEXT_LIMIT, HardConstraints, KnowledgeSnippet, PermittedCapability,
                                       PlannerInput as CoreInput, PlannerProposal as CoreProposal, StructuredRequest)
 from gateway.intake.contracts import Budget, SNIPPET_LIMIT
 from gateway.intake.contracts import MAX_STEPS as CORE_MAX_STEPS
 from gateway.intake.validation import digest
+from gateway.knowledge import schemas as ks
 
 CATEGORY_CAPABILITIES = {"product": ["products.search"], "help": ["orders.track", "returns.create"],
                          "policy_explanation": ["returns.create"]}
 CONFLICT_TOPICS = {"returns.create": {"return_window_days", "return_fee_cents"}}
 STEP_NAMES = {"products.search": "search_products", "orders.track": "read_order", "returns.create": "create_return"}
 EVALUATORS = {"returns.create": "return_eligibility@1"}
+Proposal = ac.PlanProposal | ac.NeedsInputProposal | ac.UnsupportedProposal
 # Same wording as ``engine.capabilities``; bot 14's PlannerCapability carries no titles or descriptions.
 DESCRIPTIONS = {
     "products.search": ("Search products", "Find products by name or description, optionally within a price limit."),
@@ -71,7 +73,7 @@ def remaining_seconds(request: ac.PlannerInput) -> float:
     return (deadline - datetime.now(timezone.utc)).total_seconds()
 
 
-def citable(knowledge: ac.KnowledgeContext) -> dict[str, ac.KnowledgeCitation]:
+def citable(knowledge: ks.KnowledgeContext) -> dict[str, ks.Citation]:
     """Passages that may be cited: fresh, not instruction-like and not part of a policy-value conflict."""
     conflicted = {cid for c in knowledge.conflicts for cid in c.citation_ids}
     meta = {c.citation_id: c for c in knowledge.citations}
@@ -188,7 +190,7 @@ def policy_conflicts(request: ac.PlannerInput, capability: str | None) -> tuple[
     return conflicts, notices
 
 
-def to_proposal(request: ac.PlannerInput, core_input: CoreInput, core: CoreProposal, started: float) -> ac.Proposal:
+def to_proposal(request: ac.PlannerInput, core_input: CoreInput, core: CoreProposal, started: float) -> Proposal:
     if core.decision in ("planner_unavailable", "planner_invalid"):
         failure = core.failure
         raise ac.PlannerUnavailable(failure.code if failure else "validation_failed",
@@ -235,7 +237,7 @@ class CompanyAgentPlanner:
     def bind(self, log, actor) -> "CompanyAgentPlanner":
         return CompanyAgentPlanner(self.core, log=log, actor=actor, ref=self.ref)
 
-    def plan(self, request: ac.PlannerInput) -> ac.Proposal:
+    def plan(self, request: ac.PlannerInput) -> Proposal:
         _, _, proposal, unavailable = self.plan_detailed(request)
         if unavailable is not None:
             raise unavailable
@@ -267,9 +269,10 @@ class CompanyAgentPlanner:
         return core_input, core, proposal, None
 
     def _record(self, request, proposal, failure_code, started, core):
-        if self.log is not None and self.actor is not None:
+        actor = self.actor or request.authority  # the runtime derives authority server-side
+        if self.log is not None:
             usage = core.usage if core is not None else None
-            self.log.record(self.actor, self.ref, request, proposal, failure_code,
+            self.log.record(actor, self.ref, request, proposal, failure_code,
                             round((time.perf_counter() - started) * 1000, 3),
                             model_calls=usage.model_calls if usage else 0,
                             known_cost_micros=usage.known_cost_micros if usage else None)

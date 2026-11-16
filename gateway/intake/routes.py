@@ -6,9 +6,9 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
 
 from gateway.auth import Principal
-from gateway.intake.agent_contract import CONTRACT_VERSION
+from gateway.agent.contract import CONTRACT_VERSION
+from gateway.knowledge.schemas import SCHEMA_VERSION as KNOWLEDGE_SCHEMA_VERSION
 
-KNOWLEDGE_SCHEMA_VERSION = "knowledge-context/v1"
 from gateway.intake.contracts import PROPOSAL_CONTRACT
 from gateway.intake.decisions import LIST_LIMIT
 from gateway.intake.planner import IntakeService

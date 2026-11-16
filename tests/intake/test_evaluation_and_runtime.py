@@ -6,12 +6,15 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from gateway.app import create_app
+from gateway.auth import DEMO_PRINCIPALS, Principal
 from gateway.config import Settings
+from gateway.intake.company_agent import CompanyAgentPlanner
 from gateway.intake.deterministic import DeterministicPlanner
 from gateway.intake.evaluation import load, main, planner_input, run
 
 AGENT = {"Authorization": "Bearer demo-agent-key"}
 OPERATOR = {"Authorization": "Bearer demo-operator-key"}
+OTHER_AGENT = {"Authorization": "Bearer demo-other-agent-key"}
 
 
 class EvaluationTests(TestCase):
@@ -92,6 +95,39 @@ class StatusRouteTests(AppCase):
         self.assertEqual(self.client.get("/v1/intake/planner", headers=AGENT).status_code, 403)
         self.assertEqual(self.client.get("/v1/intake/planner").status_code, 401)
         self.assertIsInstance(self.app.state.intake.core, DeterministicPlanner)
+
+
+class RuntimeDefaultTests(AppCase):
+    def submit(self, headers, text):
+        response = self.client.post("/v1/agent/requests", headers={**headers, "Idempotency-Key": uuid4().hex},
+                                    json={"outcome": {"kind": "natural_language", "text": text}})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_agent_requests_use_the_intake_planner_and_record_a_decision(self):
+        self.assertIsInstance(self.app.state.company_agent.planner, CompanyAgentPlanner)
+        out = self.submit(AGENT, "Please return order ord_1001 because it was the wrong size")
+        self.assertEqual(out["status"], "awaiting_approval", out)
+        self.assertEqual((out["plan"]["planner"]["id"], out["plan"]["planner"]["evidence_class"]),
+                         ("intake-deterministic", "deterministic_fixture"))
+        self.assertEqual([s["kind"] for s in out["plan"]["steps"]], ["read", "evaluate", "write"])
+        response = self.client.get("/v1/intake/decisions", headers=OPERATOR)
+        rows = response.json()["decisions"]
+        self.assertEqual([(r["decision"], r["evidence_class"], r["principal_id"]) for r in rows],
+                         [("plan", "deterministic_fixture", "agent_alice")])
+        self.assertEqual(rows[0]["step_kinds"], ["read", "evaluate", "write"])
+        self.assertNotIn("wrong size", response.text)
+
+    def test_decisions_refuse_agents_and_stay_in_their_tenant(self):
+        self.submit(AGENT, "Please return order ord_1001 because it was the wrong size")
+        self.submit(OTHER_AGENT, "Where is my order ord_2001?")
+        for headers in (AGENT, OTHER_AGENT):
+            self.assertIn(self.client.get("/v1/intake/decisions", headers=headers).status_code, (403, 404))
+        rows = self.client.get("/v1/intake/decisions", headers=OPERATOR).json()["decisions"]
+        self.assertEqual([r["principal_id"] for r in rows], ["agent_alice"])
+        operator = DEMO_PRINCIPALS["demo-operator-key"]
+        other_operator = Principal("other_demo", "operator_other", "operator", None, frozenset(), operator.permissions)
+        self.assertEqual([r["principal_id"] for r in self.app.state.intake.decisions(other_operator)], ["agent_bob"])
 
 
 class MissingModelConfigRouteTests(AppCase):

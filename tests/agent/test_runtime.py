@@ -186,6 +186,7 @@ class AgentRuntimeTests(TestCase):
         self.assertIsNone(out["plan"]["steps"][2]["intent_id"])
 
     def test_fee_above_the_authorized_maximum_is_never_planned_for_write(self):
+        self.app.state.company_agent.planner = FixturePlanner()  # exercises the runtime's own guard
         policy = self.client.get("/v1/policies", headers=OPERATOR).json()
         self.assertEqual(self.client.patch("/v1/policies", headers=OPERATOR, json={
             "version": policy["version"], "return_fee_cents": 500}).status_code, 200)
@@ -241,6 +242,7 @@ class AgentRuntimeTests(TestCase):
     # ---- budgets and planner trust -------------------------------------------------
 
     def test_step_budget_refuses_before_dispatch(self):
+        self.app.state.company_agent.planner = FixturePlanner()  # exercises the runtime's own guard
         out = self.submit(nl("Please return order ord_1001 because it was the wrong size", max_steps=2))
         self.assertEqual((out["status"], out["error"]["code"]), ("failed", "budget_exceeded"))
         self.assertEqual(self.intents(), 0)

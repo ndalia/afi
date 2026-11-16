@@ -21,9 +21,13 @@ proposal = planner.plan(PlannerInput)                  # PlanProposal | NeedsInp
 # or raises PlannerUnavailable(code): the runtime fails closed, with no fallback to another planner
 ```
 
-`gateway/intake/agent_contract.py` imports these types from `gateway.agent.contract` when that module exists.
-Until #60 merges, it uses verbatim copies of #60's planner types instead. Bot 13's `knowledge-context/v1` arrives
-through bot 14's `KnowledgeContext` mirror (`extra="ignore"`), so bot 13's additive fields do not break the planner.
+The planner imports these types from `gateway.agent.contract` and bot 13's knowledge types (`KnowledgeContext`,
+`Citation`, `Conflict`, `AuthoritativeLookup`) from `gateway.knowledge.schemas`. There is no local copy.
+
+**Runtime default.** `gateway/app.py` passes `app.state.intake.runtime_planner()` to `company_agent_router`, so
+`/v1/agent/requests` plans with `CompanyAgentPlanner` (deterministic unless `GATEWAY_PLANNER=model` is configured).
+Each call is recorded in `/v1/intake/decisions` under the request's server-derived authority. Bot 14's
+`FixturePlanner` remains for its own tests.
 
 **`PlannerInput`**: `{contract, request_id, revision, authority, permitted[], outcome, structured, constraints, knowledge,
 policy, budget}`.
@@ -253,5 +257,4 @@ evidence: not run.** No model is configured in this environment, and no paid pro
 - Recorded replies are synthetic. Recorded results measure the adapter and validation path, not model quality.
 - Order-ID grounding covers `order_id` only. Product names are not resolved to orders; the planner asks for the order ID.
 - Decision records live in the SQLite store's own `intake_decisions` table. In PostgreSQL mode they still go to the local SQLite store; a PostgreSQL table is a follow-up for bot 03 (no migration in this wave).
-- `agent_contract.py` holds copies of #60's types until #60 merges. After that it imports them automatically; any later #60 change is picked up with no edit here.
 - Cross-customer orders are not detected by the planner, which has no data access. The engine's ownership check rejects them (see `tests/intake/test_evaluation_and_runtime.py`).
