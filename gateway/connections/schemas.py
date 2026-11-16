@@ -1,13 +1,30 @@
 """Request models for connections and the lab. Tenant and actor always come from the credential."""
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 RESOURCE_ID = r"^[A-Za-z0-9_.-]{1,64}$"
 
 
+def _has_nul(value: Any) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_has_nul(k) or _has_nul(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(_has_nul(v) for v in value)
+    return False
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def _reject_nul(self):
+        # Stored as JSON on both backends; PostgreSQL jsonb cannot hold U+0000.
+        if _has_nul(self.model_dump()):
+            raise ValueError("text must not contain NUL characters")
+        return self
 
 
 class TestResources(_Strict):

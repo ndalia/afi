@@ -57,24 +57,22 @@ class LabService:
                      and p.customer_id == customer_id), None)
 
     def get(self, actor, run_id: str) -> dict:
-        with self.connections._lock:
-            run = self.db.lab_run(self.db._store.conn, actor.tenant_id, run_id)
+        with self.db.read(actor.tenant_id) as conn:
+            run = self.db.lab_run(conn, actor.tenant_id, run_id)
         if run is None:
             raise error(404, "lab_run_not_found", "Lab run not found")
         return run
 
     def report(self, actor, run_id: str) -> dict:
         run = self.get(actor, run_id)
-        with self.connections._lock:
-            conn = self.db._store.conn
+        with self.db.read(actor.tenant_id) as conn:
             doc = self.connections._load(conn, actor, run["connection_id"])
             view = self.connections.view(conn, doc)
             check = self.db.check_run(conn, actor.tenant_id, doc["id"], run["check_run_id"]) if run.get("check_run_id") else None
         return run_report(run, view, check, self.connections.secrets.values())
 
     def connection_report(self, actor, connection_id: str) -> dict:
-        with self.connections._lock:
-            conn = self.db._store.conn
+        with self.db.read(actor.tenant_id) as conn:
             doc = self.connections._load(conn, actor, connection_id)
             view = self.connections.view(conn, doc)
             check = self.connections.latest_check(conn, doc)
@@ -87,14 +85,13 @@ class LabService:
             if permission not in actor.permissions:
                 raise permission_error(permission)
         request_hash = digest(body.model_dump())
-        with self.connections._lock:
-            prior = self.db.lab_run_by_key(self.db._store.conn, actor.tenant_id, actor.principal_id, idempotency_key)
+        with self.db.read(actor.tenant_id) as conn:
+            prior = self.db.lab_run_by_key(conn, actor.tenant_id, actor.principal_id, idempotency_key)
         if prior is not None:
             if prior[0] != request_hash:
                 raise error(409, "idempotency_conflict", "This Idempotency-Key was used for a different lab request")
             return {**prior[1], "replayed": True}
-        with self.connections._lock:
-            conn = self.db._store.conn
+        with self.db.read(actor.tenant_id) as conn:
             doc = self.connections._load(conn, actor, body.connection_id)
             view = self.connections.view(conn, doc)
         capability, payload = body.capability, dict(body.input)
@@ -126,7 +123,7 @@ class LabService:
             getattr(self, "_" + body.mode)(actor, doc, run, body, capability, payload)
         run["latency_ms"] = round((time.monotonic() - started) * 1000)
         run["finished_at"] = utcnow()
-        with self.db.tx() as conn:
+        with self.db.tx(actor.tenant_id) as conn:
             prior = self.db.lab_run_by_key(conn, actor.tenant_id, actor.principal_id, idempotency_key)
             if prior is not None:
                 if prior[0] != request_hash:

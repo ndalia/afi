@@ -140,9 +140,11 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         from .websites.postgres import PostgresWebsiteRepository
         from .workers.commerce import CommerceConnectors
         from .workers.worker import Worker
+        from .connections.postgres import PostgresConnectionStore
         try:
             engine_store = open_engine_store(config.database_url, config.migration_database_url,
                                              list(profiles.values()), registry)
+            connections.db = PostgresConnectionStore(engine_store.pool)
         except Exception:
             store.close()
             raise
@@ -171,7 +173,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
                              tenant_per_minute=config.limit_tenant_per_minute,
                              max_inflight_writes_per_tenant=config.limit_max_inflight_writes)
     mcp_server = None
-    pools = []
+    pools = [connections.db] if config.database_url else []
     @asynccontextmanager
     async def lifespan(app):
         if configure_logs:

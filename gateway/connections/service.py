@@ -38,7 +38,6 @@ class ConnectionService:
     def __init__(self, store, *, secrets: SecretResolver | None = None, websites: WebsiteDirectory | None = None,
                  transport_factory: Callable[[], httpx.BaseTransport] | None = None):
         self.db = ConnectionStore(store)
-        self._lock = store._lock
         self.secrets = secrets or FixtureSecrets()
         self.websites = websites or NoWebsites()
         self.transport_factory = transport_factory or httpx.HTTPTransport
@@ -73,17 +72,15 @@ class ConnectionService:
                 "readiness": readiness(doc, adapter, run)}
 
     def get(self, actor, connection_id: str) -> dict:
-        with self._lock:
-            return self.view(self.db._store.conn, self._load(self.db._store.conn, actor, connection_id))
+        with self.db.read(actor.tenant_id) as conn:
+            return self.view(conn, self._load(conn, actor, connection_id))
 
     def list(self, actor) -> dict:
-        with self._lock:
-            conn = self.db._store.conn
+        with self.db.read(actor.tenant_id) as conn:
             return {"connections": [self.view(conn, d) for d in self.db.connections(conn, actor.tenant_id)]}
 
     def check_run(self, actor, connection_id: str, run_id: str) -> dict:
-        with self._lock:
-            conn = self.db._store.conn
+        with self.db.read(actor.tenant_id) as conn:
             self._load(conn, actor, connection_id)
             run = self.db.check_run(conn, actor.tenant_id, connection_id, run_id)
         if run is None:
@@ -91,13 +88,13 @@ class ConnectionService:
         return run
 
     # -- writes ------------------------------------------------------------
-    def _mutate(self, actor, connection_id: str, body: Revisioned, event: str, change: Callable[[dict], dict]):
-        with self.db.tx() as conn:
+    def _mutate(self, actor, connection_id: str, body: Revisioned, event: str, change: Callable[[dict, object], dict]):
+        with self.db.tx(actor.tenant_id) as conn:
             doc = self._load(conn, actor, connection_id)
             if body.expected_revision != doc["revision"]:
                 raise error(409, "stale_revision", "The connection changed; reload it",
                             current_revision=doc["revision"])
-            data = change(doc)
+            data = change(doc, conn)
             now = utcnow()
             doc["updated_at"] = now
             self.db.save_connection(conn, doc)
@@ -126,7 +123,7 @@ class ConnectionService:
                "test_resources": body.test_resources.model_dump(), "state": "authorization_required",
                "state_reason": "credential_missing", "revision": 1, "bindings": {}, "last_check": None,
                "created_by": actor.principal_id, "created_at": now, "updated_at": now}
-        with self.db.tx() as conn:
+        with self.db.tx(actor.tenant_id) as conn:
             self.db.insert_connection(conn, doc)
             self.db.event(conn, doc, "connection.created", actor.principal_id,
                           {"website_id": website.id, "adapter": doc["adapter"], "environment": body.environment}, now)
@@ -137,7 +134,7 @@ class ConnectionService:
             raise error(422, "credential_not_provisioned",
                         "No credential with that reference is provisioned for this tenant")
 
-        def change(doc):
+        def change(doc, conn):
             if doc["state"] == "disconnected":
                 raise error(409, "connection_disconnected", "Create a new connection to reconnect")
             doc["credential"] = {"ref": body.secret_ref, "attached_at": utcnow(), "attached_by": actor.principal_id}
@@ -151,7 +148,7 @@ class ConnectionService:
         if not changes:
             raise error(422, "no_changes", "Nothing to change")
 
-        def change(doc):
+        def change(doc, conn):
             if doc["state"] == "disconnected":
                 raise error(409, "connection_disconnected", "Create a new connection to reconnect")
             doc["settings"].update(changes)
@@ -162,8 +159,8 @@ class ConnectionService:
         return self._mutate(actor, connection_id, body, "connection.settings_changed", change)
 
     def test(self, actor, connection_id: str, body: Revisioned) -> dict:
-        with self._lock:
-            doc = self._load(self.db._store.conn, actor, connection_id)
+        with self.db.read(actor.tenant_id) as conn:
+            doc = self._load(conn, actor, connection_id)
         if body.expected_revision != doc["revision"]:
             raise error(409, "stale_revision", "The connection changed; reload it", current_revision=doc["revision"])
         if doc["state"] == "disconnected":
@@ -183,7 +180,7 @@ class ConnectionService:
                "finished_at": utcnow(), "mutating": False,
                "status": run_status(results),
                "results": results, "observed": observed}
-        with self.db.tx() as conn:
+        with self.db.tx(actor.tenant_id) as conn:
             current = self._load(conn, actor, connection_id)
             self.db.insert_check_run(conn, run)
             changed = current["revision"] != doc["revision"]
@@ -218,19 +215,18 @@ class ConnectionService:
                       run["finished_at"])
 
     def publish(self, actor, connection_id: str, body: CapabilityPublication) -> dict:
-        with self._lock:
-            conn = self.db._store.conn
+        with self.db.read(actor.tenant_id) as conn:
             doc = self._load(conn, actor, connection_id)
             ready = {r["capability"]: r for r in self.view(conn, doc)["readiness"]}
         if body.capability not in ready:
             raise error(422, "capability_not_in_adapter", "The adapter does not offer that capability")
 
-        def change(doc):
+        def change(doc, conn):
             if body.action == "unpublish":
                 doc["bindings"][body.capability] = {**doc["bindings"].get(body.capability, {}), "status": "unpublished",
                                                     "unpublished_by": actor.principal_id}
                 return {"capability": body.capability, "action": "unpublish"}
-            others = [d for d in self.db.connections(self.db._store.conn, actor.tenant_id) if d["id"] != doc["id"]
+            others = [d for d in self.db.connections(conn, actor.tenant_id) if d["id"] != doc["id"]
                       and d["state"] != "disconnected"
                       and d["bindings"].get(body.capability, {}).get("status") == "published"]
             if others:
@@ -248,7 +244,7 @@ class ConnectionService:
         return self._mutate(actor, connection_id, body, "capability." + body.action, change)
 
     def disconnect(self, actor, connection_id: str, body: Revisioned) -> dict:
-        def change(doc):
+        def change(doc, conn):
             if doc["state"] == "disconnected":
                 raise error(409, "connection_disconnected", "Already disconnected")
             doc["credential"] = None
@@ -258,16 +254,14 @@ class ConnectionService:
         return self._mutate(actor, connection_id, body, "connection.disconnected", change)
 
     def events(self, actor, connection_id: str) -> list[dict]:
-        with self._lock:
-            conn = self.db._store.conn
+        with self.db.read(actor.tenant_id) as conn:
             self._load(conn, actor, connection_id)
             return self.db.events(conn, actor.tenant_id, connection_id)
 
     # -- runtime binding (read by the connector overlay; never opens a transaction) --
     def runtime(self, tenant_id: str) -> list[dict]:
         out = []
-        with self._lock:
-            conn = self.db._store.conn
+        with self.db.read(tenant_id) as conn:
             for doc in self.db.connections(conn, tenant_id):
                 published = frozenset(c for c, b in doc["bindings"].items() if b.get("status") == "published")
                 if not published and doc["state"] == "disconnected":
