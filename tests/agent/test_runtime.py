@@ -4,6 +4,9 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from uuid import uuid4
 
+from datetime import datetime, timedelta, timezone
+
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from gateway.agent.contract import PlannerUnavailable
@@ -295,13 +298,33 @@ class AgentRuntimeTests(TestCase):
             p["citations"] = ["ks_fake@9"]
             return p
 
-        for mutate in (other_order, write_only, unknown_capability, url_field, invented_citation):
+        def read_only_return(p):
+            p["steps"] = p["steps"][:1]
+            return p
+
+        def substituted_order(p):
+            p["normalized"]["input"]["order_id"] = "ord_1002"
+            for step in p["steps"]:
+                if "order_id" in step["input"]:
+                    step["input"]["order_id"] = "ord_1002"
+            return p
+
+        def changed_reason(p):
+            p["normalized"]["input"]["reason"] = "Changed my mind"
+            p["steps"][2]["input"]["reason"] = "Changed my mind"
+            return p
+
+        for mutate in (other_order, write_only, unknown_capability, url_field, invented_citation, read_only_return,
+                       substituted_order):
             with self.subTest(mutate.__name__):
                 self._with_planner(Swap(mutate))
                 before = self.intents()
                 out = self.submit(nl("Please return order ord_1001 because it was the wrong size"))
                 self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_output_invalid"))
                 self.assertEqual(self.intents(), before)
+        self._with_planner(Swap(changed_reason))
+        out = self.submit(structured("returns.create", order_id="ord_1001", reason="Wrong size"))
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_output_invalid"))
 
     def test_unavailable_planner_fails_closed(self):
         class Down:
@@ -368,6 +391,88 @@ class AgentRuntimeTests(TestCase):
         done = self.get(out["id"])
         self.assertEqual(done["status"], "denied")
         self.assertEqual(self.provider_returns(), 0)
+
+    def test_planner_cannot_turn_a_structured_read_into_a_write(self):
+        good = FixturePlanner()
+
+        class Escalate:
+            ref = good.ref
+
+            def plan(self, request):
+                forged = request.model_copy(update={"outcome": request.outcome.model_copy(
+                    update={"capability": "returns.create"}), "structured": {"reason": "x"}})
+                return good.plan(forged)
+        self._with_planner(Escalate())
+        out = self.submit(structured("orders.track", order_id="ord_1001"))
+        self.assertEqual((out["status"], out["error"]["code"]), ("failed", "planner_output_invalid"))
+        self.assertEqual(self.intents(), 0)
+
+    def test_null_required_input_asks_for_it(self):
+        out = self.submit(structured("returns.create", order_id="ord_1001", reason=None))
+        self.assertEqual(out["status"], "needs_input")
+        self.assertEqual([m["field"] for m in out["clarification"]["missing_fields"]], ["reason"])
+
+    def test_polling_after_the_deadline_still_reports_a_timely_approved_return(self):
+        out = self.awaiting()
+        self.decide(out["plan"]["steps"][2]["intent_id"])
+        service = self.app.state.company_agent
+        later = datetime.now(timezone.utc) + timedelta(hours=2)
+        service.clock = lambda: later
+        done = self.get(out["id"])
+        self.assertEqual((done["status"], done["effects"][0]["state"]), ("completed", "verified"))
+
+    def test_unapproved_plan_expires_at_the_deadline(self):
+        out = self.awaiting()
+        later = datetime.now(timezone.utc) + timedelta(hours=2)
+        self.app.state.company_agent.clock = lambda: later
+        done = self.get(out["id"])
+        self.assertEqual(done["status"], "failed")
+        self.assertIn("approval_expired", (done["error"]["code"], done["error"]["cause"]))
+        self.assertEqual(done["next_actions"][0]["kind"], "submit_new_request")
+        self.assertEqual(self.provider_returns(), 0)
+
+    def test_transient_engine_errors_never_terminate_an_in_flight_step(self):
+        out = self.awaiting()
+        service = self.app.state.company_agent
+        real = service.engine
+
+        class Outage:
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def get(self, actor, intent_id):
+                raise HTTPException(503, detail={"code": "provider_unreachable", "message": "down"})
+        service.engine = Outage()
+        try:
+            response = self.client.get(f"/v1/agent/requests/{out['id']}", headers=AGENT)
+        finally:
+            service.engine = real
+        self.assertEqual((response.status_code, response.json()["detail"]["code"]), (503, "provider_unreachable"))
+        self.assertEqual(self.get(out["id"])["status"], "awaiting_approval")
+
+    def test_stored_results_are_hidden_once_the_order_is_no_longer_the_customers(self):
+        out = self.submit(structured("orders.track", order_id="ord_1001"))
+        self.assertEqual(out["status"], "completed")
+        with self.app.state.store.tx() as conn:
+            conn.execute("UPDATE orders SET customer_id='cus_bob' WHERE id='ord_1001'")
+        response = self.client.get(f"/v1/agent/requests/{out['id']}", headers=AGENT)
+        self.assertEqual((response.status_code, response.json()["detail"]["code"]), (404, "not_found"))
+
+    def test_continuation_survives_an_interruption_after_it_is_recorded(self):
+        first = self.submit(nl("I want to return order ord_1001"))
+        service = self.app.state.company_agent
+        real = service._advance_and_save
+
+        def crash(actor, doc):
+            raise RuntimeError("process died")
+        service._advance_and_save = crash
+        body = {"revision": 1, "answers": {"reason": "Wrong size"}}
+        with self.assertRaises(RuntimeError):
+            self.client.post(f"/v1/agent/requests/{first['id']}/continuations",
+                             headers={**AGENT, "Idempotency-Key": "c-crash"}, json=body)
+        service._advance_and_save = real
+        out = self.continue_(first["id"], body, key="c-crash")
+        self.assertEqual((out["status"], out["revision"]), ("awaiting_approval", 2))
 
     def test_default_demo_still_has_no_mcp_route_and_publishes_agent_paths(self):
         paths = self.app.openapi()["paths"]
