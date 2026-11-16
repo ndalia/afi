@@ -57,6 +57,9 @@ class ConnectionRegistry(ConnectorRegistry):
     def _instance(self, spec: ConnectorConfig, secret: str) -> HttpCommerceConnector:
         key = (spec.id, fingerprint(spec), hash(secret))
         if key not in self._instances:
+            # Drop this connection's retired clients; nothing new binds to them once settings change.
+            for retired in [k for k in self._instances if k[0] == spec.id]:
+                del self._instances[retired]
             self._instances[key] = HttpCommerceConnector(spec, secret, transport=self.transport_factory())
         return self._instances[key]
 

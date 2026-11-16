@@ -164,6 +164,25 @@ class ConnectionLabTest(unittest.TestCase):
         self.assertEqual(ready["products.search"]["state"], "needs_mapping")
         self.assertEqual(ready["orders.track"]["state"], "needs_scope")
 
+    def test_reconfiguration_keeps_one_client_per_connection(self):
+        conn = self.h.ready_connection()
+        registry = self.h.app.state.registry
+        registry.tenant("maison_demo")
+        before = [k for k in registry._instances if k[0] == conn["id"]]
+        self.assertEqual(len(before), 1)
+        current = self.client.get(f"/v1/connections/{conn['id']}", headers=OPERATOR).json()
+        changed = self.client.patch(f"/v1/connections/{conn['id']}", headers=OPERATOR,
+                                    json={"expected_revision": current["revision"], "timeout_ms": 4000})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        checked = self.h.check(changed.json())
+        for capability in ("orders.track", "returns.create"):
+            self.assertEqual(self.h.publish(checked["connection"], capability).status_code, 200)
+            checked["connection"] = self.client.get(f"/v1/connections/{conn['id']}", headers=OPERATOR).json()
+        registry.tenant("maison_demo")
+        after = [k for k in registry._instances if k[0] == conn["id"]]
+        self.assertEqual(len(after), 1)
+        self.assertNotEqual(after, before)
+
     # -- lab --
     def test_walkthrough_preview_execute_verify_replay(self):
         conn = self.h.ready_connection()
