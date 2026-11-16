@@ -170,10 +170,10 @@ class McpCompanyAgentTests(IsolatedAsyncioTestCase):
             waiting = self.data(await self.request(client, {**RETURN, "input": {"order_id": "ord_1001",
                                                                                 "reason": "Too small"}}, "mcp-cancel-2"))
             self.assertEqual(waiting["status"], "awaiting_approval")
-            refused = self.error_text(await client.call_tool("afi_agent_cancel",
-                                                             {"request_id": waiting["id"], "revision": 1}))
-            self.assertIn('"status":409', refused)
-            self.assertIn("not_cancellable", refused)
+            withdrawn = self.data(await client.call_tool("afi_agent_cancel",
+                                                         {"request_id": waiting["id"], "revision": 1}))
+            self.assertEqual((withdrawn["status"], withdrawn["plan"]["steps"][2]["status"]),
+                             ("cancelled", "cancelled"))
             track = {"kind": "structured", "capability": "orders.track", "input": {"order_id": "ord_1001"}}
             done = self.data(await self.request(client, track, "mcp-cancel-3"))
             self.assertIn("not_cancellable", self.error_text(

@@ -80,7 +80,7 @@ ErrorCode = Literal[
     "revision_conflict",          # continuation named a revision that is not the current one
     "revision_not_allowed",       # continuation is only accepted in needs_input
     "request_key_conflict",       # the request key was used for a different payload (HTTP 409)
-    "not_cancellable",            # already terminal
+    "not_cancellable",            # already terminal, or a step is running / verification_pending
     "step_denied",                # a step was denied; ``error.step_id`` and ``error.cause`` say why
     "step_failed",                # a step failed; ``error.step_id`` and ``error.cause`` say why
     "outcome_unknown",            # a write is verification_pending; dependent steps stopped
@@ -149,9 +149,8 @@ class AgentContinuation(_Strict):
 class CancelRequest(_Strict):
     """``POST /v1/agent/requests/{id}/cancel``. Stops future dispatch; never reverses committed work.
 
-    A write awaiting approval is withdrawn and never executed. Withdrawal needs the engine
-    transition ``Engine.withdraw``, deferred to a later bot 02 PR; until it exists the runtime answers
-    ``409 not_cancellable`` rather than leave an approvable intent behind.
+    A write awaiting approval is withdrawn through ``Engine.withdraw`` and never executed. A step running or
+    verification_pending answers ``409 not_cancellable``.
     """
     revision: int = Field(ge=1)
 

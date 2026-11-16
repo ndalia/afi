@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from uuid import uuid4
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
@@ -13,6 +14,7 @@ from gateway.agent.contract import PlannerUnavailable
 from gateway.agent.knowledge import FixtureKnowledge
 from gateway.agent.planner import FixturePlanner
 from gateway.app import create_app
+from gateway.auth import DEMO_PRINCIPALS
 
 AGENT = {"Authorization": "Bearer demo-agent-key"}
 OTHER = {"Authorization": "Bearer demo-other-agent-key"}
@@ -231,13 +233,71 @@ class AgentRuntimeTests(TestCase):
         self.assertEqual((out["status"], out["error"]["code"]), ("denied", "unsupported_request"))
         self.assertEqual(self.intents(), 0)
 
-    def test_cancel_in_needs_input_and_not_while_awaiting_approval(self):
+    def cancel(self, request_id, revision=1):
+        return self.client.post(f"/v1/agent/requests/{request_id}/cancel", headers=AGENT, json={"revision": revision})
+
+    def test_cancel_in_needs_input(self):
         first = self.submit(nl("I want to return order ord_1001"))
-        cancelled = self.client.post(f"/v1/agent/requests/{first['id']}/cancel", headers=AGENT, json={"revision": 1})
-        self.assertEqual(cancelled.json()["status"], "cancelled")
+        self.assertEqual(self.cancel(first["id"]).json()["status"], "cancelled")
+
+    def test_cancel_withdraws_a_write_awaiting_approval_and_it_is_never_executed(self):
         out = self.awaiting()
-        refused = self.client.post(f"/v1/agent/requests/{out['id']}/cancel", headers=AGENT, json={"revision": 1})
+        intent = out["plan"]["steps"][2]["intent_id"]
+        plan_hash = self.client.get(f"/v1/intents/{intent}", headers=OPERATOR).json()["approval"]["plan_hash"]
+        cancelled = self.cancel(out["id"])
+        self.assertEqual(cancelled.status_code, 200, cancelled.text)
+        view = cancelled.json()
+        self.assertEqual((view["status"], view["plan"]["steps"][2]["status"]), ("cancelled", "cancelled"))
+        self.assertEqual(view["effects"], [])
+        engine = self.client.get(f"/v1/intents/{intent}", headers=OPERATOR).json()
+        self.assertEqual((engine["status"], engine["error"]["code"], engine["approval"]["status"]),
+                         ("denied", "customer_withdrew", "withdrawn"))
+        self.assertIn("approval.withdrawn", [e["type"] for e in engine["events"]])
+        approve = self.client.post(f"/v1/intents/{intent}/approval", headers=OPERATOR,
+                                   json={"decision": "approve", "plan_hash": plan_hash})
+        self.assertEqual(approve.status_code, 409)
+        self.assertEqual(self.cancel(out["id"]).json()["status"], "cancelled")
+        self.assertEqual(self.get(out["id"])["status"], "cancelled")
+        self.assertEqual(self.provider_returns(), 0)
+
+    def test_cancel_after_the_operator_approved_reports_the_outcome_instead(self):
+        out = self.awaiting()
+        intent = out["plan"]["steps"][2]["intent_id"]
+        engine, real = self.app.state.company_agent.engine, self.app.state.company_agent.engine.withdraw
+
+        def approved_first(actor, intent_id):
+            self.decide(intent_id)
+            return real(actor, intent_id)
+        engine.withdraw = approved_first
+        try:
+            refused = self.cancel(out["id"])
+        finally:
+            engine.withdraw = real
         self.assertEqual((refused.status_code, refused.json()["detail"]["code"]), (409, "not_cancellable"))
+        done = self.get(out["id"])
+        self.assertEqual((done["status"], done["effects"][0]["state"]), ("completed", "verified"))
+        self.assertEqual(self.provider_returns(), 1)
+
+    def test_only_the_requesting_agent_can_withdraw(self):
+        out = self.awaiting()
+        intent = out["plan"]["steps"][2]["intent_id"]
+        owner = DEMO_PRINCIPALS["demo-agent-key"]
+        same_tenant = replace(owner, principal_id="agent_mallory")
+        for actor, status in ((DEMO_PRINCIPALS["demo-operator-key"], 403),
+                              (DEMO_PRINCIPALS["demo-other-agent-key"], 404), (same_tenant, 404)):
+            with self.assertRaises(HTTPException) as caught:
+                self.app.state.engine.withdraw(actor, intent)
+            self.assertEqual(caught.exception.status_code, status, actor.principal_id)
+        self.assertEqual(self.client.get(f"/v1/intents/{intent}", headers=OPERATOR).json()["status"],
+                         "pending_approval")
+
+    def test_a_decided_intent_cannot_be_withdrawn(self):
+        out = self.awaiting()
+        intent = out["plan"]["steps"][2]["intent_id"]
+        self.decide(intent, "deny")
+        with self.assertRaises(HTTPException) as caught:
+            self.app.state.engine.withdraw(DEMO_PRINCIPALS["demo-agent-key"], intent)
+        self.assertEqual((caught.exception.status_code, caught.exception.detail["code"]), (409, "not_withdrawable"))
 
     # ---- budgets and planner trust -------------------------------------------------
 

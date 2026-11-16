@@ -573,6 +573,25 @@ class Engine:
                 return self._output(conn, doc)
         return self._execute(actor, intent_id, operation)
 
+    def withdraw(self, actor: Principal, intent_id: str) -> dict:
+        """The intent's own agent withdraws a write that still awaits approval; it is never executed."""
+        if actor.role != "agent":
+            raise api_error(403, "agent_required", "Only the requesting agent can withdraw its request")
+        with self.store.tx() as conn:
+            self._load(conn, actor, intent_id)
+            # Locked like an approval, so a withdrawal and an operator decision cannot both win.
+            doc = conn.intent(actor.tenant_id, intent_id, lock=True)["document"]
+            approval = doc.get("approval")
+            if approval and approval["status"] == "withdrawn":
+                return self._output(conn, doc)
+            if doc["status"] != "pending_approval" or not approval or approval["status"] != "pending":
+                raise api_error(409, "not_withdrawable", "Only a plan that still awaits approval can be withdrawn")
+            approval["status"] = "withdrawn"
+            self._event(conn, doc, "approval.withdrawn", {"principal_id": actor.principal_id,
+                                                          "plan_hash": approval["plan_hash"]})
+            self._deny(conn, doc, "customer_withdrew", "The customer withdrew this request before approval")
+            return self._output(conn, doc)
+
     def _execute(self, actor, intent_id, operation):
         with self.store.tx() as conn:
             # Another writer may have prepared an operation on this order since the plan was checked.
