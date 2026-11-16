@@ -53,6 +53,8 @@ OK, ERROR, NEEDS_INPUT, WAITING_EXIT, DENIED, SETUP, AUTH, RATE_LIMITED, CONFLIC
     0, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18)
 
 RETRY_SAME_KEY = "Retry later with the same command and the same key; nothing new is created by a retry."
+NEW_REQUEST_LATER = ("This request has finished and will not run again; when the condition clears, submit a new "
+                     "request with a new key.")
 NEXT_STEPS = {
     "unauthorized": (AUTH, "Check AFI_AGENT_TOKEN or AFI_AGENT_TOKEN_FILE. Obtain a current delegation for this "
                            "customer from the business; the gateway does not reveal why a credential is invalid."),
@@ -439,7 +441,8 @@ def describe(intent, record=None):
         code = error.get("code", status)
         exit_code, step = NEXT_STEPS.get(code, (DENIED, "The business declined this request. Do not retry it "
                                                         "through another route."))
-        out |= {"exit": exit_code, "error": error, "next_step": step}
+        # A finished intent is replayed as it is, so a same-key retry can never run it again.
+        out |= {"exit": exit_code, "error": error, "next_step": step.replace(RETRY_SAME_KEY, NEW_REQUEST_LATER)}
     else:
         out |= {"exit": ERROR, "next_step": "Unrecognized intent state; report it to the business."}
     return out
