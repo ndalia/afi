@@ -616,3 +616,26 @@ class UrlToVerifiedActionTests(LabCase):
                        plan_hash=preview["plan_hash"]).json()
         self.assertEqual((run["status"], len(self.api.returns()), self.api.attempts("create_return")),
                          ("verified", 1, 1), run)
+
+    def test_discovery_proposed_connection_needs_a_completed_candidate_inspection(self):
+        if "/v1/websites" not in self.gw.routes():
+            self.skipTest(BLOCKED_WEBSITES)
+        bare = self.call("POST", "/v1/websites", {"url": self.storefront.origin + "/products"}, ok=(202,)).json()
+        deadline = time.monotonic() + 30
+        while (bare["latest_inspection"] or {}).get("state") not in TERMINAL:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.1)
+            bare = self.call("GET", f"/v1/websites/{bare['id']}").json()
+        self.assertNotEqual(bare["latest_inspection"]["result"], "integration_candidate")
+        refused = self.call("POST", "/v1/connections", {
+            "website_id": bare["id"], "environment": "fixture", "provider": "Fixture Storefront API",
+            "base_url": self.api.origin, "source": "discovery_proposal",
+            "test_resources": {"customer_id": "cus_alice", "order_id": "ord_1001", "denied_customer_id": "cus_bob"}},
+            ok=(409,))
+        self.assertEqual(refused.json()["detail"]["code"], "website_not_offering_adapter")
+        proposed = self.create(source="discovery_proposal")  # the storefront inspected with its descriptor
+        self.assertEqual(proposed["website"]["id"], self.registered_website())
+        run = self.check(self.declare_writes(self.authorize(proposed)))
+        self.assertEqual(self.readiness(run["connection"])["returns.create"]["state"], "write_disabled")
+        self.assertEqual(self.readiness(run["connection"])["returns.create"]["reason"], "spec_derived_writes_refused")
+        self.assertEqual((self.api.returns(), self.api.attempts("create_return")), ([], 0))

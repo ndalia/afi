@@ -35,7 +35,7 @@ Results are **pass**, **fail**, **xfail** (known defect, recorded as `expectedFa
 | HTTP connector against the fake provider in its own process | `tests/fake_provider/` | 01 ([#19](https://github.com/ndalia/afi/pull/19)) | 11 | pass |
 | PostgreSQL ledger | `tests/persistence/` | 03 ([#18](https://github.com/ndalia/afi/pull/18)) | 62 | skipped: no `GATEWAY_TEST_POSTGRES_DSN` or `postgres` extra |
 | Slice A effects: storefront API and gateway in their own processes, SQLite and PostgreSQL 16 | `tests/e2e/test_slice_a_effects.py`, `tests/e2e/harness.py`, `tests/e2e/sites/storefront_api.py` | 08 (this PR) | 35 | see [Slice A](#slice-a-a-website-can-connect-and-do-something) |
-| Slice A fixture websites, inspection, egress, lab and the whole slice | `tests/e2e/test_slice_a_websites.py`, `tests/e2e/sites/server.py` | 08 (this PR) | 34 | 12 fixture tests pass everywhere. The 22 tests on #53's and #54's routes are blocked (skipped) on this branch and pass on local checkouts with the PRs |
+| Slice A fixture websites, inspection, egress, lab and the whole slice | `tests/e2e/test_slice_a_websites.py`, `tests/e2e/sites/server.py` | 08 (this PR) | 35 | 12 fixture tests pass everywhere. The 23 tests on #53's and #54's routes are blocked (skipped) on this branch and pass on local checkouts with the PRs |
 | Console in a browser | `tests/ui/` | 06 ([#9](https://github.com/ndalia/afi/pull/9), [#20](https://github.com/ndalia/afi/pull/20), [#31](https://github.com/ndalia/afi/pull/31)) | 37 | pass in headless Chromium (Playwright 1.65.2); skipped without Playwright |
 
 Slice A run (2026-11-15, Python 3.12.16). This branch is `main` at `63d49a6` (with #47) plus this PR, 538 tests:
@@ -191,6 +191,7 @@ The tests skip as **blocked** without `/v1/lab/runs`. The results come from #54'
 | SA 37 | Lab permissions and the owner's self-approval decision | `test_lab_permissions_and_the_owner_self_approval_decision` | Viewer cannot preview, reviewer alone cannot execute (403, 0 writes); the operator who previewed may approve and execute it (1 record) | blocked (#54) | pass |
 | SA 38 | Connection changed after preview | `test_a_connection_change_after_preview_makes_execute_stale_without_effect` | Execute is `409 capability_not_enabled` until re-checked and re-published, then `409 stale_binding_revision`; 0 writes | blocked (#54) | pass |
 | SA 39 | Committed write, response lost, in the lab | `test_committed_write_with_lost_response_is_reconciled_without_a_second_effect` | `verification_pending`, 1 record; reconcile `succeeded` and cites it; still 1 record and 1 request | blocked (#54) | pass |
+| SA 41 | Connection to a website id not registered in the tenant | `test_a_connection_must_name_a_website_registered_in_the_tenant` | `404 website_not_found`, 0 provider requests | blocked (#54) | pass |
 | SA 33 | Lab report counts | — | #54's reports mark provider-side counts `not_measured`; this suite counts them at the provider instead (SA 31) | — | not run as a report check |
 | SA 34 | Disable or disconnect | — | New writes blocked, evidence kept | — | not run |
 
@@ -198,7 +199,7 @@ The tests skip as **blocked** without `/v1/lab/runs`. The results come from #54'
 
 | ID | Scenario | Test (saw) | Expected | `main` / this branch | #54 `195335a` + this branch |
 | --- | --- | --- | --- | --- | --- |
-| SA 40 | Register the storefront URL with its descriptor, get `integration_candidate` with 0 API requests, connect the candidate's website id with `expected_account_id`, check, publish, preview (0 writes), execute | `UrlToVerifiedActionTests.test_url_to_verified_action` | `verified`, exactly 1 provider record and 1 write request | blocked | pass. #54 now resolves the connection's website through #53's store, so the link is enforced: an unregistered id gets `404 website_not_found` |
+| SA 40 | Register the storefront URL with its descriptor, get `integration_candidate` with 0 API requests, connect the candidate's website id with `expected_account_id`, check, publish, preview (0 writes), execute | `UrlToVerifiedActionTests.test_url_to_verified_action` | `verified`, exactly 1 provider record and 1 write request | blocked | pass. #54 now resolves the connection's website through #53's store, so the link is enforced (SA 41) |
 
 ### Decisions
 
