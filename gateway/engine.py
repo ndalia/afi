@@ -11,6 +11,7 @@ from .config import Settings
 from .commerce import (ACCESS_CODES, AmbiguousOutcome, CommerceContext, ConnectorError, ConnectorRegistry,
                        ConnectorUnavailable, InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest,
                        SafePreDispatchFailure, owned, verify_return)
+from .analytics import MAX_INTENTS, summarize
 from .db import EngineStore, canonical, utcnow
 from .persistence.errors import PolicyVersionConflict
 from .workflows.lifecycle import TERMINAL
@@ -249,6 +250,19 @@ class Engine:
             self._save(conn, doc)
         return state
 
+    @staticmethod
+    def settled_outcome(state: str, error_class: str | None) -> tuple[str, str | None] | None:
+        """The (status, error code) `_settle` gives an intent for a worker-settled operation; None if unsettled."""
+        if state == "verified":
+            return "succeeded", None
+        if state == "failed":
+            return "failed", error_class if error_class in ACCESS_CODES else "provider_conflict"
+        if state == "aborted" and error_class in PREFLIGHT_DENIALS:
+            return "denied", error_class
+        if state == "aborted":
+            return "failed", "connector_unavailable" if error_class == "connector_unavailable" else "provider_unreachable"
+        return None
+
     def _fail(self, conn, doc, code, message):
         doc.update(status="failed", error={"code": code, "message": message})
         self._event(conn, doc, "operation.failed", {"code": code})
@@ -399,6 +413,7 @@ class Engine:
         plan is stored: a write plan always waits in ``pending_approval`` for an explicit approval of
         its exact hash. A replay returns the stored intent and never executes either.
         """
+        started_at = utcnow()
         if req.capability not in actor.scopes:
             raise api_error(403, "scope_required", "Credential does not authorize this capability")
         try:
@@ -444,7 +459,8 @@ class Engine:
                    "created_at": now, "updated_at": now, "plan": None, "policy_version": policy["version"],
                    "approval": None, "result": None, "receipt": None, "error": None}
             conn.insert_intent(doc, idempotency_key, request_hash)
-            self._event(conn, doc, "intent.received", {"capability": req.capability})
+            # started_at precedes the company reads above, so time to outcome includes provider latency.
+            self._event(conn, doc, "intent.received", {"capability": req.capability, "started_at": started_at})
             missing = [field for field in REQUIRED_FIELDS[req.capability] if field not in validated_input]
             if missing:
                 doc["result"] = {"missing_fields": missing, "message": "Submit the completed input with a new idempotency key"}
@@ -748,6 +764,17 @@ class Engine:
         if violation:
             return violation[0]
         return "return_already_exists" if evidence.return_exists else None
+
+    def analytics(self, actor: Principal, days: int) -> dict:
+        now = datetime.now(timezone.utc)
+        with self.store.tx() as conn:
+            rows = conn.analytics_rows(actor.tenant_id, (now - timedelta(days=days)).isoformat(), MAX_INTENTS)
+        try:
+            environment = self._connectors(actor.tenant_id).environment
+        except ConnectorUnavailable:
+            environment = "mock"
+        return summarize(rows, days=days, environment=environment, now=now,
+                         settle=self.settled_outcome if self.store.queues_dispatch else None)
 
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:

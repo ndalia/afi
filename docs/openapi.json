@@ -661,6 +661,107 @@
         ]
       }
     },
+    "/v1/analytics": {
+      "get": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Analytics",
+        "operationId": "analytics_v1_analytics_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 1,
+              "description": "Window ending now, in days",
+              "default": 30,
+              "title": "Days"
+            },
+            "description": "Window ending now, in days"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/integrations/mapping-proposals": {
+      "post": {
+        "tags": [
+          "Website onboarding"
+        ],
+        "summary": "Mapping Proposal",
+        "description": "Draft a read-only mapped_http connector for review. Nothing is bound, published or stored.",
+        "operationId": "mapping_proposal_v1_integrations_mapping_proposals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MappingProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Mapping Proposal V1 Integrations Mapping Proposals Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/policies": {
       "get": {
         "tags": [
@@ -3173,6 +3274,369 @@
         "title": "AgentRequestView",
         "description": "Response of every ``/v1/agent/requests`` call (HTTP and protocol adapters)."
       },
+      "AnalyticsAgent": {
+        "properties": {
+          "principal_id": {
+            "type": "string",
+            "title": "Principal Id"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "By Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "principal_id",
+          "total",
+          "by_status"
+        ],
+        "title": "AnalyticsAgent"
+      },
+      "AnalyticsApprovals": {
+        "properties": {
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "decided": {
+            "type": "integer",
+            "title": "Decided"
+          },
+          "wait": {
+            "$ref": "#/components/schemas/Percentiles"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "waiting",
+          "decided",
+          "wait"
+        ],
+        "title": "AnalyticsApprovals"
+      },
+      "AnalyticsCache": {
+        "properties": {
+          "hits": {
+            "type": "integer",
+            "title": "Hits"
+          },
+          "misses": {
+            "type": "integer",
+            "title": "Misses"
+          },
+          "hit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hit Rate"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hits",
+          "misses",
+          "hit_rate"
+        ],
+        "title": "AnalyticsCache"
+      },
+      "AnalyticsCapability": {
+        "properties": {
+          "capability": {
+            "type": "string",
+            "title": "Capability"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "By Status"
+          },
+          "time_to_outcome": {
+            "$ref": "#/components/schemas/Percentiles"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "capability",
+          "total",
+          "by_status",
+          "time_to_outcome"
+        ],
+        "title": "AnalyticsCapability"
+      },
+      "AnalyticsDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "succeeded": {
+            "type": "integer",
+            "title": "Succeeded"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date",
+          "total",
+          "succeeded"
+        ],
+        "title": "AnalyticsDay"
+      },
+      "AnalyticsProvider": {
+        "properties": {
+          "operation_failures": {
+            "type": "integer",
+            "title": "Operation Failures"
+          },
+          "verification_pending_events": {
+            "type": "integer",
+            "title": "Verification Pending Events"
+          },
+          "verification_mismatches": {
+            "type": "integer",
+            "title": "Verification Mismatches"
+          },
+          "unresolved_operations": {
+            "type": "integer",
+            "title": "Unresolved Operations"
+          },
+          "oldest_unresolved_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Unresolved Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_failures",
+          "verification_pending_events",
+          "verification_mismatches",
+          "unresolved_operations",
+          "oldest_unresolved_seconds"
+        ],
+        "title": "AnalyticsProvider"
+      },
+      "AnalyticsReason": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "count"
+        ],
+        "title": "AnalyticsReason"
+      },
+      "AnalyticsRequests": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "By Status"
+          },
+          "fulfilled_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfilled Rate"
+          },
+          "denied_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denied Rate"
+          },
+          "needs_input_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Input Rate"
+          },
+          "failed_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Rate"
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total",
+          "by_status",
+          "fulfilled_rate",
+          "denied_rate",
+          "needs_input_rate",
+          "failed_rate",
+          "open"
+        ],
+        "title": "AnalyticsRequests"
+      },
+      "AnalyticsResponse": {
+        "properties": {
+          "window_days": {
+            "type": "integer",
+            "title": "Window Days"
+          },
+          "since": {
+            "type": "string",
+            "title": "Since"
+          },
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          },
+          "traffic_class": {
+            "type": "string",
+            "title": "Traffic Class",
+            "description": "fixture, sandbox or live; fixture traffic is never customer adoption"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "description": "True when the window held more intents than were analysed"
+          },
+          "requests": {
+            "$ref": "#/components/schemas/AnalyticsRequests"
+          },
+          "by_capability": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsCapability"
+            },
+            "type": "array",
+            "title": "By Capability"
+          },
+          "by_agent": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAgent"
+            },
+            "type": "array",
+            "title": "By Agent"
+          },
+          "reasons": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/AnalyticsReason"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Reasons"
+          },
+          "approvals": {
+            "$ref": "#/components/schemas/AnalyticsApprovals"
+          },
+          "cache": {
+            "$ref": "#/components/schemas/AnalyticsCache"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/AnalyticsProvider"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsDay"
+            },
+            "type": "array",
+            "title": "Daily"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "window_days",
+          "since",
+          "generated_at",
+          "environment",
+          "traffic_class",
+          "truncated",
+          "requests",
+          "by_capability",
+          "by_agent",
+          "reasons",
+          "approvals",
+          "cache",
+          "provider",
+          "daily"
+        ],
+        "title": "AnalyticsResponse"
+      },
       "Approval": {
         "properties": {
           "id": {
@@ -5556,6 +6020,63 @@
         ],
         "title": "LabRunCreate"
       },
+      "MappingProposalRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sample",
+              "openapi"
+            ],
+            "title": "Kind",
+            "description": "sample: one JSON response of the catalog endpoint"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Provider",
+            "description": "Human label for the store"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "sample: the catalog endpoint URL; openapi: where the spec is served"
+          },
+          "document": {
+            "title": "Document",
+            "description": "The sample response or OpenAPI document; fetched from url if omitted"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url",
+            "description": "openapi: override the spec's server URL"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "provider"
+        ],
+        "title": "MappingProposalRequest"
+      },
       "MetricsResponse": {
         "properties": {
           "total_intents": {
@@ -6003,6 +6524,44 @@
           "instruction_like"
         ],
         "title": "Passage"
+      },
+      "Percentiles": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "p50_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Seconds"
+          },
+          "p95_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "count",
+          "p50_seconds",
+          "p95_seconds"
+        ],
+        "title": "Percentiles"
       },
       "PlanStep": {
         "properties": {

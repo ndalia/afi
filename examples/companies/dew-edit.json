@@ -1,0 +1,32 @@
+{
+  "tenant_id": "maison_demo",
+  "display_name": "Dew Edit (Ambassadors sandbox)",
+  "environment": "sandbox",
+  "capabilities": ["products.search"],
+  "connectors": [
+    {
+      "id": "dew_edit_catalog",
+      "kind": "mapped_http",
+      "provider": "Dew Edit on Ambassadors",
+      "roles": ["read"],
+      "mapping": {
+        "version": 1,
+        "base_url": "https://ambassadors-mvp.vercel.app",
+        "auth": {"scheme": "none"},
+        "currency": "USD",
+        "products": {
+          "path": "/api/v1/catalog",
+          "items": "data",
+          "filter": "gateway",
+          "fields": {
+            "id": "id",
+            "name": "name",
+            "description": {"join": ["category", "beauty.benefits", "beauty.features"], "sep": ", "},
+            "price_cents": "priceCents"
+          }
+        }
+      }
+    }
+  ],
+  "bindings": {"read": "dew_edit_catalog"}
+}

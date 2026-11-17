@@ -147,6 +147,8 @@ Approve the returned plan in the console. For a retry, reuse the original key an
 | GET | `/v1/controls/writes` | Operator with `viewer` | Read the global and tenant write kill switches |
 | PUT | `/v1/controls/writes` | Operator with `policy_editor` | Switch the tenant's external writes off or on |
 | GET | `/v1/metrics` | Operator with `viewer` | Read persisted intent/cache/write counts |
+| GET | `/v1/analytics?days=30` | Operator with `viewer` | Per-company report from the ledger: outcome rates and reasons, per capability and agent, approval wait, time to outcome, cache, provider failures, unresolved writes; traffic labelled `fixture`, `sandbox` or `live` |
+| POST | `/v1/integrations/mapping-proposals` | Operator with `viewer` | Draft a read-only `mapped_http` connector from a catalog sample or an OpenAPI document, with a preview; nothing is bound |
 | GET | `/v1/workspace` | Operator with `viewer` | Read the company profile without settings or credential references |
 | GET | `/v1/session` | Operator | Read the operator's tenant, id, permissions and session expiry |
 
@@ -221,7 +223,16 @@ Each company gets one profile, a JSON file whose fields are defined in `gateway/
 
 Profiles hold only `credential_ref` names, never secret values. `GET /v1/workspace` shows operators the profile without settings, URLs or credential references.
 
-Only the `demo` connector kind is implemented today. Startup refuses any profile that uses another kind instead of quietly falling back to mock commerce. The `http` kind arrives with the connector registry (brief 01).
+Three connector kinds are implemented: `demo`, `http` (a company that serves the [gateway connector protocol](docs/commerce-connectors.md#http-connector-protocol-kind-http)) and `mapped_http` (a reviewed mapping of the company's own read endpoints; see [mapped connectors](docs/commerce-connectors.md#mapped-connectors-kind-mapped_http)). Startup refuses any profile that uses another kind instead of quietly falling back to mock commerce.
+
+To serve a real store's catalog, draft a mapping, review it, and start the gateway with it. For example, the Dew Edit sandbox store on Ambassadors:
+
+```bash
+python scripts/propose_mapping.py https://ambassadors-mvp.vercel.app/api/v1/catalog --provider "Dew Edit on Ambassadors" > dew-edit.json
+GATEWAY_COMPANY_CONFIG=examples/companies/dew-edit.json python -m uvicorn gateway.app:app --host 127.0.0.1 --port 8000
+```
+
+`examples/companies/dew-edit.json` is the reviewed result: `products.search` for `demo-agent-key` reads the live Dew Edit catalog. Its other capabilities are off until Ambassadors issues AFI a read credential for orders.
 
 ## Tests
 

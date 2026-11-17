@@ -15,7 +15,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -32,6 +32,11 @@ SECRET_KEY_WORDS = ("secret", "token", "password", "passwd", "apikey", "bearer",
 IDENTIFIER = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
 
 
+def looks_secret(key: str) -> bool:
+    parts = set(re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key).lower()))
+    return bool(parts & SECRET_KEY_PARTS) or any(word in "".join(parts) for word in SECRET_KEY_WORDS)
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
@@ -44,6 +49,16 @@ class ConnectorConfig(_Strict):
     settings: dict[str, str | int | bool] = Field(default_factory=dict)
     credential_ref: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_./:-]{0,127}$")
     enabled: bool = True
+    mapping: dict[str, Any] | None = Field(
+        default=None, description="mapped_http only: the reviewed mapping of the company's own endpoints")
+
+    def needs_credential(self) -> bool:
+        if self.kind == "demo":
+            return False
+        if self.kind == "mapped_http":
+            auth = (self.mapping or {}).get("auth") or {}
+            return not (isinstance(auth, dict) and auth.get("scheme") == "none")
+        return True
 
     @field_validator("roles")
     @classmethod
@@ -56,8 +71,7 @@ class ConnectorConfig(_Strict):
     @classmethod
     def no_inline_secrets(cls, settings):
         for key in settings:
-            parts = set(re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key).lower()))
-            if parts & SECRET_KEY_PARTS or any(word in "".join(parts) for word in SECRET_KEY_WORDS):
+            if looks_secret(key):
                 raise ValueError(f"setting {key!r} looks like a secret; use credential_ref")
             value = settings[key]
             if isinstance(value, str) and "@" in value and "://" in value:
@@ -125,7 +139,7 @@ class CompanyProfile(_Strict):
     def connector_status(self, connector: ConnectorConfig, environ=os.environ) -> str:
         if not connector.enabled:
             return "disabled"
-        if connector.kind != "demo" and not (connector.credential_ref and environ.get(connector.credential_ref)):
+        if connector.needs_credential() and not (connector.credential_ref and environ.get(connector.credential_ref)):
             return "missing_credentials"
         return "configured"
 

@@ -107,6 +107,28 @@ retention window for real providers is an open decision.
 
 Records whose customer, order, or operation key differ from the request are `InvalidEvidence`. Guarantees come from the boolean settings `idempotent_writes` and `lookup_by_operation` and the integer `absence_authoritative_after_seconds`; they default to none, which makes the registry refuse write and verify bindings. They are claims the company makes about its endpoint, so the gateway cannot verify them. Say who confirmed them in the profile review.
 
+## Mapped connectors (`kind: "mapped_http"`)
+
+`MappedHttpConnector` (`gateway/commerce/mapping.py`) reads a company's **existing** endpoints, described by a reviewed mapping in the connector's `mapping` field, so onboarding a store needs no new routes on the store and no gateway code. A mapping (version 1) has:
+
+| Key | Meaning |
+| --- | --- |
+| `base_url` | `https` (plain `http` only on loopback); no credentials, query or fragment |
+| `auth` | `{"scheme": "none"}` for public data, `bearer`, or `header` with a header name; the value is always the connector's `credential_ref` |
+| `products` | `path`, optional `params` and `items` selector, `filter` (`gateway` filters the returned list by query; `provider` trusts the store's search), `fields` |
+| `order` | `path` with `{order_id}` and optionally `{customer_id}`, optional `items`, `fields` |
+
+Each field is a dotted selector (`"priceCents"`, `"price.amount"`), `{"path": ..., "transform": "dollars_to_cents" \| "string", "default": ...}`, `{"const": ...}` or `{"join": [selectors], "sep": ", "}`. Placeholders are only `{query}` and `{max_price_cents}` for products and `{customer_id}` and `{order_id}` for orders; path values are URL-encoded. Parameter names that look like secrets are refused.
+
+Guarantees:
+
+- **Read-only.** Guarantees are empty and only the `read` role is accepted, so a mapping can never bind `returns.create`. Write enablement needs the idempotency and lookup evidence above.
+- **Untrusted output.** Records are parsed into the strict contract models. A product list over 2 MiB or 500 rows is cut or refused, and results are capped at 50. The price ceiling is always enforced by the gateway.
+- **Ownership.** An order whose `customer_id` differs from the caller's is reported as not visible, so an endpoint looked up by order id alone cannot leak another customer's order. Order evidence is derived from the order record with `return_exists: false`, which is safe only because a mapping never writes.
+- **Binding.** The registry refuses to bind a capability the mapping does not describe. A mapping with `auth.scheme: "none"` needs no credential; any other scheme without its credential leaves the connector `missing_credentials`.
+
+Proposals (`gateway/websites/mapping_proposal.py`, `POST /v1/integrations/mapping-proposals`, `scripts/propose_mapping.py`) draft a mapping from one catalog response or from an OpenAPI 3 document. They match field names, show a preview of the records agents would receive, and fetch URLs only through the website egress policy. A proposal is never bound: an operator reviews it and adds it to the company profile. Publishing mappings through the connection lab without a restart is [#83](https://github.com/ndalia/afi/issues/83).
+
 ## Fake provider
 
 `gateway/commerce/fake_provider.py` is a test double that runs in its own process with its own SQLite file:

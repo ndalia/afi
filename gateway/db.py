@@ -7,6 +7,7 @@ import sqlite3
 import threading
 from typing import Protocol
 
+from .analytics import ANALYTICS_EVENTS
 from .workflows.lifecycle import TERMINAL
 
 
@@ -154,6 +155,7 @@ class EngineTx(Protocol):
                             provider_ref: str | None = None) -> None: ...
     def unresolved_operation(self, tenant_id: str, order_id: str, prepared_before: str | None = None) -> bool: ...
     def metrics(self, tenant_id: str) -> dict: ...
+    def analytics_rows(self, tenant_id: str, since: str, limit: int) -> dict: ...
 
 
 class EngineStore(Protocol):
@@ -291,6 +293,26 @@ class SqliteEngineTx:
             query += " AND rowid < (SELECT rowid FROM operations WHERE id=?)"
             params.append(prepared_before)
         return self.conn.execute(query, params).fetchone() is not None
+
+    def analytics_rows(self, tenant_id, since, limit):
+        conn = self.conn
+        intents = conn.execute(
+            "SELECT i.id, i.principal_id, i.capability, i.status, i.created_at,"
+            " json_extract(i.document, '$.error.code') AS error_code, o.state AS operation_state,"
+            " NULL AS operation_error, o.updated_at AS operation_updated_at"
+            " FROM intents i LEFT JOIN operations o ON o.tenant_id = i.tenant_id AND o.intent_id = i.id"
+            " WHERE i.tenant_id=? AND i.created_at>=? ORDER BY i.created_at DESC LIMIT ?",
+            (tenant_id, since, limit)).fetchall()
+        ids = [r["id"] for r in intents]
+        events = []
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            events += conn.execute(
+                f"SELECT intent_id, type, created_at, json_extract(data, '$.started_at') AS started_at FROM events WHERE tenant_id=? AND intent_id IN ({','.join('?' * len(chunk))})"
+                f" AND type IN ({','.join('?' * len(ANALYTICS_EVENTS))})", (tenant_id, *chunk, *ANALYTICS_EVENTS)).fetchall()
+        operations = conn.execute("SELECT state, created_at FROM operations WHERE tenant_id=?", (tenant_id,)).fetchall()
+        return {"intents": [dict(r) for r in intents], "events": [dict(r) for r in events],
+                "operations": [dict(r) for r in operations]}
 
     def metrics(self, tenant_id):
         conn = self.conn
