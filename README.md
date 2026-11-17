@@ -2,6 +2,8 @@
 
 A runnable starter for an agent-facing business interface: discover supported outcomes, submit a structured intent, enforce customer and business constraints, approve sensitive actions, and return evidence of the result.
 
+**New to AFI?** [Two-minute onboarding: public website → knowledge → MCP → company agent](docs/getting-started.md).
+
 **Start here:** [Product requirements](docs/prd.md), [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), and [Next implementation brief](docs/next-build-prompt.md).
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
@@ -59,7 +61,7 @@ The `note` field is inert context. It does not grant permission, change policy, 
 ## Test a public website in the console
 
 Choose **Public website test** in the sidebar. Enter a public page URL and click **Run all tests**
-to run inspection, ingestion, temporary publication, citations, caching, failure checks and cleanup
+to run inspection, ingestion (including automatic linked-page fallback for large homepages), temporary publication, citations, caching, failure checks and cleanup
 together. Results show passed, failed and skipped checks. The temporary source is revoked afterward.
 You can also use the manual steps: enter a public HTTPS URL, inspect it, ingest a
 page preview, explicitly publish the reviewed content locally, then ask a question and repeat

@@ -43,12 +43,26 @@ class DocumentInput(_Model):
     content: str = Field(min_length=1, max_length=12_000)
 
 
+class PageCandidatesRequest(_Model):
+    website_id: str = Field(min_length=1, max_length=64)
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class PageCandidates(_Model):
+    url: str
+    candidates: list[str] = Field(max_length=8)
+    sampled_bytes: int
+    sample_truncated: bool
+    error: SafeError | None
+
+
 class SourceCreate(_Model):
     """Register an operator-approved source and ingest its first revision as a preview.
 
     ``website_page`` needs a website registered in this tenant (``POST /v1/websites``) and a URL on
     that website's origin; it is fetched through bot 11's bounded egress. ``document`` carries text.
     """
+    html_budget: Literal["standard", "linked_page"] = "standard"
     kind: SourceKind
     title: str = Field(min_length=1, max_length=200)
     category: Category
@@ -61,6 +75,7 @@ class SourceCreate(_Model):
 
 
 class SourceRefresh(_Model):
+    html_budget: Literal["standard", "linked_page"] = "standard"
     document: DocumentInput | None = Field(default=None, description="Required for document sources")
 
 

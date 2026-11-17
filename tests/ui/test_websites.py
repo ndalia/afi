@@ -73,3 +73,16 @@ class PublicWebsiteConsole(ConsoleTestCase):
             questions.append(self.page.get_by_label("Question", exact=True).input_value())
             self.assertIn(self.site.origin + path, self.page.locator("#website-history").inner_text())
         self.assertNotEqual(*questions)
+
+    def test_large_homepage_automatically_uses_linked_page_and_cleans_both(self):
+        self.site.pages['/large-home'] = ('text/html', b'<a href="/about">About</a>' + b' ' * 80000)
+        self.site.pages['/about'] = ('text/html', b'<head><title>About the fixture company</title><style>' + b' ' * 80000 + b'</style></head><h1>About the fixture company</h1><p>Our company makes reliable widgets for customers.</p>')
+        self.open('websites')
+        self.page.get_by_label('Public website URL').fill(self.site.origin + '/large-home')
+        self.page.get_by_role('button', name='Run all tests', exact=True).click()
+        self.page.locator('#website-run-summary').get_by_text('8 passed · 0 failed · 0 skipped', exact=True).wait_for(timeout=30000)
+        self.assertEqual(self.page.get_by_label('Page URL', exact=True).input_value(), self.site.origin + '/about')
+        self.assertIn('/about — selected', self.page.locator('#website-fallback').inner_text())
+        sources = self.http.get('/v1/knowledge/sources', headers={'Authorization': 'Bearer demo-operator-key'}).json()['sources']
+        self.assertEqual(len(sources), 2)
+        self.assertTrue(all(s['state'] == 'revoked' for s in sources))

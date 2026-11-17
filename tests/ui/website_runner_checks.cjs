@@ -37,11 +37,14 @@ inspectWebsite = async () => {
   const tls = mode === "inspect_tls";
   websiteTest.website = { latest_inspection: { state: "completed", result: mode === "inspection" || timeout || tls ? "unreachable" : "reachable", http_status: mode === "http403" ? 403 : 200, error: timeout ? {code: "inspection_timeout"} : tls ? {code: "tls_verification_failed"} : null } };
 };
-ingestWebsitePage = async () => {
+ingestWebsitePage = async (temporary, htmlBudget) => {
   ingestCalls += 1;
   const timeout = mode === "ingest_timeout" || (mode === "ingest_transient" && ingestCalls === 1);
-  websiteTest.source = { id: "temporary" };
-  websiteTest.revision = { id: "this-revision", state: mode === "ingestion" || timeout ? "ingestion_failed" : "preview", error: { code: timeout ? "inspection_timeout" : "page_too_large" }, text: "Shipping reaches customers in four business days.", char_count: 48 };
+  websiteTest.source = { id: "temporary-" + ingestCalls };
+  websiteTest.temporarySource = websiteTest.source;
+  const fallback = mode === "fallback" && ingestCalls === 1;
+  if (mode === "fallback" && ingestCalls > 1 && htmlBudget !== "linked_page") throw new Error("Fallback budget missing");
+  websiteTest.revision = { id: "this-revision", state: mode === "ingestion" || fallback || timeout ? "ingestion_failed" : "preview", error: { code: timeout ? "inspection_timeout" : "page_too_large" }, text: "Shipping reaches customers in four business days.", char_count: 48 };
 };
 publishWebsitePage = async () => { websiteTest.revision.state = "published"; };
 retrieveWebsiteKnowledge = async (query) => {
@@ -63,6 +66,7 @@ const transportStub = `api = async (url) => {
     revoked += 1;
     return { state: "revoked" };
   }
+  if (url === "/v1/knowledge/page-candidates") return { candidates: mode === "fallback" ? ["https://public.example/about"] : [], sampled_bytes: 1000 };
   if (url === "/v1/knowledge/retrieve") { independent += 1; return { status: "no_evidence", citations: [] }; }
   independent += 1;
   return { id: "blocked", latest_inspection: { state: "completed", result: "blocked_destination", http_status: null } };
@@ -114,10 +118,30 @@ const transportStub = `api = async (url) => {
   assert.equal(reuse.curated, 'manual');
   assert.equal(reuse.temporary, 'temporary');
 
+  const budgets = await vm.runInContext(`(async () => {
+    const budgets = [];
+    websiteTest.sourcesByPage.clear();
+    websiteTest.fallbackURL = "https://company.example/about";
+    websiteTest.website = { id: "site" };
+    api = async (url, options = {}) => {
+      if (url.includes("/revisions/")) return {number: 1, state: "preview", text: "About the company", char_count: 17};
+      if (!options.method) return {sources: []};
+      budgets.push(options.body.html_budget);
+      return {id: "retained", url: options.body.url, latest_revision_id: "revision"};
+    };
+    $("website-page-url").value = websiteTest.fallbackURL;
+    await actualIngest();
+    $("website-page-url").value = "https://company.example/other";
+    await actualIngest();
+    return budgets;
+  })()`, context);
+  assert.deepEqual(Array.from(budgets), ['linked_page', 'standard']);
+
   // Restore the runner transport stub after the focused real-function checks.
   vm.runInContext(transportStub + "\ninspectWebsite = runnerInspect;", context);
   for (const [mode, summary] of [
     ['success', '8 passed · 0 failed · 0 skipped'],
+    ['fallback', '8 passed · 0 failed · 0 skipped'],
     ['ingestion', '4 passed · 1 failed · 3 skipped'],
     ['inspection', '2 passed · 1 failed · 5 skipped'],
     ['citations', '6 passed · 1 failed · 1 skipped'],
@@ -133,7 +157,7 @@ const transportStub = `api = async (url) => {
     const result = await vm.runInContext(`scenario(${JSON.stringify(mode)})`, context);
     assert.equal(result.summary, summary, mode);
     assert.ok(result.independent >= 2, mode + ': independent failures still checked');
-    assert.equal(result.revoked, ['inspection', 'inspect_tls', 'http403', 'inspect_timeout', 'cleanup'].includes(mode) ? 0 : 1, mode);
+    assert.equal(result.revoked, ['inspection', 'inspect_tls', 'http403', 'inspect_timeout', 'cleanup'].includes(mode) ? 0 : mode === 'fallback' ? 2 : 1, mode);
     assert.equal(result.pendingCleanup, mode === 'cleanup', mode);
     assert.equal(result.inspectCalls, ['inspect_transient', 'inspect_timeout'].includes(mode) ? 2 : 1, mode + ': bounded inspection retry');
     if (['ingest_transient', 'ingest_timeout'].includes(mode)) assert.equal(result.ingestCalls, 2);

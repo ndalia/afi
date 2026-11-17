@@ -1727,6 +1727,55 @@
         ]
       }
     },
+    "/v1/knowledge/page-candidates": {
+      "post": {
+        "tags": [
+          "Business knowledge"
+        ],
+        "summary": "Page Candidates",
+        "description": "Read one bounded public HTML sample and return same-origin content links; no crawling.",
+        "operationId": "page_candidates_v1_knowledge_page_candidates_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageCandidatesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageCandidates"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "operator_required, permission_required or knowledge_audience_denied"
+          },
+          "404": {
+            "description": "source_not_found, revision_not_found, website_not_found or policy_draft_not_found"
+          },
+          "422": {
+            "description": "invalid_source, invalid_url, url_not_on_website, empty_policy_draft or invalid_request"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/knowledge/sources": {
       "get": {
         "tags": [
@@ -5552,6 +5601,73 @@
         ],
         "title": "OperationReceipt"
       },
+      "PageCandidates": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Candidates"
+          },
+          "sampled_bytes": {
+            "type": "integer",
+            "title": "Sampled Bytes"
+          },
+          "sample_truncated": {
+            "type": "boolean",
+            "title": "Sample Truncated"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SafeError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "candidates",
+          "sampled_bytes",
+          "sample_truncated",
+          "error"
+        ],
+        "title": "PageCandidates"
+      },
+      "PageCandidatesRequest": {
+        "properties": {
+          "website_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Website Id"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "website_id",
+          "url"
+        ],
+        "title": "PageCandidatesRequest"
+      },
       "Passage": {
         "properties": {
           "citation_id": {
@@ -7411,6 +7527,15 @@
       },
       "SourceCreate": {
         "properties": {
+          "html_budget": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "linked_page"
+            ],
+            "title": "Html Budget",
+            "default": "standard"
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -7517,6 +7642,15 @@
       },
       "SourceRefresh": {
         "properties": {
+          "html_budget": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "linked_page"
+            ],
+            "title": "Html Budget",
+            "default": "standard"
+          },
           "document": {
             "anyOf": [
               {

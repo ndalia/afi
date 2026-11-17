@@ -46,3 +46,13 @@ cache failures, cleanup retry, redirects, source reuse, generated/custom questio
 transient retries, and non-retryable TLS/HTTP/size failures. Browser acceptance tests are also
 included under `tests/ui/test_websites.py`; they require optional Playwright. Live network
 observations above are separate from those local fixture tests.
+
+## Automatic fallback follow-up
+
+A subsequent live console run of `https://stripe.com/` passed all eight checks. The normal
+64 KiB homepage ingestion was refused; bounded link discovery selected the actual `/about`
+link. Linked-page ingestion used its explicit 1 MiB HTML budget and extracted 2,368 characters.
+Citations, measured caching and cleanup passed. A separate actual-SDK MCP smoke test retrieved
+freshly fetched Stripe About-page citations from an isolated SQLite snapshot and revoked the
+source. No private Stripe account or payment action was connected. These later results supersede
+the earlier homepage-limit-only result for the automatic runner.

@@ -1,7 +1,7 @@
 "use strict";
 
 // Keep test state in this tab; the existing services own authorization and persistence.
-const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, generatedQuestion: null, temporarySource: null, sourcesByPage: new Map(), busy: false };
+const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, generatedQuestion: null, temporarySource: null, sourcesByPage: new Map(), fallbackURL: null, busy: false };
 
 function websiteHistory(action, outcome) {
   const item = element("li");
@@ -59,6 +59,7 @@ function renderWebsiteInspection(view) {
 
 async function inspectWebsite(url, originChanges = 0) {
   websiteTest.website = websiteTest.source = websiteTest.revision = null;
+  websiteTest.fallbackURL = null;
   $("website-preview").replaceChildren();
   $("website-publication").textContent = "No page published in this test.";
   $("website-inspection").replaceChildren();
@@ -88,8 +89,10 @@ async function inspectWebsite(url, originChanges = 0) {
   return "Inspection is still running. Inspect again to check its current state.";
 }
 
-async function ingestWebsitePage(temporary = false) {
+async function ingestWebsitePage(temporary = false, htmlBudget = null) {
   const url = $("website-page-url").value.trim();
+  // shortcut: the chosen budget is tab-local; persist it if retained-source editing needs reload support.
+  htmlBudget ||= url === websiteTest.fallbackURL ? "linked_page" : "standard";
   const pageKey = `${websiteTest.website.id}:${new URL(url).href}`;
   let existing = temporary && websiteTest.temporarySource?.url === url ? websiteTest.temporarySource : null;
   if (!temporary) {
@@ -104,9 +107,9 @@ async function ingestWebsitePage(temporary = false) {
   websiteTest.revision = null;
   $("website-preview").replaceChildren();
   const source = existing
-    ? await api(`/v1/knowledge/sources/${existing.id}/refresh`, { method: "POST", body: {} })
+    ? await api(`/v1/knowledge/sources/${existing.id}/refresh`, { method: "POST", body: { html_budget: htmlBudget } })
     : await api("/v1/knowledge/sources", { method: "POST", body: {
-      kind: "website_page", title: `Public website test: ${url}`.slice(0, 200), category: "company_profile",
+      html_budget: htmlBudget, kind: "website_page", title: `Public website test: ${url}`.slice(0, 200), category: "company_profile",
       audience: "customer", website_id: websiteTest.website.id, url, max_age_seconds: 3600,
     } });
   websiteTest.source = source;
@@ -193,6 +196,29 @@ async function cleanupWebsiteTestSource() {
   return "Temporary source revoked and its knowledge cache invalidated";
 }
 
+async function tryLinkedWebsitePage() {
+  const original = $("website-page-url").value;
+  const report = await api("/v1/knowledge/page-candidates", { method: "POST", body: { website_id: websiteTest.website.id, url: original } });
+  const box = $("website-fallback");
+  box.replaceChildren(element("h3", "", "Finding a smaller public page"), element("p", "", "Up to 3 same-origin links; 1 MiB HTML per fallback page; extracted text capped at 20,000 characters. No recursive crawl."), websiteDetails("Discovered links and sample limits", report));
+  if (report.error) throw new Error(`Page discovery failed: ${report.error.code}`);
+  for (const url of report.candidates.slice(0, 3)) {
+    // Confirm cleanup before replacing the tracked temporary source.
+    await cleanupWebsiteTestSource();
+    $("website-page-url").value = url;
+    $("website-message").textContent = `Trying linked page: ${url}`;
+    await ingestWebsitePage(true, "linked_page");
+    const revision = websiteTest.revision;
+    box.append(element("p", "", `${url} — ${revision.state === "preview" ? "selected" : revision.error?.code || "failed"}`));
+    websiteHistory("Linked page fallback", `${url} · ${revision.state}`);
+    if (revision.state === "preview") {
+      websiteTest.fallbackURL = url;
+      return revision;
+    }
+  }
+  throw new Error(report.candidates.length ? "No usable linked page within 3 attempts. Try a specific public content URL." : "No eligible same-origin content links found in the bounded sample. Try a specific public content URL.");
+}
+
 function transientWebsiteRead(code) {
   return ["inspection_timeout", "dns_unavailable", "website_unreachable"].includes(code);
 }
@@ -210,6 +236,7 @@ async function runAllWebsiteTests(url, question) {
   $("website-run-checks").replaceChildren();
   $("website-run-summary").textContent = "Running read-only website checks…";
   $("website-answer").replaceChildren();
+  $("website-fallback").replaceChildren();
   websiteTest.lastQuery = websiteTest.lastRetrieval = null;
   for (const label of labels) {
     const row = element("li");
@@ -270,9 +297,10 @@ async function runAllWebsiteTests(url, question) {
         }
         break;
       }
+      if (revision?.state === "ingestion_failed" && revision.error?.code === "page_too_large") revision = await tryLinkedWebsitePage();
       if (revision?.state !== "preview") throw new Error(revision?.error?.code || "No usable preview");
       const suggested = revision.text.split("\n").find((line) => line.trim().length > 20 && !/cookie|subscribe|skip to|sign in/i.test(line));
-      query = { role, body: { query: question || (suggested || revision.title || "company").slice(0, 200), source_id: websiteTest.source.id, max_results: 8, max_chars: 4000 } };
+      query = { role, body: { query: question || (revision.title || suggested || "company").slice(0, 200), source_id: websiteTest.source.id, max_results: 8, max_chars: 4000 } };
       websiteTest.generatedQuestion = question ? null : query.body.query;
       $("website-question").value = query.body.query;
       $("website-reader").value = role;

@@ -146,3 +146,18 @@ Automatic test retrieval is scoped to the run's temporary source (`source_id`); 
 workspace content cannot satisfy or crowd out its citation check. Manual retrieval retains
 workspace-wide search. Live multi-company results and remaining site limits are recorded in
 [public website verification](public-website-verification.md).
+
+### Automatic linked-page fallback
+
+After `page_too_large`, Run all tests requests `/v1/knowledge/page-candidates` as the authenticated
+knowledge publisher. The service validates tenant ownership and same-origin URL, fetches one
+HTML sample capped at 1 MiB through the existing pinned transport, and proposes at most eight
+actual anchor links. External origins, credentials, query-bearing links, common account/action
+paths and unsupported file links are excluded. It never executes scripts or recursively crawls.
+
+The console tries at most three candidates, using the explicit `html_budget: linked_page` request
+mode (1 MiB); normal ingestion remains `standard` (64 KiB). Both modes retain the same public
+egress, TLS, redirect and 20,000-character extraction bounds. Failed test sources are revoked
+before replacement; the final source is revoked by normal test cleanup. The selected fallback
+budget is remembered in the tab for a subsequent manual preview/publication. Attempts and limits
+are visible, and exhaustion remains a failure. See [the onboarding guide](getting-started.md).

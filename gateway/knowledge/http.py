@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Response
 from gateway.identity.context import OperatorPermission
 from gateway.identity.http import require_permission
 from gateway.knowledge.schemas import (KnowledgeContext, KnowledgeEventList, PolicyDraft, PolicyDraftCreate,
-                                       PolicyDraftList, RetrievalRequest, RevisionPreview, RevisionPublish, Source,
+                                       PolicyDraftList, PageCandidates, PageCandidatesRequest, RetrievalRequest, RevisionPreview, RevisionPublish, Source,
                                        SourceCreate, SourceList, SourceRefresh, SourceRevoke)
 from gateway.knowledge.service import KnowledgeService
 
@@ -40,6 +40,11 @@ def knowledge_router(service: KnowledgeService, operator: Callable[..., Any], re
         response.headers["X-AFI-Knowledge-Cache"] = cache_status
         return context
 
+    @router.post("/page-candidates", response_model=PageCandidates, responses=_errors(401, 403, 404, 422))
+    def page_candidates(body: PageCandidatesRequest, actor: Annotated[Any, Depends(publisher)]):
+        """Read one bounded public HTML sample and return same-origin content links; no crawling."""
+        return service.page_candidates(actor, body.website_id, body.url)
+
     @router.get("/sources", response_model=SourceList, responses=_errors(401, 403))
     def list_knowledge_sources(actor: Annotated[Any, Depends(viewer)]):
         return service.list_sources(actor)
@@ -60,7 +65,7 @@ def knowledge_router(service: KnowledgeService, operator: Callable[..., Any], re
 
     @router.post("/sources/{source_id}/refresh", response_model=Source, responses=_errors(401, 403, 404, 409, 422))
     def refresh_knowledge_source(source_id: str, body: SourceRefresh, actor: Annotated[Any, Depends(publisher)]):
-        return service.refresh_source(actor, source_id, body.document)
+        return service.refresh_source(actor, source_id, body.document, body.html_budget)
 
     @router.post("/sources/{source_id}/revisions/{revision_id}/publish", response_model=Source,
                  responses=_errors(401, 403, 404, 409, 422))
