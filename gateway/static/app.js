@@ -18,7 +18,7 @@ const CAPABILITY_LABELS = {
   "orders.track": "Track an order",
   "returns.create": "Start a return",
 };
-const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies", workspace: "Company setup", websites: "Public website test" };
+const PAGE_LABELS = { overview: "Overview", playground: "Intent playground", journeys: "Agent journeys", approvals: "Approvals", policies: "Business policies", workspace: "Company setup", websites: "Public website test", chat: "Stripe agent chat" };
 const ENVIRONMENTS = {
   mock: { label: "Mock", sidebar: "Local development", detail: "Fixture data. No real orders, refunds or messages." },
   sandbox: { label: "Sandbox", sidebar: "Sandbox", detail: "Provider test accounts. No real customers or money." },
@@ -107,7 +107,9 @@ async function api(path, { role = "operator", profile = state.profile, method = 
   } catch {
     const error = new Error(method !== "POST"
       ? "The gateway could not be reached. Check that the local server is running, then refresh."
-      : path === "/v1/intents"
+      : path === "/v1/console-chat/messages"
+        ? "The chat response was not received. Retry when the current answer has finished."
+        : path === "/v1/intents"
         ? "The response could not be received; the request may have been accepted. Replay the last request with its original key to check. Do not create a replacement write."
         : "The response could not be received; the action may have been applied. Check the journey's current status before acting again.");
     error.uncertain = method === "POST";

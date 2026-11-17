@@ -38,6 +38,7 @@ from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse
                      WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate, OperationReceipt)
 from .observability import RequestContext, configure_logging
 from .receipts import load_receipt
+from .console_chat import console_chat_router
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # Investigation stays available when writes are paused: reconcile only reads the provider.
@@ -244,6 +245,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         return actor
 
     viewer = require_permission(OperatorPermission.VIEWER, operator)
+    app.include_router(console_chat_router(app, viewer))
     reviewer = require_permission(OperatorPermission.REVIEWER, operator)
     policy_editor = require_permission(OperatorPermission.POLICY_EDITOR, operator)
     app.include_router(website_router(websites, viewer))

@@ -75,6 +75,20 @@ reads only; it does not connect a private company account or enable real commerc
 See [the console walkthrough and limits](docs/website-inspection.md#console-public-website-test)
 and [real-company verification results](docs/public-website-verification.md).
 
+## Ask Stripe questions in the console
+
+Open **Stripe agent chat** in the sidebar to ask questions without Terminal or API calls.
+The optional screen shows the answer, source citations, actual MCP tool requests, retrieval-cache
+hits/misses and timing. **Repeat question** exercises the same retrieval path; **Clear chat**
+removes the tab's displayed conversation. Questions use the prepared published Stripe About page,
+not private Stripe accounts or payment capabilities.
+
+This local feature requires MCP and the existing Codex sign-in, plus explicit server opt-in:
+`GATEWAY_MCP_ENABLED=true GATEWAY_CONSOLE_CHAT_ENABLED=true`. It remains off by default.
+AFI retrieves through MCP; Codex writes an answer from the returned evidence with tools disabled.
+Model responses use your signed-in service; AFI/MCP stay on loopback. See the
+[onboarding guide](docs/getting-started.md) for setup and limits.
+
 ## Run the external agent example
 
 With the server running in one terminal, run this in another:

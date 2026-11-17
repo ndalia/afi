@@ -90,6 +90,9 @@ class McpTests(IsolatedAsyncioTestCase):
             await self.api(f"/v1/knowledge/sources/{source['id']}/revisions/{source['latest_revision_id']}/publish", {})
             context = self.data(await client.call_tool("afi_search_knowledge", args))
             self.assertEqual(context["status"], "answerable")
+            self.assertEqual(context["cache_status"], "miss")
+            repeat = self.data(await client.call_tool("afi_search_knowledge", args))
+            self.assertEqual(repeat["cache_status"], "hit")
             self.assertEqual({c["source_id"] for c in context["citations"]}, {source["id"]})
             self.assertTrue(context["untrusted_content"])
             with patch.dict(DEMO_PRINCIPALS, {AGENT: DEMO_PRINCIPALS["demo-other-agent-key"]}):
