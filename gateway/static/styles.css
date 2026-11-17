@@ -1,3 +1,23 @@
+.policy-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.simulation-panel { margin-top: 28px; }
+.simulation-badge { color: #665217; background: #fbf3d8; border: 1px solid #eadca7; border-radius: 6px; padding: 6px 10px; font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .08em; }
+.simulation-summary { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.simulation-chip { padding: 8px 12px; border-radius: 6px; background: #f2f4f5; color: #53616c; font-size: 12px; font-weight: 650; }
+.simulation-chip.approved_to_denied { background: #fbebea; color: #9f4039; }
+.simulation-chip.denied_to_approved { background: #e7f4ec; color: #276447; }
+.simulation-table-wrap { overflow-x: auto; }
+.simulation-table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
+.simulation-table th { background: #f7f8fa; padding: 13px 22px; color: #63717c; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; border-top: 1px solid #e7ebef; }
+.simulation-table th:first-child { width: 26%; }
+.simulation-table td { padding: 20px 22px; vertical-align: top; border-top: 1px solid #e7ebef; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.simulation-table td small { display: block; color: #77838e; font-size: 11px; margin-top: 5px; }
+.simulation-table td p { margin: 9px 0 0; color: #52616e; }
+.simulation-id { font-family: monospace; font-size: 10px !important; }
+.simulation-flip { background: #fffcf4; }
+.simulation-flip td:first-child { box-shadow: inset 3px 0 #d2af52; }
+.simulation-outcome { display: inline-block; border-radius: 5px; padding: 2px 8px; font-size: 11px; font-weight: 700; text-transform: capitalize; background: #eef1f4; color: #52616e; }
+.outcome-approved { color: #276447; background: #e7f4ec; }
+.outcome-denied { color: #9f4039; background: #fbebea; }
 /* Plain-language operation receipt */
 .receipt-card { margin: 16px 0; padding: 28px; background: #fffdf8; color: #252d28; border: 1px solid #deded3; border-top: 4px solid #2d6957; border-radius: 4px; box-shadow: 0 3px 12px #162d2110; }
 .receipt-business { margin: 0 0 16px; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }

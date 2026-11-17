@@ -832,6 +832,52 @@
         ]
       }
     },
+    "/v1/policies/simulate": {
+      "post": {
+        "tags": [
+          "Operator console"
+        ],
+        "summary": "Simulate Policy",
+        "operationId": "simulate_policy_v1_policies_simulate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicySimulationDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicySimulationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/controls/writes": {
       "get": {
         "tags": [
@@ -2725,6 +2771,54 @@
   },
   "components": {
     "schemas": {
+      "ActualSimulationOutcome": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "denied",
+              "other"
+            ],
+            "title": "Outcome"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome",
+          "code",
+          "reason",
+          "policy_version"
+        ],
+        "title": "ActualSimulationOutcome"
+      },
       "AgentConstraints": {
         "properties": {
           "max_fee_cents": {
@@ -7220,6 +7314,159 @@
         ],
         "title": "PolicyResponse"
       },
+      "PolicySimulationDraft": {
+        "properties": {
+          "return_window_days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Return Window Days"
+          },
+          "return_fee_cents": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Return Fee Cents"
+          },
+          "require_return_approval": {
+            "type": "boolean",
+            "title": "Require Return Approval"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "return_window_days",
+          "return_fee_cents",
+          "require_return_approval"
+        ],
+        "title": "PolicySimulationDraft"
+      },
+      "PolicySimulationResponse": {
+        "properties": {
+          "simulated": {
+            "type": "boolean",
+            "const": true,
+            "title": "Simulated"
+          },
+          "notice": {
+            "type": "string",
+            "title": "Notice"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PolicySimulationDraft"
+          },
+          "current_policy_version": {
+            "type": "integer",
+            "title": "Current Policy Version"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PolicySimulationSummary"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PolicySimulationRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "simulated",
+          "notice",
+          "draft",
+          "current_policy_version",
+          "summary",
+          "rows"
+        ],
+        "title": "PolicySimulationResponse"
+      },
+      "PolicySimulationRow": {
+        "properties": {
+          "intent_id": {
+            "type": "string",
+            "title": "Intent Id"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "actual": {
+            "$ref": "#/components/schemas/ActualSimulationOutcome"
+          },
+          "simulated": {
+            "$ref": "#/components/schemas/SimulationOutcome"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "approved_to_denied",
+              "denied_to_approved",
+              "unchanged",
+              "not_replayable"
+            ],
+            "title": "Change"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "intent_id",
+          "order_id",
+          "created_at",
+          "actual",
+          "simulated",
+          "change"
+        ],
+        "title": "PolicySimulationRow"
+      },
+      "PolicySimulationSummary": {
+        "properties": {
+          "replayed": {
+            "type": "integer",
+            "title": "Replayed"
+          },
+          "approved_to_denied": {
+            "type": "integer",
+            "title": "Approved To Denied"
+          },
+          "denied_to_approved": {
+            "type": "integer",
+            "title": "Denied To Approved"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "not_replayable": {
+            "type": "integer",
+            "title": "Not Replayable"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "replayed",
+          "approved_to_denied",
+          "denied_to_approved",
+          "unchanged",
+          "not_replayable"
+        ],
+        "title": "PolicySimulationSummary"
+      },
       "ReadReceipt": {
         "properties": {
           "id": {
@@ -8195,6 +8442,42 @@
           "expires_at"
         ],
         "title": "SessionResponse"
+      },
+      "SimulationOutcome": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "denied",
+              "other"
+            ],
+            "title": "Outcome"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome",
+          "code",
+          "reason"
+        ],
+        "title": "SimulationOutcome"
       },
       "Source": {
         "properties": {
