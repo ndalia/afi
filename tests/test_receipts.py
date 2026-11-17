@@ -46,6 +46,17 @@ class ReceiptBuilderTests(TestCase):
         self.assertEqual(receipt["headline"], "The business operator declined this plan.")
         self.assertEqual(receipt["outcome"], "denied")
 
+    def test_customer_withdrawn_return_records_when_it_was_withdrawn(self):
+        self.doc.update(status="denied", receipt=None, approval={"status": "withdrawn"})
+        self.events[1:] = [
+            {"type": "approval.required", "created_at": "2026-01-01", "data": {}},
+            {"type": "approval.withdrawn", "created_at": "2026-01-02", "data": {"principal_id": "agent_alice"}},
+            {"type": "policy.denied", "created_at": "2026-01-02", "data": {"code": "customer_withdrew"}},
+        ]
+        receipt = self.build()
+        self.assertEqual(receipt["operator_decision"], {"status": "withdrawn", "operator_id": None, "at": "2026-01-02"})
+        self.assertEqual(receipt["headline"], POLICY_REASONS["customer_withdrew"] + ".")
+
     def test_policy_denied_return(self):
         self.doc.update(status="denied", receipt=None, plan=None, approval=None)
         self.events.append({"type": "policy.denied", "created_at": "2026-01-02", "data": {"code": "return_window_closed"}})

@@ -578,7 +578,7 @@ function receiptDecision(value) {
 function receiptOperator(operator) {
   if (operator.status === "pending") return ["Waiting for an operator"];
   if (operator.status === "not_required") return ["Not required"];
-  const labels = { approved: "Approved", denied: "Declined", expired: "Approval expired", stale: "Approval is out of date", invalidated: "Approval is no longer valid" };
+  const labels = { approved: "Approved", denied: "Declined", withdrawn: "Withdrawn by the customer before an operator decided", expired: "Approval expired", stale: "Approval is out of date", invalidated: "Approval is no longer valid" };
   const parts = [labels[operator.status] || "Not required"];
   if (operator.operator_id) parts.push(" by ", receiptID(operator.operator_id));
   if (operator.at) parts.push(" · ", receiptTime(operator.at));
