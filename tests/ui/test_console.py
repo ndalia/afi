@@ -7,6 +7,24 @@ RETURN = {"order_id": "ord_1001", "reason": "Wrong item"}
 
 
 class ConsoleStates(ConsoleTestCase):
+    def test_policy_simulation_panel_and_stale_draft(self):
+        self.submit("returns.create", RETURN, "simulation-approved")
+        self.submit("returns.create", {**RETURN, "order_id": "ord_1002"}, "simulation-denied", max_fee=500)
+        self.open("policies")
+        self.page.wait_for_function("document.getElementById('policy-form').dataset.loaded === 'true'")
+        self.page.locator("#return-window").fill("60")
+        self.page.locator("#return-fee").fill("500")
+        self.page.locator("#preview-policy").click()
+        self.page.locator("#simulation-panel").wait_for()
+        self.assertIn("Nothing is saved", self.page.locator("#simulation-notice").inner_text())
+        self.assertIn("1 would flip to denied", self.page.locator("#simulation-summary").inner_text())
+        self.assertIn("1 would flip to approved", self.page.locator("#simulation-summary").inner_text())
+        self.assertEqual(self.page.locator(".simulation-flip").count(), 2)
+        self.assertTrue(self.page.locator("#simulation-stale").is_hidden())
+        self.page.locator("#return-window").fill("90")
+        self.assertTrue(self.page.locator("#simulation-stale").is_visible())
+        self.assertEqual(self.policy()["version"], 1)
+
     def test_needs_input_receipt_omits_unevaluated_grant(self):
         intent = self.submit("returns.create", {}, "receipt-needs-input")
         self.assertEqual(intent["status"], "needs_input")

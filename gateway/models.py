@@ -36,6 +36,48 @@ class ApprovalRequest(StrictModel):
     plan_hash: str = Field(min_length=64, max_length=64, pattern=r"^[a-f0-9]+$")
 
 
+class PolicySimulationDraft(StrictModel):
+    return_window_days: int = Field(ge=1, le=365)
+    return_fee_cents: int = Field(ge=0, le=100_000)
+    require_return_approval: bool
+
+
+class SimulationOutcome(StrictModel):
+    outcome: Literal["approved", "denied", "other"]
+    code: str | None
+    reason: str
+
+
+class ActualSimulationOutcome(SimulationOutcome):
+    policy_version: int | None
+
+
+class PolicySimulationRow(StrictModel):
+    intent_id: str
+    order_id: str | None
+    created_at: str
+    actual: ActualSimulationOutcome
+    simulated: SimulationOutcome
+    change: Literal["approved_to_denied", "denied_to_approved", "unchanged", "not_replayable"]
+
+
+class PolicySimulationSummary(StrictModel):
+    replayed: int
+    approved_to_denied: int
+    denied_to_approved: int
+    unchanged: int
+    not_replayable: int
+
+
+class PolicySimulationResponse(StrictModel):
+    simulated: Literal[True]
+    notice: str
+    draft: PolicySimulationDraft
+    current_policy_version: int
+    summary: PolicySimulationSummary
+    rows: list[PolicySimulationRow]
+
+
 class PolicyPatch(StrictModel):
     version: int = Field(ge=1)
     return_window_days: int | None = Field(default=None, ge=1, le=365)

@@ -21,6 +21,8 @@ from .connections import ConnectionRegistry, ConnectionService, FixtureSecrets, 
 from .connections.routes import build_router as connection_router
 from .connlab.service import LabService
 from .db import SqliteEngineStore, Store
+from .models import PolicySimulationDraft, PolicySimulationResponse
+from .policy_simulation import simulate
 from .engine import Engine, api_error
 from .identity import OperatorContext, OperatorPermission
 from .identity.http import permission_error, require_permission, session_view
@@ -344,6 +346,13 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     @app.get("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
     def policies(actor: Annotated[Principal, Depends(viewer)]):
         return engine.policy(actor)
+
+    @app.post("/v1/policies/simulate", response_model=PolicySimulationResponse, tags=["Operator console"])
+    def simulate_policy(body: PolicySimulationDraft, actor: Annotated[Principal, Depends(viewer)]):
+        try:
+            return simulate(engine_store, actor.tenant_id, body.model_dump())
+        except ValueError as exc:
+            raise api_error(409, "simulation_unavailable", str(exc)) from None
 
     @app.patch("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
     def update_policy(body: PolicyPatch, actor: Annotated[Principal, Depends(policy_editor)]):

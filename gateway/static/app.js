@@ -704,6 +704,49 @@ function fillPolicyForm() {
   $("require-approval").checked = Boolean(state.policy.require_return_approval);
   $("policy-form").dataset.loaded = "true";
   $("policy-form").dataset.version = String(state.policy.version);
+  markSimulationStale();
+}
+
+function markSimulationStale() {
+  if ($("simulation-panel") && !$("simulation-panel").hidden) {
+    $("simulation-stale").hidden = false;
+  }
+}
+
+async function previewPolicy() {
+  if (!$("policy-form").reportValidity()) return;
+  const button = $("preview-policy");
+  button.disabled = true;
+  button.textContent = "Replaying…";
+  const draft = { return_window_days: Number($("return-window").value), return_fee_cents: Number($("return-fee").value), require_return_approval: $("require-approval").checked };
+  try {
+    const result = await api("/v1/policies/simulate", { method: "POST", body: draft });
+    $("simulation-panel").hidden = false;
+    $("simulation-notice").textContent = result.notice;
+    $("simulation-context").textContent = `Last ${result.summary.replayed} return requests · Compared with policy v${result.current_policy_version} · Draft: ${draft.return_window_days} days / $${(draft.return_fee_cents / 100).toFixed(2)}`;
+    $("simulation-stale").hidden = Number($("return-window").value) === draft.return_window_days && Number($("return-fee").value) === draft.return_fee_cents && $("require-approval").checked === draft.require_return_approval;
+    $("simulation-summary").replaceChildren(...[["approved_to_denied", "would flip to denied"], ["denied_to_approved", "would flip to approved"], ["unchanged", "unchanged"], ["not_replayable", "missing evidence"]].map(([key, label]) => element("span", `simulation-chip ${key}`, `${result.summary[key]} ${label}`)));
+    const rows = result.rows.map(row => {
+      const tr = element("tr", row.change.includes("_to_") ? "simulation-flip" : "");
+      const request = element("td");
+      request.append(element("strong", "", row.order_id || "Incomplete request"), element("small", "", readableDate(row.created_at)), element("small", "simulation-id", row.intent_id));
+      tr.append(request);
+      for (const [key, value] of [["actual", row.actual], ["simulated", row.simulated]]) {
+        const cell = element("td");
+        cell.append(element("span", `simulation-outcome outcome-${value.outcome}`, value.outcome), element("p", "", value.reason));
+        if (key === "actual") cell.append(element("small", "", `Policy v${value.policy_version ?? "unknown"}`));
+        tr.append(cell);
+      }
+      return tr;
+    });
+    $("simulation-rows").replaceChildren(...rows);
+    $("simulation-empty").hidden = rows.length !== 0;
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Preview against past requests";
+  }
 }
 
 function renderPolicyAccess() {
@@ -765,6 +808,8 @@ function setup() {
   $("deny-intent").addEventListener("click", () => performDecision("deny"));
   $("reconcile-intent").addEventListener("click", () => performDecision("reconcile"));
   $("policy-form").addEventListener("submit", savePolicy);
+  $("preview-policy").addEventListener("click", previewPolicy);
+  $("policy-form").addEventListener("input", markSimulationStale);
   $("copy-result").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("detail-result").textContent); $("copy-result").textContent = "Copied"; setTimeout(() => { $("copy-result").textContent = "Copy JSON"; }, 1600); }
     catch { $("copy-result").textContent = "Select JSON to copy"; }
