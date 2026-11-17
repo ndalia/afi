@@ -86,7 +86,7 @@ class TenantConnectors:
             if not connector.enabled:
                 status[connector.id] = "disabled"
                 continue
-            if connector.kind != "demo" and not credential:
+            if connector.needs_credential() and not credential:
                 status[connector.id] = "missing_credentials"
                 continue
             instance = factories[connector.kind](connector, credential)
@@ -107,6 +107,9 @@ class TenantConnectors:
                 descriptor = descriptors.get(profile.binding(capability, role))
                 if descriptor is not None:
                     cls._check_write_safety(tenant, capability, role, descriptor)
+                    supports = getattr(instances[descriptor.id], "supports", None)
+                    if supports is not None and not supports(capability):
+                        raise ConnectorConfigError(f"{tenant}: connector {descriptor.id} does not map {capability}")
                     bindings[(capability, role)] = descriptor.id
         return cls(tenant, profile.environment, profile.currency, frozenset(profile.capabilities),
                    descriptors, status, instances, bindings)

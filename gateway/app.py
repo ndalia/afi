@@ -7,13 +7,13 @@ from pathlib import Path
 from typing import Annotated
 import re
 from uuid import uuid4
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from .auth import DEMO_PRINCIPALS, Principal, authenticate_demo
-from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory
+from .commerce import ConnectorConfigError, ConnectorRegistry, http_factory, mapped_http_factory
 from .commerce.demo import demo_factories
 from .company import load_profiles
 from .config import Settings
@@ -31,10 +31,11 @@ from .limits import RequestLimiter
 from .limits.provider import ProviderBudget
 from .workers.loop import WorkerLoop
 from .websites import EgressPolicy, WebsiteService, website_router
+from .websites.mapping_proposal import ProposalError, fetch_json, propose_from_openapi, propose_from_sample
 from .agent.wiring import company_agent_router
 from .knowledge import KnowledgeService, knowledge_router
 from .models import (IntentRequest, ApprovalRequest, PolicyPatch, IntentResponse, IntentList,
-                     CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
+                     AnalyticsResponse, MappingProposalRequest, CapabilitiesResponse, PolicyResponse, MetricsResponse, SessionResponse,
                      WorkspaceResponse, WriteControlsResponse, WriteControlsUpdate, OperationReceipt)
 from .observability import RequestContext, configure_logging
 from .receipts import load_receipt
@@ -116,7 +117,7 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
         mcp_factory = create_mcp
     profiles = load_profiles(config.company_config)
     store = Store(config.db_path)
-    factories = {**demo_factories(store), "http": http_factory}
+    factories = {**demo_factories(store), "http": http_factory, "mapped_http": mapped_http_factory}
     unsupported = sorted({f"{p.tenant_id}:{c.id} ({c.kind})" for p in profiles.values()
                           for c in p.connectors if c.kind not in factories})
     try:
@@ -314,6 +315,29 @@ def create_app(db_path: str | None = None, *, settings: Settings | None = None,
     @app.get("/v1/metrics", response_model=MetricsResponse, tags=["Operator console"])
     def metrics(actor: Annotated[Principal, Depends(viewer)]):
         return engine.metrics(actor)
+
+    @app.get("/v1/analytics", response_model=AnalyticsResponse, tags=["Operator console"])
+    def analytics(actor: Annotated[Principal, Depends(viewer)],
+                  days: Annotated[int, Query(ge=1, le=90, description="Window ending now, in days")] = 30):
+        return engine.analytics(actor, days)
+
+    @app.post("/v1/integrations/mapping-proposals", tags=["Website onboarding"])
+    def mapping_proposal(body: MappingProposalRequest, actor: Annotated[Principal, Depends(viewer)]) -> dict:
+        """Draft a read-only mapped_http connector for review. Nothing is bound, published or stored."""
+        try:
+            document = body.document
+            if document is None:
+                if not body.url:
+                    raise ProposalError("document_required", "Supply the document or a URL to fetch it from")
+                document = fetch_json(body.url, websites.policy)
+            if body.kind == "sample":
+                if not body.url:
+                    raise ProposalError("url_required", "A sample needs the URL it was read from")
+                return propose_from_sample(document, url=body.url, provider=body.provider, tenant_id=actor.tenant_id)
+            return propose_from_openapi(document, provider=body.provider, tenant_id=actor.tenant_id,
+                                        base_url=body.base_url)
+        except ProposalError as exc:
+            raise api_error(422, exc.code, str(exc)) from None
 
     @app.get("/v1/policies", response_model=PolicyResponse, tags=["Operator console"])
     def policies(actor: Annotated[Principal, Depends(viewer)]):

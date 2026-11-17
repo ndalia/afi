@@ -91,7 +91,7 @@ class Product(Record):
     description: str
     price_cents: int = Field(ge=0)
     currency: str
-    inventory: int = Field(ge=0)
+    inventory: int | None = Field(default=None, ge=0, description="None when the provider does not report stock")
 
 
 class Order(Record):

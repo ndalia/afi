@@ -254,6 +254,96 @@ class MetricsResponse(StrictModel):
     by_capability: dict[str, int]
 
 
+class _Report(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Percentiles(_Report):
+    count: int
+    p50_seconds: float | None
+    p95_seconds: float | None
+
+
+class AnalyticsRequests(_Report):
+    total: int
+    by_status: dict[str, int]
+    fulfilled_rate: float | None
+    denied_rate: float | None
+    needs_input_rate: float | None
+    failed_rate: float | None
+    open: int
+
+
+class AnalyticsCapability(_Report):
+    capability: str
+    total: int
+    by_status: dict[str, int]
+    time_to_outcome: Percentiles
+
+
+class AnalyticsAgent(_Report):
+    principal_id: str
+    total: int
+    by_status: dict[str, int]
+
+
+class AnalyticsReason(_Report):
+    code: str
+    count: int
+
+
+class AnalyticsApprovals(_Report):
+    waiting: int
+    decided: int
+    wait: Percentiles
+
+
+class AnalyticsCache(_Report):
+    hits: int
+    misses: int
+    hit_rate: float | None
+
+
+class AnalyticsProvider(_Report):
+    operation_failures: int
+    verification_pending_events: int
+    verification_mismatches: int
+    unresolved_operations: int
+    oldest_unresolved_seconds: float | None
+
+
+class AnalyticsDay(_Report):
+    date: str
+    total: int
+    succeeded: int
+
+
+class AnalyticsResponse(_Report):
+    window_days: int
+    since: str
+    generated_at: str
+    environment: str
+    traffic_class: str = Field(description="fixture, sandbox or live; fixture traffic is never customer adoption")
+    truncated: bool = Field(description="True when the window held more intents than were analysed")
+    requests: AnalyticsRequests
+    by_capability: list[AnalyticsCapability]
+    by_agent: list[AnalyticsAgent]
+    reasons: dict[str, list[AnalyticsReason]]
+    approvals: AnalyticsApprovals
+    cache: AnalyticsCache
+    provider: AnalyticsProvider
+    daily: list[AnalyticsDay]
+
+
+class MappingProposalRequest(_Report):
+    kind: Literal["sample", "openapi"] = Field(description="sample: one JSON response of the catalog endpoint")
+    provider: str = Field(min_length=1, max_length=80, description="Human label for the store")
+    url: str | None = Field(default=None, max_length=500,
+                            description="sample: the catalog endpoint URL; openapi: where the spec is served")
+    document: Any = Field(default=None, description="The sample response or OpenAPI document; fetched from url if omitted")
+    base_url: str | None = Field(default=None, max_length=300, description="openapi: override the spec's server URL")
+
+
 class WorkspaceConnector(StrictModel):
     id: str
     kind: str

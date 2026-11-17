@@ -5,6 +5,7 @@ from .contract import (ACCESS_CODES, CAPABILITY_ROLES, CONTRACT_VERSION, Ambiguo
                        ReturnVerifier, ReturnWriter, Role, SafePreDispatchFailure,
                        VerificationUnavailable, owned, parse, verify_return)
 from .http_connector import HttpCommerceConnector, http_factory
+from .mapping import MappedHttpConnector, ReadMapping, mapped_http_factory
 from .demo import DemoConnector, demo_factories, demo_profile
 from .registry import (ConnectorConfigError, ConnectorDescriptor, ConnectorRegistry,
                        ConnectorUnavailable, TenantConnectors)

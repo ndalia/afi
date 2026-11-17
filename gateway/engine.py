@@ -11,6 +11,7 @@ from .config import Settings
 from .commerce import (ACCESS_CODES, AmbiguousOutcome, CommerceContext, ConnectorError, ConnectorRegistry,
                        ConnectorUnavailable, InvalidEvidence, KnownRejection, ProductQuery, ReturnRequest,
                        SafePreDispatchFailure, owned, verify_return)
+from .analytics import MAX_INTENTS, summarize
 from .db import EngineStore, canonical, utcnow
 from .persistence.errors import PolicyVersionConflict
 from .workflows.lifecycle import TERMINAL
@@ -748,6 +749,16 @@ class Engine:
         if violation:
             return violation[0]
         return "return_already_exists" if evidence.return_exists else None
+
+    def analytics(self, actor: Principal, days: int) -> dict:
+        now = datetime.now(timezone.utc)
+        with self.store.tx() as conn:
+            rows = conn.analytics_rows(actor.tenant_id, (now - timedelta(days=days)).isoformat(), MAX_INTENTS)
+        try:
+            environment = self._connectors(actor.tenant_id).environment
+        except ConnectorUnavailable:
+            environment = "mock"
+        return summarize(rows, days=days, environment=environment, now=now)
 
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:
