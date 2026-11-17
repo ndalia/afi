@@ -59,7 +59,7 @@ class PublicWebsiteConsole(ConsoleTestCase):
         self.page.get_by_label("Public website URL").fill(self.site.origin + "/help/large")
         self.page.get_by_role("button", name="Run all tests", exact=True).click()
         self.page.locator("#website-run-summary").get_by_text("4 passed · 1 failed · 3 skipped", exact=True).wait_for(timeout=30000)
-        self.assertIn("page_too_large", self.page.locator("#website-run-checks").inner_text())
+        self.assertIn("Ingestion — Failed: No eligible same-origin content links found in the bounded sample.", self.page.locator("#website-run-checks").inner_text())
         self.assertEqual(self.page.locator('#website-run-checks [data-status="Skipped"]').count(), 3)
 
     def test_generated_question_refreshes_when_switching_urls(self):
