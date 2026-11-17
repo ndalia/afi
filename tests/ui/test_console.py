@@ -97,6 +97,27 @@ class ConsoleStates(ConsoleTestCase):
         self.assertIn("Declined by operator_demo", card.text_content())
         self.assertEqual(card.locator(".receipt-outcome.status-denied").inner_text(), "Denied")
 
+    def test_withdrawn_receipt_says_the_customer_withdrew(self):
+        request = self.http.post("/v1/agent/requests", headers={**AGENT, "Idempotency-Key": "receipt-withdrawn"}, json={
+            "outcome": {"kind": "natural_language", "text": "Please return order ord_1001 because it was the wrong size"},
+            "constraints": {}}).json()
+        self.assertEqual(request["status"], "awaiting_approval", request)
+        intent_id = request["plan"]["steps"][2]["intent_id"]
+        cancelled = self.http.post(f"/v1/agent/requests/{request['id']}/cancel", headers=AGENT, json={"revision": 1})
+        self.assertEqual(cancelled.json()["status"], "cancelled", cancelled.text)
+        self.page.set_viewport_size({"width": 1280, "height": 1200})
+        self.open("journeys")
+        self.page.get_by_role("button", name=f"Inspect intent {intent_id}").click()
+        card = self.page.locator(".receipt-card")
+        card.wait_for()
+        operator = card.locator("dt", has_text="Operator decision").locator("xpath=following-sibling::dd[1]")
+        self.assertTrue(operator.inner_text().startswith("Withdrawn by the customer before an operator decided · "),
+                        operator.inner_text())
+        self.assertEqual(operator.locator(".receipt-time").get_attribute("datetime"),
+                         self.http.get(f"/v1/intents/{intent_id}/receipt", headers=OPERATOR).json()["operator_decision"]["at"])
+        self.page.locator("#operation-receipt").scroll_into_view_if_needed()
+        self.screenshot("withdrawn-receipt")
+
     def test_read_receipts_describe_capability_in_plain_language(self):
         for capability, input, activity in [
             ("orders.track", {"order_id": "ord_1001"}, "tracking an order"),

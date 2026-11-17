@@ -146,7 +146,7 @@ def _authorization(doc, events, denial):
 
 def _operator_decision(doc, events):
     approval = doc.get("approval") or {}
-    decision_event = _last_event(events, {"approval.granted", "approval.denied"})
+    decision_event = _last_event(events, {"approval.granted", "approval.denied", "approval.withdrawn"})
     operator_id = None
     at = None
     if decision_event:
