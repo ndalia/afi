@@ -8,12 +8,13 @@ class Node {
   append(...nodes) { this.children.push(...nodes); }
   prepend(...nodes) { this.children.unshift(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
+  get firstChild() { return this.children[0]; }
   get lastChild() { return this.children.at(-1); }
   addEventListener() {}
 }
 const nodes = new Map();
 const context = vm.createContext({
-  console, setTimeout, URL, json: JSON.stringify, readableDate: value => value || "—", crypto: { randomUUID: () => 'random-test-id' },
+  console, setTimeout, URL, URLSearchParams, json: JSON.stringify, readableDate: value => value || "—", crypto: { randomUUID: () => 'random-test-id' },
   $: id => { if (!nodes.has(id)) nodes.set(id, new Node()); return nodes.get(id); },
   element: (tag, cls, text) => new Node(text),
   document: { querySelectorAll: () => [], createTextNode: text => new Node(text) }, window: { addEventListener() {} },
@@ -44,11 +45,12 @@ ingestWebsitePage = async (temporary, htmlBudget) => {
   websiteTest.temporarySource = websiteTest.source;
   const fallback = mode === "fallback" && ingestCalls === 1;
   if (mode === "fallback" && ingestCalls > 1 && htmlBudget !== "linked_page") throw new Error("Fallback budget missing");
-  websiteTest.revision = { id: "this-revision", state: mode === "ingestion" || fallback || timeout ? "ingestion_failed" : "preview", error: { code: timeout ? "inspection_timeout" : "page_too_large" }, text: "Shipping reaches customers in four business days.", char_count: 48 };
+  websiteTest.revision = { id: "this-revision", state: mode === "ingestion" || fallback || timeout ? "ingestion_failed" : "preview", error: { code: timeout ? "inspection_timeout" : "page_too_large" }, title: "Welcome Acme", text: "Shipping reaches customers in four business days.", char_count: 48 };
 };
 publishWebsitePage = async () => { websiteTest.revision.state = "published"; };
 retrieveWebsiteKnowledge = async (query) => {
   if (query.body.source_id !== websiteTest.source.id) throw new Error("Automatic read must be scoped to its temporary source");
+  if (query.body.query.includes("Acme")) throw new Error("Generated query must use indexed body, not title");
   reads += 1;
   websiteTest.lastRetrieval = { cache: mode === "cache" || reads === 1 ? "miss" : "hit", context: { status: "answerable", audience: "customer", citations: [{ revision_id: mode === "citations" ? "unrelated" : "this-revision" }] } };
 };
@@ -93,16 +95,18 @@ const transportStub = `api = async (url) => {
   assert.equal(redirect.registrations, 2);
 
   const reuse = await vm.runInContext(`(async () => {
-    let creates = 0, refreshes = 0;
+    let creates = 0, refreshes = 0, manualSource = null;
     let source = { id: "manual", kind: "website_page", state: "published", website_id: "site", url: "https://company.example/help", latest_revision_id: "revision", published_revision_id: "previous" };
     websiteTest.website = { id: "site" };
     $("website-page-url").value = source.url;
     api = async (url, options = {}) => {
       if (url.endsWith("/revisions/revision")) return { number: 2, state: "preview", text: "Updated shipping takes two days.", char_count: 31 };
       if (url.endsWith("/refresh")) { refreshes += 1; return source; }
+      if (url.startsWith("/v1/knowledge/sources?")) return {sources: manualSource ? [manualSource] : []};
       if (url === "/v1/knowledge/sources") {
-        if (options.method === "POST") { creates += 1; source = { ...source, id: creates === 1 ? "manual" : "temporary" }; return source; }
-        return { sources: [] };
+        creates += 1; source = { ...source, id: creates === 1 ? "manual" : "temporary" };
+        if (creates === 1) manualSource = source;
+        return source;
       }
       return source;
     };
@@ -111,16 +115,34 @@ const transportStub = `api = async (url) => {
     await actualIngest();
     await actualIngest(true);
     await actualIngest(true);
-    return { creates, refreshes, curated: websiteTest.sourcesByPage.get("site:https://company.example/help").id, temporary: websiteTest.temporarySource.id };
+    return { creates, refreshes, curated: manualSource.id, temporary: websiteTest.temporarySource.id };
   })()`, context);
   assert.equal(reuse.creates, 2, 'one manual source plus an isolated temporary source');
   assert.equal(reuse.refreshes, 2, 'manual reinspection and temporary retry each refresh their own source');
   assert.equal(reuse.curated, 'manual');
   assert.equal(reuse.temporary, 'temporary');
 
+  const selected = await vm.runInContext(`(async () => {
+    const choices = ["one", "two"].map(id => ({id, url: "https://company.example/help", title: id, latest_revision_id: "revision"}));
+    websiteTest.website = {id: "site"};
+    $("website-page-url").value = choices[0].url;
+    let refreshed;
+    api = async (url) => {
+      if (url.includes("?")) return {sources: choices};
+      if (url.endsWith("/refresh")) { refreshed = url; return choices[1]; }
+      return {number: 2, state: "preview", text: "Customer knowledge", char_count: 18};
+    };
+    let refused = false;
+    try { await actualIngest(); } catch (error) { refused = error.message.includes("Multiple customer"); }
+    $("website-source-choice").value = "two";
+    await actualIngest();
+    return {refused, refreshed};
+  })()`, context);
+  assert.equal(selected.refused, true);
+  assert.ok(selected.refreshed.includes('/two/refresh'));
+
   const budgets = await vm.runInContext(`(async () => {
     const budgets = [];
-    websiteTest.sourcesByPage.clear();
     websiteTest.fallbackURL = "https://company.example/about";
     websiteTest.website = { id: "site" };
     api = async (url, options = {}) => {

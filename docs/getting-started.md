@@ -88,3 +88,34 @@ Discovery reads one HTML sample up to 1 MiB, returns at most eight same-origin c
 and the runner tries at most three. Each fallback page has a 1 MiB HTML cap; extracted text is
 capped at 20,000 characters. No recursive crawl, scripts, cookies, credentials, sitemap crawl,
 private destination or off-origin candidate is enabled. If the bounded attempts fail, AFI says so.
+
+## Prepared local Stripe chat
+
+On the prepared workstation, MCP is enabled on the loopback AFI server and Stripe's public
+About page is published for ongoing questions. Double-click **Start Stripe Chat.command**
+in the repository to open a Codex chat, or run:
+
+```bash
+.venv/bin/python scripts/chat_stripe.py
+```
+
+Ask “What does Stripe focus on and what does it build?” The launcher connects Codex to local
+AFI and exposes only `afi_search_knowledge`; it supplies no operator credential to the agent.
+It uses your existing Codex/ChatGPT sign-in, not a new API key. AFI and MCP run locally; the
+Codex model response uses your signed-in service. The prepared knowledge is the About page,
+not a complete crawl of Stripe documentation. Unknown or stale evidence should be reported.
+
+For one question without the interactive screen:
+
+```bash
+.venv/bin/python scripts/chat_stripe.py "What does Stripe build?"
+```
+
+The source reference is kept in ignored `data/stripe-agent.json` for this local checkout.
+Refreshing and publishing that same source in the console preserves its reference. This local
+setup has been verified with a real Codex agent question through MCP, returning a citation to
+`https://stripe.com/about`. After a computer restart, start AFI with MCP as shown in step 4
+before opening chat. These fixture credentials must remain loopback-only.
+
+Codex MCP settings used by the launcher are documented in the
+[official MCP configuration guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).

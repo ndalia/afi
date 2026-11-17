@@ -46,8 +46,9 @@ def knowledge_router(service: KnowledgeService, operator: Callable[..., Any], re
         return service.page_candidates(actor, body.website_id, body.url)
 
     @router.get("/sources", response_model=SourceList, responses=_errors(401, 403))
-    def list_knowledge_sources(actor: Annotated[Any, Depends(viewer)]):
-        return service.list_sources(actor)
+    def list_knowledge_sources(actor: Annotated[Any, Depends(viewer)], website_id: str | None = None,
+                               url: str | None = None, audience: str | None = None, category: str | None = None):
+        return service.list_sources(actor, website_id, url, audience, category)
 
     @router.post("/sources", response_model=Source, status_code=201, responses=_errors(401, 403, 404, 422))
     def create_knowledge_source(body: SourceCreate, actor: Annotated[Any, Depends(publisher)]):

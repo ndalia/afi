@@ -7,6 +7,14 @@ from unittest.mock import patch
 
 
 class LinkSafetyTests(TestCase):
+    def test_html_base_is_respected_without_allowing_external_candidates(self):
+        parser = ContentLinks('https://company.example/', 'https://company.example', PUBLIC_POLICY)
+        parser.feed('<base href="/en/"><a href="about">About</a><base href="/ignored/">')
+        self.assertEqual(parser.candidates(), ['https://company.example/en/about'])
+        external = ContentLinks('https://company.example/', 'https://company.example', PUBLIC_POLICY)
+        external.feed('<base href="https://evil.example/"><a href="about">Other</a><a href="https://company.example/privacy">Privacy</a>')
+        self.assertEqual(external.candidates(), ['https://company.example/privacy'])
+
     def test_only_bounded_same_origin_content_links_are_proposed(self):
         parser = ContentLinks('https://company.example/', 'https://company.example', PUBLIC_POLICY)
         parser.feed('''<a href="/about">About</a><a href="/privacy#section">Privacy</a>
@@ -54,3 +62,18 @@ class DiscoveryTests(KnowledgeCase):
         with patch.dict(self.site.pages, {'/help/huge': ('text/html', b'<p>' + b'x' * 1_100_000 + b'</p>')}):
             huge = self.page('/help/huge', html_budget='linked_page').json()
         self.assertEqual(huge['revisions'][0]['error']['code'], 'page_too_large')
+
+    def test_filtered_source_lookup_preserves_audience_and_finds_older_rows(self):
+        old = self.publish(self.page('/help/shipping', category='company_profile'))
+        self.publish(self.page('/help/shipping', category='company_profile', audience='operator'))
+        with self.knowledge.store.tx() as conn:
+            row = dict(conn.execute('SELECT * FROM knowledge_sources WHERE id=?', (old['id'],)).fetchone())
+            columns = list(row)
+            for n in range(201):
+                copy = {**row, 'id': f'ks_archived_{n}', 'state': 'revoked', 'published_revision_id': None}
+                conn.execute('INSERT INTO knowledge_sources (' + ','.join(columns) + ') VALUES (' + ','.join('?' for _ in columns) + ')', [copy[k] for k in columns])
+        result = self.client.get('/v1/knowledge/sources', headers=OPERATOR, params={
+            'website_id': self.website(), 'url': self.site.origin + '/help/shipping',
+            'audience': 'customer', 'category': 'company_profile'})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual([s['id'] for s in result.json()['sources']], [old['id']])

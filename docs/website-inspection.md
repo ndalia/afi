@@ -161,3 +161,10 @@ egress, TLS, redirect and 20,000-character extraction bounds. Failed test source
 before replacement; the final source is revoked by normal test cleanup. The selected fallback
 budget is remembered in the tab for a subsequent manual preview/publication. Attempts and limits
 are visible, and exhaustion remains a failure. See [the onboarding guide](getting-started.md).
+
+Manual source reuse now uses a server-side filter on website, normalized page URL, audience
+and category before the listing limit. Older sources are not hidden by newer revoked test rows,
+and operator-only or other-category material is not silently overwritten. If multiple intended
+customer/company-profile sources match, the console asks which one to refresh. Automatic queries
+use indexed body text rather than title-only words. Link discovery honors the first HTML base
+URL, while retaining same-origin filtering even when the base points elsewhere.

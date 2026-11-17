@@ -209,10 +209,24 @@ class KnowledgeService:
         with self.store.tx() as conn:
             return self._source_view(conn, self._source(conn, actor.tenant_id, source_id))
 
-    def list_sources(self, actor) -> dict:
+    def list_sources(self, actor, website_id=None, url=None, audience=None, category=None) -> dict:
+        sql = "SELECT * FROM knowledge_sources WHERE tenant_id=?"
+        params = [actor.tenant_id]
+        if website_id is not None or url is not None:
+            website = self.websites.lookup(actor.tenant_id, website_id) if website_id else None
+            if website is None:
+                raise _error(404, "website_not_found", "No such website in this tenant")
+            approved = self._approved_url(url, website["origin"])
+            sql += " AND website_id=? AND url=? AND state!='revoked'"
+            params += [website_id, approved]
+        if audience:
+            sql += " AND audience=?"
+            params.append(audience)
+        if category:
+            sql += " AND category=?"
+            params.append(category)
         with self.store.tx() as conn:
-            rows = conn.execute("SELECT * FROM knowledge_sources WHERE tenant_id=? ORDER BY created_at DESC, rowid DESC"
-                                " LIMIT 200", (actor.tenant_id,)).fetchall()
+            rows = conn.execute(sql + " ORDER BY created_at DESC, rowid DESC LIMIT 200", params).fetchall()
             return {"sources": [self._source_view(conn, row) for row in rows]}
 
     def get_revision(self, actor, source_id: str, revision_id: str) -> dict:

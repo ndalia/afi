@@ -1,7 +1,7 @@
 "use strict";
 
 // Keep test state in this tab; the existing services own authorization and persistence.
-const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, generatedQuestion: null, temporarySource: null, sourcesByPage: new Map(), fallbackURL: null, busy: false };
+const websiteTest = { website: null, source: null, revision: null, lastQuery: null, lastRetrieval: null, generatedQuestion: null, temporarySource: null, fallbackURL: null, busy: false };
 
 function websiteHistory(action, outcome) {
   const item = element("li");
@@ -96,13 +96,27 @@ async function ingestWebsitePage(temporary = false, htmlBudget = null) {
   const pageKey = `${websiteTest.website.id}:${new URL(url).href}`;
   let existing = temporary && websiteTest.temporarySource?.url === url ? websiteTest.temporarySource : null;
   if (!temporary) {
-    existing = websiteTest.sourcesByPage.get(pageKey);
-    if (existing) existing = await api(`/v1/knowledge/sources/${existing.id}`);
-    else {
-      const list = await api("/v1/knowledge/sources");
-      existing = list.sources.find((source) => source.kind === "website_page" && source.website_id === websiteTest.website.id && source.state !== "revoked" && new URL(source.url).href === new URL(url).href);
+    const params = new URLSearchParams({website_id: websiteTest.website.id, url, audience: "customer", category: "company_profile"});
+    const list = await api(`/v1/knowledge/sources?${params}`);
+    const choices = $("website-source-choice");
+    if (list.sources.length > 1) {
+      if (choices.dataset.pageKey !== pageKey || !list.sources.some((source) => source.id === choices.value)) {
+        choices.replaceChildren(element("option", "", "Choose a source to refresh"));
+        choices.firstChild.value = "";
+        for (const source of list.sources) {
+          const option = element("option", "", `${source.title} · ${source.id}`);
+          option.value = source.id;
+          choices.append(option);
+        }
+        choices.dataset.pageKey = pageKey;
+        choices.hidden = false;
+        throw new Error("Multiple customer company-profile sources match. Choose the source to refresh, then ingest again.");
+      }
+      existing = list.sources.find((source) => source.id === choices.value);
+    } else {
+      existing = list.sources[0] || null;
+      choices.hidden = true;
     }
-    if (existing?.state === "revoked") existing = null;
   }
   websiteTest.revision = null;
   $("website-preview").replaceChildren();
@@ -114,7 +128,7 @@ async function ingestWebsitePage(temporary = false, htmlBudget = null) {
     } });
   websiteTest.source = source;
   if (temporary) websiteTest.temporarySource = source;
-  else websiteTest.sourcesByPage.set(pageKey, source);
+
   const revision = await api(`/v1/knowledge/sources/${source.id}/revisions/${source.latest_revision_id}`);
   websiteTest.revision = revision;
   const preview = $("website-preview");
@@ -300,7 +314,7 @@ async function runAllWebsiteTests(url, question) {
       if (revision?.state === "ingestion_failed" && revision.error?.code === "page_too_large") revision = await tryLinkedWebsitePage();
       if (revision?.state !== "preview") throw new Error(revision?.error?.code || "No usable preview");
       const suggested = revision.text.split("\n").find((line) => line.trim().length > 20 && !/cookie|subscribe|skip to|sign in/i.test(line));
-      query = { role, body: { query: question || (revision.title || suggested || "company").slice(0, 200), source_id: websiteTest.source.id, max_results: 8, max_chars: 4000 } };
+      query = { role, body: { query: question || (suggested || revision.text.trim()).slice(0, 200), source_id: websiteTest.source.id, max_results: 8, max_chars: 4000 } };
       websiteTest.generatedQuestion = question ? null : query.body.query;
       $("website-question").value = query.body.query;
       $("website-reader").value = role;

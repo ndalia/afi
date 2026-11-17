@@ -17,15 +17,23 @@ class ContentLinks(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.url, self.origin, self.policy = url, origin, policy
         self.links = set()
+        self.base_url, self.base_seen = url, False
 
     def handle_starttag(self, tag, attrs):
+        if tag == "base" and not self.base_seen and dict(attrs).get("href") is not None:
+            self.base_seen = True
+            try:
+                self.base_url = urljoin(self.url, dict(attrs)["href"])
+            except ValueError:
+                pass
+            return
         if tag != "a" or len(self.links) >= 128:
             return
         href = dict(attrs).get("href")
         if not href:
             return
         try:
-            value = urldefrag(urljoin(self.url, href))[0]
+            value = urldefrag(urljoin(self.base_url, href))[0]
             destination = inspection.parse_destination(value, self.policy)
         except (ValueError, inspection.WebsiteInspectionError):
             return
