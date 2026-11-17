@@ -66,8 +66,22 @@ class SampleProposalTests(TestCase):
                           "currency": "USD", "inventory": 4})
 
     def test_a_response_without_records_is_refused(self):
-        with self.assertRaises(ProposalError):
-            propose_from_sample({"ok": True}, url="https://shop.example/api", provider="Shop")
+        for empty in ({"ok": True}, [], {"data": []}, [1, 2]):
+            with self.assertRaises(ProposalError):
+                propose_from_sample(empty, url="https://shop.example/api", provider="Shop")
+
+    def test_fixed_query_parameters_are_kept_and_secrets_dropped(self):
+        proposal = propose_from_sample(SHOP, url="https://shop.example/api/products?collection=summer&q=x&api_key=k",
+                                       provider="Shop")
+        self.assertEqual(proposal["mapping"]["products"]["params"], {"collection": "summer", "q": "{query}"})
+        self.assertTrue(any("api_key" in note for note in proposal["notes"]))
+
+    def test_cent_fields_given_as_strings_are_not_multiplied(self):
+        rows = [{"id": "a", "name": "A", "priceCents": "3400"}]
+        proposal = propose_from_sample(rows, url="https://shop.example/api/products", provider="Shop")
+        self.assertEqual(proposal["mapping"]["products"]["fields"]["price_cents"],
+                         {"path": "priceCents", "transform": "integer"})
+        self.assertEqual(proposal["preview"]["products"][0]["price_cents"], 3400)
 
 
 class OpenApiProposalTests(TestCase):
@@ -127,6 +141,8 @@ class ProposalRouteTests(TestCase):
         self.assertEqual(self.post({"kind": "sample", "provider": "x", "document": SAMPLE}).json()["detail"]["code"],
                          "url_required")
         self.assertEqual(self.post({"kind": "openapi", "provider": "x", "document": {"nope": 1}}).status_code, 422)
+        self.assertEqual(self.post({"kind": "sample", "provider": "x", "url": "https://s.example/c",
+                                    "document": []}).json()["detail"]["code"], "no_record_list")
 
 
 if __name__ == "__main__":

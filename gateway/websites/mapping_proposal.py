@@ -8,12 +8,12 @@ code the connector runs, so the operator sees exactly the records agents would g
 import json
 import re
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from ..commerce.contract import InvalidEvidence, Order, Product, parse
 from ..commerce.mapping import ReadMapping, build, load_mapping, select
 from ..commerce.registry import ConnectorConfigError
-from ..company import CompanyProfile
+from ..company import CompanyProfile, looks_secret
 from . import inspection, openapi
 from .egress import EgressPolicy
 
@@ -70,7 +70,9 @@ def _flatten(record: Any, prefix: str = "", depth: int = 0) -> dict[str, Any]:
 def find_items(body: Any) -> tuple[str | None, list]:
     """The selector of the record list in a response: the root list or a known wrapper key."""
     if isinstance(body, list):
-        return None, body
+        if body and all(isinstance(v, dict) for v in body[:5]):
+            return None, body
+        raise ProposalError("no_record_list", "The response is an empty list or not a list of records")
     if isinstance(body, dict):
         for key in (*LIST_KEYS, *body.keys()):
             value = body.get(key)
@@ -86,8 +88,8 @@ def find_items(body: Any) -> tuple[str | None, list]:
 
 def _field_spec(target: str, selector: str, value: Any, synonym: str) -> Any:
     if target in ("price_cents", "total_cents"):
-        if synonym in CENT_SYNONYMS and type(value) is int:
-            return selector
+        if synonym in CENT_SYNONYMS:
+            return selector if type(value) is int else {"path": selector, "transform": "integer"}
         return {"path": selector, "transform": "dollars_to_cents"}
     if target in ("id", "customer_id") and type(value) is int:
         return {"path": selector, "transform": "string"}
@@ -197,26 +199,33 @@ def fetch_json(url: str, policy: EgressPolicy, **kwargs) -> Any:
         raise ProposalError("invalid_json", "The URL did not return JSON") from None
 
 
-def split_url(url: str) -> tuple[str, str, dict]:
+def split_url(url: str) -> tuple[str, str, dict, list[str]]:
+    """Base URL, path, and the query as mapping params: search terms become {query}, others stay fixed."""
     parts = urlsplit(url)
     if parts.scheme not in ("https", "http") or not parts.hostname:
         raise ProposalError("invalid_url", "The sample URL must be an absolute http(s) URL")
-    params = {}
-    for pair in filter(None, parts.query.split("&")):
-        key, _, value = pair.partition("=")
+    params, notes = {}, []
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
         if _norm(key) in SEARCH_PARAMS:
             params[key] = "{query}"
-    return f"{parts.scheme}://{parts.netloc}", parts.path or "/", params
+        elif looks_secret(key):
+            notes.append(f"Dropped query parameter {key!r}: it looks like a secret; use credential_ref")
+        elif "{" in value or "}" in value or len(params) >= 16:
+            notes.append(f"Dropped query parameter {key!r}: it cannot be kept as a fixed value")
+        else:
+            params[key] = value
+    return f"{parts.scheme}://{parts.netloc}", parts.path or "/", params, notes
 
 
 def propose_from_sample(sample: Any, *, url: str, provider: str, tenant_id: str = "company",
                         display_name: str | None = None, authenticated: bool = False) -> dict:
     """Draft a product-search mapping from one JSON response of the store's catalog endpoint."""
-    base_url, path, params = split_url(url)
+    base_url, path, params, dropped = split_url(url)
     items, rows = find_items(sample)
-    products = _products(rows, items, path, params, "provider" if params else "gateway")
-    notes = [f"Found {len(rows)} records under {items or 'the response root'}"]
-    if not params:
+    searches = "{query}" in params.values()
+    products = _products(rows, items, path, params, "provider" if searches else "gateway")
+    notes = [f"Found {len(rows)} records under {items or 'the response root'}", *dropped]
+    if not searches:
         notes.append("The endpoint takes no search parameter, so the gateway filters the returned list")
     shown, errors = _preview(rows, products["endpoint"]["fields"], Product,
                              {"description": "", "currency": "USD", "inventory": None})
