@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from gateway.analytics import percentiles, summarize
 from gateway.app import create_app
+from gateway.engine import Engine
 
 AGENT = {"Authorization": "Bearer demo-agent-key"}
 OTHER = {"Authorization": "Bearer demo-other-agent-key"}
@@ -81,16 +82,26 @@ class SummaryTests(TestCase):
         self.assertEqual(percentiles([float(n) for n in range(1, 21)]),
                          {"count": 20, "p50_seconds": 10.0, "p95_seconds": 19.0})
 
-    def test_worker_settled_operations_count_as_their_outcome(self):
+    def test_worker_settled_operations_count_as_the_outcome_settle_would_give(self):
         now = datetime(2026, 11, 16, tzinfo=timezone.utc)
-        at = now.isoformat()
-        rows = {"intents": [
-            {"id": "i1", "principal_id": "a", "capability": "returns.create", "status": "verification_pending",
-             "created_at": at, "operation_state": "verified"},
-            {"id": "i2", "principal_id": "a", "capability": "returns.create", "status": "verification_pending",
-             "created_at": at, "operation_state": "unknown"}], "events": [], "operations": []}
-        requests = summarize(rows, days=30, environment="sandbox", now=now)["requests"]
-        self.assertEqual(requests["by_status"], {"succeeded": 1, "verification_pending": 1})
+        at, later = now.isoformat(), (now + timedelta(seconds=30)).isoformat()
+
+        def intent(i, state, error=None):
+            return {"id": i, "principal_id": "a", "capability": "returns.create", "status": "verification_pending",
+                    "created_at": at, "error_code": "operation_in_progress", "operation_state": state,
+                    "operation_error": error, "operation_updated_at": later}
+        rows = {"intents": [intent("i1", "verified"), intent("i2", "unknown"), intent("i3", "aborted", "policy_changed"),
+                            intent("i4", "failed", "provider_throttled")],
+                "events": [{"intent_id": "i1", "type": "intent.received", "created_at": at},
+                           {"intent_id": "i1", "type": "approval.granted", "created_at": at}], "operations": []}
+        report = summarize(rows, days=30, environment="sandbox", now=now, settle=Engine.settled_outcome)
+        self.assertEqual(report["requests"]["by_status"],
+                         {"succeeded": 1, "verification_pending": 1, "denied": 1, "failed": 1})
+        self.assertEqual(report["reasons"], {"denied": [{"code": "policy_changed", "count": 1}],
+                                             "failed": [{"code": "provider_throttled", "count": 1}]})
+        self.assertEqual(report["by_capability"][0]["time_to_outcome"]["p95_seconds"], 30.0)
+        unsettled = summarize(rows, days=30, environment="sandbox", now=now)["requests"]["by_status"]
+        self.assertEqual(unsettled, {"verification_pending": 4})
 
     def test_time_to_outcome_starts_before_the_provider_reads(self):
         now = datetime(2026, 11, 16, tzinfo=timezone.utc)

@@ -250,6 +250,19 @@ class Engine:
             self._save(conn, doc)
         return state
 
+    @staticmethod
+    def settled_outcome(state: str, error_class: str | None) -> tuple[str, str | None] | None:
+        """The (status, error code) `_settle` gives an intent for a worker-settled operation; None if unsettled."""
+        if state == "verified":
+            return "succeeded", None
+        if state == "failed":
+            return "failed", error_class if error_class in ACCESS_CODES else "provider_conflict"
+        if state == "aborted" and error_class in PREFLIGHT_DENIALS:
+            return "denied", error_class
+        if state == "aborted":
+            return "failed", "connector_unavailable" if error_class == "connector_unavailable" else "provider_unreachable"
+        return None
+
     def _fail(self, conn, doc, code, message):
         doc.update(status="failed", error={"code": code, "message": message})
         self._event(conn, doc, "operation.failed", {"code": code})
@@ -760,7 +773,8 @@ class Engine:
             environment = self._connectors(actor.tenant_id).environment
         except ConnectorUnavailable:
             environment = "mock"
-        return summarize(rows, days=days, environment=environment, now=now)
+        return summarize(rows, days=days, environment=environment, now=now,
+                         settle=self.settled_outcome if self.store.queues_dispatch else None)
 
     def metrics(self, actor: Principal) -> dict:
         with self.store.tx() as conn:

@@ -10,12 +10,11 @@ from datetime import datetime, timedelta, timezone
 MAX_INTENTS = 5000
 ANALYTICS_EVENTS = ("intent.received", "approval.required", "approval.granted", "approval.denied",
                     "approval.withdrawn", "cache.hit", "cache.miss", "operation.failed", "verification.pending",
-                    "verification.mismatch", "intent.succeeded", "policy.denied", "input.required")
+                    "verification.mismatch", "operation.verified", "intent.succeeded", "policy.denied",
+                    "input.required")
 TERMINAL = frozenset({"succeeded", "denied", "failed", "needs_input"})
 UNRESOLVED_OPERATIONS = frozenset({"prepared", "dispatching", "awaiting_verification", "unknown", "escalated"})
 TRAFFIC = {"mock": "fixture", "sandbox": "sandbox", "live": "live"}
-# The outbox worker settles an operation before anyone reads its intent; count the settled outcome.
-SETTLED = {"verified": "succeeded", "failed": "failed", "aborted": "failed"}
 
 
 def _time(value) -> datetime:
@@ -41,9 +40,11 @@ def _rate(part: int, whole: int) -> float | None:
     return round(part / whole, 4) if whole else None
 
 
-def summarize(rows: dict, *, days: int, environment: str, now: datetime | None = None) -> dict:
+def summarize(rows: dict, *, days: int, environment: str, now: datetime | None = None, settle=None) -> dict:
+    """``settle(state, error_class)`` gives the outcome of an operation the outbox worker settled before its
+    intent was read (``Engine.settled_outcome``); without it, stored intent statuses are reported as they are."""
     now = now or datetime.now(timezone.utc)
-    intents, events, operations = rows["intents"], rows["events"], rows["operations"]
+    intents, events, operations = [dict(i) for i in rows["intents"]], rows["events"], rows["operations"]
     by_intent: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
     for event in events:
         moment = event.get("started_at") if event["type"] == "intent.received" else None
@@ -52,8 +53,14 @@ def summarize(rows: dict, *, days: int, environment: str, now: datetime | None =
         timeline.sort()
 
     for intent in intents:
-        if intent["status"] == "verification_pending" and intent.get("operation_state") in SETTLED:
-            intent["status"] = SETTLED[intent["operation_state"]]
+        if settle is None or intent["status"] != "verification_pending" or not intent.get("operation_state"):
+            continue
+        outcome = settle(intent["operation_state"], intent.get("operation_error"))
+        if outcome:
+            intent["status"], intent["error_code"] = outcome
+            if intent.get("operation_updated_at"):
+                by_intent[intent["id"]].append((_time(intent["operation_updated_at"]), "operation.settled"))
+                by_intent[intent["id"]].sort()
     statuses = Counter(i["status"] for i in intents)
     total = len(intents)
     capabilities: dict[str, Counter] = defaultdict(Counter)

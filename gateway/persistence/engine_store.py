@@ -302,7 +302,8 @@ class PostgresEngineTx:
     def analytics_rows(self, tenant_id, since, limit):
         intents = self._q(tenant_id, """SELECT i.id, i.principal_id, i.capability, i.status, i.created_at,
                                             i.document -> 'error' ->> 'code' AS error_code,
-                                            o.state AS operation_state
+                                            o.state AS operation_state, o.last_error_class AS operation_error,
+                                            o.updated_at AS operation_updated_at
                                      FROM intents i LEFT JOIN operations o
                                        ON o.tenant_id = i.tenant_id AND o.intent_id = i.id
                                      WHERE i.tenant_id = %s AND i.created_at >= %s
