@@ -40,6 +40,8 @@ class Settings:
     website_fixture_origins: tuple[str, ...] = ()
     # Optional local MCP transport; real production authentication is still a release gate.
     mcp_enabled: bool = False
+    # Explicit opt-in: local Codex-backed, read-only operator console chat.
+    console_chat_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -65,4 +67,5 @@ class Settings:
             website_fixture_origins=tuple(o.strip() for o in os.getenv("GATEWAY_WEBSITE_FIXTURE_ORIGINS", "").split(",")
                                           if o.strip()),
             mcp_enabled=os.getenv("GATEWAY_MCP_ENABLED", "false").lower() == "true",
+            console_chat_enabled=os.getenv("GATEWAY_CONSOLE_CHAT_ENABLED", "false").lower() == "true",
         )

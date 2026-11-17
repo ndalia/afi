@@ -6,6 +6,78 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/v1/console-chat/status": {
+      "get": {
+        "tags": [
+          "Local console chat"
+        ],
+        "summary": "Status",
+        "operationId": "status_v1_console_chat_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStatus"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/v1/console-chat/messages": {
+      "post": {
+        "tags": [
+          "Local console chat"
+        ],
+        "summary": "Message",
+        "operationId": "message_v1_console_chat_messages_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatQuestion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatReply"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/v1/websites": {
       "post": {
         "tags": [
@@ -3371,6 +3443,155 @@
           "action"
         ],
         "title": "CapabilityPublication"
+      },
+      "ChatQuestion": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Question"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "ChatQuestion"
+      },
+      "ChatReply": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "no_evidence",
+              "stale_evidence",
+              "conflicting_evidence"
+            ],
+            "title": "Status"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "tool_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ChatToolCall"
+            },
+            "type": "array",
+            "title": "Tool Calls"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "codex",
+              "none"
+            ],
+            "title": "Model"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "answer",
+          "status",
+          "citations",
+          "tool_calls",
+          "model",
+          "duration_ms"
+        ],
+        "title": "ChatReply"
+      },
+      "ChatStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "ready",
+          "message"
+        ],
+        "title": "ChatStatus"
+      },
+      "ChatToolCall": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "const": "afi_search_knowledge",
+            "title": "Tool",
+            "default": "afi_search_knowledge"
+          },
+          "arguments": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Arguments"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "cache_status": {
+            "type": "string",
+            "enum": [
+              "hit",
+              "miss"
+            ],
+            "title": "Cache Status"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "arguments",
+          "status",
+          "cache_status",
+          "duration_ms"
+        ],
+        "title": "ChatToolCall"
       },
       "Citation": {
         "properties": {
