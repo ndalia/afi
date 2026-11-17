@@ -1,12 +1,12 @@
 """HTTP routes for business knowledge. Tenant, audience and actor come only from the authenticated principal."""
 from typing import Annotated, Any, Callable
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from gateway.identity.context import OperatorPermission
 from gateway.identity.http import require_permission
 from gateway.knowledge.schemas import (KnowledgeContext, KnowledgeEventList, PolicyDraft, PolicyDraftCreate,
-                                       PolicyDraftList, RetrievalRequest, RevisionPreview, RevisionPublish, Source,
+                                       PolicyDraftList, PageCandidates, PageCandidatesRequest, RetrievalRequest, RevisionPreview, RevisionPublish, Source,
                                        SourceCreate, SourceList, SourceRefresh, SourceRevoke)
 from gateway.knowledge.service import KnowledgeService
 
@@ -29,14 +29,26 @@ def knowledge_router(service: KnowledgeService, operator: Callable[..., Any], re
     policy_publisher = require_permission(OperatorPermission.POLICY_PUBLISHER, operator)
     router = APIRouter(prefix="/v1/knowledge", tags=["Business knowledge"])
 
-    @router.post("/retrieve", response_model=KnowledgeContext, responses=_errors(401, 403, 422))
-    def retrieve_knowledge(body: RetrievalRequest, actor: Annotated[Any, Depends(reader)]):
+    @router.post("/retrieve", response_model=KnowledgeContext, responses={
+        200: {"headers": {"X-AFI-Knowledge-Cache": {
+            "description": "This authorized request's knowledge cache outcome",
+            "schema": {"type": "string", "enum": ["hit", "miss"]}}}},
+        **_errors(401, 403, 422)})
+    def retrieve_knowledge(body: RetrievalRequest, response: Response, actor: Annotated[Any, Depends(reader)]):
         """The bounded ``knowledge-context/v1``. Agents see customer material; operators also see operator material."""
-        return service.context(actor, body)
+        context, cache_status = service.context_with_cache(actor, body)
+        response.headers["X-AFI-Knowledge-Cache"] = cache_status
+        return context
+
+    @router.post("/page-candidates", response_model=PageCandidates, responses=_errors(401, 403, 404, 422))
+    def page_candidates(body: PageCandidatesRequest, actor: Annotated[Any, Depends(publisher)]):
+        """Read one bounded public HTML sample and return same-origin content links; no crawling."""
+        return service.page_candidates(actor, body.website_id, body.url)
 
     @router.get("/sources", response_model=SourceList, responses=_errors(401, 403))
-    def list_knowledge_sources(actor: Annotated[Any, Depends(viewer)]):
-        return service.list_sources(actor)
+    def list_knowledge_sources(actor: Annotated[Any, Depends(viewer)], website_id: str | None = None,
+                               url: str | None = None, audience: str | None = None, category: str | None = None):
+        return service.list_sources(actor, website_id, url, audience, category)
 
     @router.post("/sources", response_model=Source, status_code=201, responses=_errors(401, 403, 404, 422))
     def create_knowledge_source(body: SourceCreate, actor: Annotated[Any, Depends(publisher)]):
@@ -54,7 +66,7 @@ def knowledge_router(service: KnowledgeService, operator: Callable[..., Any], re
 
     @router.post("/sources/{source_id}/refresh", response_model=Source, responses=_errors(401, 403, 404, 409, 422))
     def refresh_knowledge_source(source_id: str, body: SourceRefresh, actor: Annotated[Any, Depends(publisher)]):
-        return service.refresh_source(actor, source_id, body.document)
+        return service.refresh_source(actor, source_id, body.document, body.html_budget)
 
     @router.post("/sources/{source_id}/revisions/{revision_id}/publish", response_model=Source,
                  responses=_errors(401, 403, 404, 409, 422))

@@ -111,6 +111,19 @@ class KnowledgeService:
                         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
     # ---- sources -----------------------------------------------------------------------
+    def page_candidates(self, actor, website_id: str, url: str) -> dict:
+        from gateway.knowledge.discovery import discover
+        website = self.websites.lookup(actor.tenant_id, website_id)
+        if website is None:
+            raise _error(404, "website_not_found", "No such website in this tenant")
+        approved = self._approved_url(url, website["origin"])
+        try:
+            return discover(approved, website["origin"], policy=self.policy, resolver=self.resolver,
+                            fetcher=self.page_fetcher)
+        except inspection._TRANSPORT_ERRORS as exc:
+            return {"url": approved, "candidates": [], "sampled_bytes": 0, "sample_truncated": False,
+                    "error": inspection._safe_error(exc)}
+
     def create_source(self, actor, body: SourceCreate) -> dict:
         website, url, document = None, None, None
         if body.kind == "website_page":
@@ -134,17 +147,17 @@ class KnowledgeService:
                           body.max_age_seconds, now))
             self._event(conn, actor, "source.created", source_id, None,
                         {"kind": body.kind, "audience": body.audience, "category": body.category, "url": url})
-        self._ingest(actor, source_id, document)
+        self._ingest(actor, source_id, document, body.html_budget)
         return self.get_source(actor, source_id)
 
-    def refresh_source(self, actor, source_id: str, document) -> dict:
+    def refresh_source(self, actor, source_id: str, document, html_budget="standard") -> dict:
         with self.store.tx() as conn:
             source = self._source(conn, actor.tenant_id, source_id)
         if source["state"] == "revoked":
             raise _error(409, "source_revoked", "A revoked source cannot be refreshed; register a new source")
         if (source["kind"] == "document") != (document is not None):
             raise _error(422, "invalid_source", "Document sources refresh with a document; website pages without one")
-        self._ingest(actor, source_id, document)
+        self._ingest(actor, source_id, document, html_budget)
         return self.get_source(actor, source_id)
 
     def publish_revision(self, actor, source_id: str, revision_id: str, expected: str | None) -> dict:
@@ -196,10 +209,24 @@ class KnowledgeService:
         with self.store.tx() as conn:
             return self._source_view(conn, self._source(conn, actor.tenant_id, source_id))
 
-    def list_sources(self, actor) -> dict:
+    def list_sources(self, actor, website_id=None, url=None, audience=None, category=None) -> dict:
+        sql = "SELECT * FROM knowledge_sources WHERE tenant_id=?"
+        params = [actor.tenant_id]
+        if website_id is not None or url is not None:
+            website = self.websites.lookup(actor.tenant_id, website_id) if website_id else None
+            if website is None:
+                raise _error(404, "website_not_found", "No such website in this tenant")
+            approved = self._approved_url(url, website["origin"])
+            sql += " AND website_id=? AND url=? AND state!='revoked'"
+            params += [website_id, approved]
+        if audience:
+            sql += " AND audience=?"
+            params.append(audience)
+        if category:
+            sql += " AND category=?"
+            params.append(category)
         with self.store.tx() as conn:
-            rows = conn.execute("SELECT * FROM knowledge_sources WHERE tenant_id=? ORDER BY created_at DESC, rowid DESC"
-                                " LIMIT 200", (actor.tenant_id,)).fetchall()
+            rows = conn.execute(sql + " ORDER BY created_at DESC, rowid DESC LIMIT 200", params).fetchall()
             return {"sources": [self._source_view(conn, row) for row in rows]}
 
     def get_revision(self, actor, source_id: str, revision_id: str) -> dict:
@@ -331,7 +358,11 @@ class KnowledgeService:
 
     # ---- retrieval ---------------------------------------------------------------------
     def context(self, actor, request: RetrievalRequest) -> dict:
-        """The bounded ``knowledge-context/v1`` for this caller. Scope is checked before any cache lookup."""
+        """The bounded ``knowledge-context/v1`` for this caller."""
+        return self.context_with_cache(actor, request)[0]
+
+    def context_with_cache(self, actor, request: RetrievalRequest) -> tuple[dict, str]:
+        """Report this request's cache outcome after resolving its authorized scope."""
         scope = audiences(actor)
         now = self.clock()
         policy = self.engine.policy(actor)
@@ -343,7 +374,7 @@ class KnowledgeService:
             cached = self._cache.get(key)
             if cached is not None and now.timestamp() < cached[0]:
                 self.cache_hits += 1
-                return cached[1]
+                return cached[1], "hit"
         result = self._retrieve(actor.tenant_id, scope, request, policy, index_version, now)
         with self._cache_lock:
             if len(self._cache) >= CACHE_ENTRIES:
@@ -351,7 +382,7 @@ class KnowledgeService:
             fresh_until = min((_parse(c["expires_at"]).timestamp() for c in result["citations"]
                                if c["freshness"] == "fresh"), default=float("inf"))
             self._cache[key] = (fresh_until, result)
-        return result
+        return result, "miss"
 
     def _retrieve(self, tenant_id, scope, request, policy, index_version, now):
         query_terms = extract.terms(request.query)
@@ -370,6 +401,9 @@ class KnowledgeService:
                    f" WHERE p.tenant_id=? AND p.audience IN ({marks}) AND s.state='published'"
                    f" AND r.state='published' AND s.published_revision_id=p.revision_id")
             params = [tenant_id, *scope]
+            if request.source_id:
+                sql += " AND s.id=?"
+                params.append(request.source_id)
             if request.categories:
                 sql += f" AND p.category IN ({','.join('?' * len(request.categories))})"
                 params += request.categories
@@ -468,7 +502,7 @@ class KnowledgeService:
             raise _error(422, "url_not_on_website", "The page must be on the registered website's origin")
         return destination.url
 
-    def _ingest(self, actor, source_id: str, document) -> None:
+    def _ingest(self, actor, source_id: str, document, html_budget="standard") -> None:
         with self.store.tx() as conn:
             source = self._source(conn, actor.tenant_id, source_id)
         fetched = self.clock()
@@ -478,7 +512,7 @@ class KnowledgeService:
             try:
                 if website is None:
                     raise inspection.WebsiteInspectionError("website_not_found", "The website is no longer registered")
-                title, text, final_url = self._fetch_page(source["url"], website["origin"])
+                title, text, final_url = self._fetch_page(source["url"], website["origin"], 1_048_576 if html_budget == "linked_page" else inspection.MAX_BODY)
             except inspection.WebsiteInspectionError as exc:
                 error = {"code": exc.code, "message": exc.message}
         else:
@@ -508,16 +542,16 @@ class KnowledgeService:
             self._event(conn, actor, "revision.ingestion_failed" if error else "revision.previewed", source_id,
                         revision_id, {"error": error["code"]} if error else {"chars": len(text)})
 
-    def _fetch_page(self, url: str, origin: str):
+    def _fetch_page(self, url: str, origin: str, max_bytes=inspection.MAX_BODY):
         # The same validated, pinned, redirect- and size-bounded transport as website inspection.
         try:
             document = inspection.fetch_descriptor(url, policy=self.policy, resolver=self.resolver,
-                                                   fetcher=self.page_fetcher)
+                                                   fetcher=partial(self.page_fetcher, max_body=max_bytes))
         except inspection.WebsiteInspectionError as exc:
             code = {"descriptor_http_error": "page_http_error", "descriptor_too_large": "page_too_large"}.get(exc.code, exc.code)
             message = exc.message.replace("descriptor URL", "page").replace("descriptor", "page")
             if code == "page_too_large":
-                message = f"The page exceeds the {inspection.MAX_BODY // 1024} KiB ingestion limit"
+                message = f"The page exceeds the {max_bytes // 1024} KiB ingestion limit"
             raise inspection.WebsiteInspectionError(code, message) from None
         if inspection.origin_of(document.final_url) != origin:
             raise inspection.WebsiteInspectionError("redirected_off_website", "The page redirected away from the website")

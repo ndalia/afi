@@ -336,6 +336,40 @@ class UncertaintyTests(KnowledgeCase):
         self.assertEqual(self.retrieve("Where is my order ord_1001?")["next_step"]["code"], "authoritative_lookup")
 
 
+class CacheResponseTests(KnowledgeCase):
+    def test_source_filter_is_part_of_cache_and_cannot_expand_authority(self):
+        first = self.publish(self.document("a.md", "Standard shipping takes two days."))
+        second = self.publish(self.document("b.md", "Standard shipping takes seven days."))
+        private = self.publish(self.document("private.md", "Standard shipping internal override.", audience="operator"))
+        query = {"query": "standard shipping", "source_id": first["id"]}
+        a = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=query)
+        self.assertEqual({c["source_id"] for c in a.json()["citations"]}, {first["id"]})
+        b = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json={**query, "source_id": second["id"]})
+        self.assertEqual(b.headers["X-AFI-Knowledge-Cache"], "miss")
+        self.assertEqual({c["source_id"] for c in b.json()["citations"]}, {second["id"]})
+        repeat = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=query)
+        self.assertEqual(repeat.headers["X-AFI-Knowledge-Cache"], "hit")
+        for headers, source_id in ((OTHER_AGENT, first["id"]), (AGENT, private["id"])):
+            hidden = self.client.post("/v1/knowledge/retrieve", headers=headers, json={**query, "source_id": source_id})
+            self.assertEqual(hidden.json()["status"], "no_evidence")
+            self.assertEqual(hidden.json()["citations"], [])
+
+    def test_http_cache_outcome_is_per_request_and_authorized(self):
+        self.publish(self.page("/help/shipping", title="Shipping"))
+        body = {"query": "standard shipping"}
+        first = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=body)
+        second = self.client.post("/v1/knowledge/retrieve", headers=AGENT, json=body)
+        self.assertEqual(first.headers["X-AFI-Knowledge-Cache"], "miss")
+        self.assertEqual(second.headers["X-AFI-Knowledge-Cache"], "hit")
+        self.assertEqual(first.json(), second.json())
+        other = self.client.post("/v1/knowledge/retrieve", headers=OTHER_AGENT, json=body)
+        self.assertEqual(other.headers["X-AFI-Knowledge-Cache"], "miss")
+        self.assertEqual(other.json()["status"], "no_evidence")
+        denied = self.client.post("/v1/knowledge/retrieve", json=body)
+        self.assertEqual(denied.status_code, 401)
+        self.assertNotIn("X-AFI-Knowledge-Cache", denied.headers)
+
+
 class RevocationTests(KnowledgeCase):
     def test_revoking_a_source_excludes_it_from_later_retrieval_and_cache(self):
         source = self.publish(self.page("/help/shipping", title="Shipping"))

@@ -59,7 +59,7 @@ class McpTests(IsolatedAsyncioTestCase):
             tools = (await client.list_tools()).tools
             self.assertEqual({t.name for t in tools}, {"afi_capabilities", "afi_request", "afi_request_status",
                                                        "afi_agent_request", "afi_agent_status", "afi_agent_continue",
-                                                       "afi_agent_cancel"})
+                                                       "afi_agent_cancel", "afi_search_knowledge"})
             self.assertTrue(all(t.output_schema for t in tools))
             for tool in tools:
                 self.assertNotIn("ctx", tool.input_schema.get("properties", {}))
@@ -78,6 +78,23 @@ class McpTests(IsolatedAsyncioTestCase):
             self.assertIn("409", self.error_text(conflict))
             status = self.data(await client.call_tool("afi_request_status", {"intent_id": first["id"]}))
             self.assertEqual(status["receipt"], first["receipt"])
+
+    async def test_knowledge_tool_reads_only_published_customer_material(self):
+        async with self.connect() as client:
+            source = (await self.api("/v1/knowledge/sources", {
+                "kind": "document", "title": "Public help", "category": "help", "audience": "customer",
+                "document": {"name": "help.md", "content": "Standard shipping takes four business days."}})).json()
+            args = {"request": {"query": "standard shipping", "source_id": source["id"]}}
+            preview = self.data(await client.call_tool("afi_search_knowledge", args))
+            self.assertEqual(preview["status"], "no_evidence")
+            await self.api(f"/v1/knowledge/sources/{source['id']}/revisions/{source['latest_revision_id']}/publish", {})
+            context = self.data(await client.call_tool("afi_search_knowledge", args))
+            self.assertEqual(context["status"], "answerable")
+            self.assertEqual({c["source_id"] for c in context["citations"]}, {source["id"]})
+            self.assertTrue(context["untrusted_content"])
+            with patch.dict(DEMO_PRINCIPALS, {AGENT: DEMO_PRINCIPALS["demo-other-agent-key"]}):
+                hidden = self.data(await client.call_tool("afi_search_knowledge", args))
+                self.assertEqual(hidden["status"], "no_evidence")
 
     async def test_protocol_metadata_does_not_spend_the_application_request_budget(self):
         self.app.state.limiter.principal_per_minute = 9

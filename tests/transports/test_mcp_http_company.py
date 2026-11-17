@@ -67,7 +67,7 @@ class McpHttpCompanyTests(TestCase):
                 async with httpx2.AsyncClient(headers={"Authorization": "Bearer demo-agent-key"},
                                              timeout=10) as http:
                     async with Client(streamable_http_client(gateway_url + "/mcp/", http_client=http)) as client:
-                        self.assertEqual(len((await client.list_tools()).tools), 7)
+                        self.assertEqual(len((await client.list_tools()).tools), 8)
                         args = {"request": {"capability": "returns.create", "input": {
                             "order_id": "ord_1004", "reason": "Wrong item"},
                             "constraints": {"max_fee_cents": 0}}, "idempotency_key": "mcp-provider-timeout"}

@@ -2,6 +2,8 @@
 
 A runnable starter for an agent-facing business interface: discover supported outcomes, submit a structured intent, enforce customer and business constraints, approve sensitive actions, and return evidence of the result.
 
+**New to AFI?** [Two-minute onboarding: public website → knowledge → MCP → company agent](docs/getting-started.md).
+
 **Start here:** [Product requirements](docs/prd.md), [Architecture](docs/architecture.md), [Roadmap](docs/roadmap.md), and [Next implementation brief](docs/next-build-prompt.md).
 
 **Parallel development:** [Devin bot assignments and launch order](docs/devin/README.md).
@@ -55,6 +57,23 @@ GATEWAY_DB_PATH=./data/fresh-demo.db python -m uvicorn gateway.app:app --host 12
 ```
 
 The `note` field is inert context. It does not grant permission, change policy, invoke arbitrary tools, or alter the typed workflow.
+
+## Test a public website in the console
+
+Choose **Public website test** in the sidebar. Enter a public page URL and click **Run all tests**
+to run inspection, ingestion (including automatic linked-page fallback for large homepages), temporary publication, citations, caching, failure checks and cleanup
+together. Results show passed, failed and skipped checks. The temporary source is revoked afterward.
+You can also use the manual steps: enter a public HTTPS URL, inspect it, ingest a
+page preview, explicitly publish the reviewed content locally, then ask a question and repeat
+it to see measured knowledge-cache hits. Citations include source URLs and freshness. Built-in
+checks demonstrate blocked destinations and no matching evidence; ingestion failures stay visible.
+For example, inspect `https://basecamp.com/` and ingest the smaller page
+`https://basecamp.com/reliable`, then ask `automatic failover`.
+
+The local sign-in screen has a **Use local demo credentials** button. This test performs public
+reads only; it does not connect a private company account or enable real commerce actions.
+See [the console walkthrough and limits](docs/website-inspection.md#console-public-website-test)
+and [real-company verification results](docs/public-website-verification.md).
 
 ## Run the external agent example
 

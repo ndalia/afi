@@ -82,3 +82,89 @@ curl -s -X POST localhost:8000/v1/websites -H 'Authorization: Bearer demo-operat
   -d '{"url":"http://127.0.0.1:8091/storefront","descriptor":{"kind":"openapi","url":"http://127.0.0.1:8091/openapi.json"}}'
 curl -s localhost:8000/v1/websites/<id> -H 'Authorization: Bearer demo-viewer-key'
 ```
+
+## Console public website test
+
+Open the console and choose **Public website test**. In the default local demo, sign in with
+**Use local demo credentials**. The screen uses the authenticated website and knowledge APIs:
+
+1. Enter a public HTTPS URL and inspect it. Inspection evidence, sampled content, errors and
+   checks not performed are shown. A private destination test demonstrates the egress refusal.
+2. Choose a page on that origin and ingest a preview. The extracted text, hash and freshness
+   are available for review. Pages larger than 64 KiB are refused; use a smaller HTML page.
+3. Explicitly publish the reviewed revision into the local workspace. This requires
+   `knowledge_publisher`; preview content cannot be retrieved before publication.
+4. Ask a question as the signed-in customer agent or operator. Retrieval searches published
+   workspace knowledge, not just the selected page. Citations show their source URL, revision,
+   retrieval time and expiry. Repeat the exact request to test the cache; the UI displays the
+   server's `X-AFI-Knowledge-Cache` response header (`hit` or `miss`), never infers a hit from
+   equal text. Cache entries are process-local and may expire between requests.
+
+Test history stays in the tab; website and source records remain persisted in the workspace.
+Re-ingesting the same page in the tab creates a new preview; publication checks the currently
+published revision. The page contains retrieved passages rather than a generated answer.
+This flow performs anonymous public GETs only. It does not connect private business accounts,
+publish commerce capabilities, or change the mock commerce playground into a live integration.
+
+### Run all tests
+
+Enter a public page URL and choose **Run all tests**. This runs inspection, ingestion,
+temporary publication, citation retrieval, a measured repeated-query cache check, private-address
+refusal, no-evidence retrieval, and temporary-source cleanup. The button requires the knowledge
+publisher permission. If an agent credential is available, retrieval uses it; otherwise it uses
+the signed-in operator, and the result states the audience.
+
+The run uses Question if supplied, otherwise chooses a query from the fetched page. Use a small
+HTML page such as `https://basecamp.com/reliable`; a large homepage may fail ingestion. Dependent
+checks are marked skipped after a failure; the independent refusal checks still run. Each row
+reports passed, failed or skipped, with a final count. Only a citation for this run's revision
+passes the citation check; unrelated workspace results do not count.
+
+Clicking the button explicitly authorizes temporary local publication for the test. Cleanup
+revokes that source (including after failed ingestion), removes its preview, and invalidates
+its knowledge cache. Displayed citations remain historical run evidence. If cleanup cannot be
+confirmed, the run reports failure and offers **Retry test cleanup**; do that before another
+run. A closed tab or stopped server can interrupt cleanup, so unfinished test sources should
+be reviewed before treating the local workspace as curated knowledge. No external writes or
+private business access are enabled by the run.
+
+Manual ingestion remembers sources by website and normalized page URL and refreshes the matching
+source after reinspection instead of creating another published copy. Automated runs always
+create a separate temporary source, so cleanup cannot revoke an existing curated source. An
+origin-changing public redirect triggers registration and inspection of the final URL before
+ingestion (at most two origin changes); the same-origin and egress checks remain in place.
+
+When you change URLs, an automatically generated question is regenerated from the new page;
+a question you typed is preserved as an explicit override. History labels include the tested URL.
+A completed inspection or recorded ingestion that fails with `inspection_timeout`, `dns_unavailable`
+or `website_unreachable` receives at most one read retry. Ingestion retry refreshes the same
+temporary source so cleanup still revokes the entire test source. HTTP errors, TLS verification
+failures, blocked destinations and size failures are not retried. A non-2xx page response fails
+the inspection check even when the host itself was reachable. Limits are never relaxed.
+
+Automatic test retrieval is scoped to the run's temporary source (`source_id`); unrelated
+workspace content cannot satisfy or crowd out its citation check. Manual retrieval retains
+workspace-wide search. Live multi-company results and remaining site limits are recorded in
+[public website verification](public-website-verification.md).
+
+### Automatic linked-page fallback
+
+After `page_too_large`, Run all tests requests `/v1/knowledge/page-candidates` as the authenticated
+knowledge publisher. The service validates tenant ownership and same-origin URL, fetches one
+HTML sample capped at 1 MiB through the existing pinned transport, and proposes at most eight
+actual anchor links. External origins, credentials, query-bearing links, common account/action
+paths and unsupported file links are excluded. It never executes scripts or recursively crawls.
+
+The console tries at most three candidates, using the explicit `html_budget: linked_page` request
+mode (1 MiB); normal ingestion remains `standard` (64 KiB). Both modes retain the same public
+egress, TLS, redirect and 20,000-character extraction bounds. Failed test sources are revoked
+before replacement; the final source is revoked by normal test cleanup. The selected fallback
+budget is remembered in the tab for a subsequent manual preview/publication. Attempts and limits
+are visible, and exhaustion remains a failure. See [the onboarding guide](getting-started.md).
+
+Manual source reuse now uses a server-side filter on website, normalized page URL, audience
+and category before the listing limit. Older sources are not hidden by newer revoked test rows,
+and operator-only or other-category material is not silently overwritten. If multiple intended
+customer/company-profile sources match, the console asks which one to refresh. Automatic queries
+use indexed body text rather than title-only words. Link discovery honors the first HTML base
+URL, while retaining same-origin filtering even when the base points elsewhere.

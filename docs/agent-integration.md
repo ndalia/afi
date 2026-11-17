@@ -67,6 +67,7 @@ Every MCP protocol request requires the customer agent's `Authorization: Bearer 
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
+| `afi_search_knowledge` | `{"request":{"query":"shipping","source_id":"ks_..."}}` (`source_id` optional) | Published customer-facing knowledge passages, citations and freshness; no URL fetching or writes |
 | `afi_capabilities` | `{}` | Permitted business identity, capabilities, input schemas, versions, and approval metadata |
 | `afi_request` | `{"request": <IntentRequest>, "idempotency_key": "<stable-key>"}` | Current intent state, result/error, events, plan/approval metadata, and receipt |
 | `afi_request_status` | `{"intent_id": "<existing-intent-id>"}` | The caller's current authorized intent state; never retries a provider write |
