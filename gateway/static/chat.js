@@ -1,13 +1,14 @@
 "use strict";
 
 const consoleChat = { token: null, ready: false, busy: false, generation: 0, statusRequest: 0, lastQuestion: null };
+const chatQuestionPlaceholder = $("chat-question").placeholder;
 
 function chatControls() {
   $("chat-send").disabled = !consoleChat.ready || consoleChat.busy;
   $("chat-repeat").disabled = !consoleChat.ready || consoleChat.busy || !consoleChat.lastQuestion;
   $("chat-question").disabled = !consoleChat.ready || consoleChat.busy;
   $("chat-clear").disabled = !consoleChat.ready || consoleChat.busy;
-  $("chat-question").placeholder = consoleChat.ready ? "What does Stripe focus on, and what does it build?" : "Chat is unavailable. Check the local agent status above.";
+  $("chat-question").placeholder = consoleChat.ready ? chatQuestionPlaceholder : "Chat is unavailable. Check the local agent status above.";
 }
 
 function chatSession() {

@@ -15,6 +15,10 @@ class ChatStates(ConsoleTestCase):
         self.assertNotIn("error", status.get_attribute("class").split())
         for control in ("question", "send", "repeat", "clear"):
             self.assertTrue(self.page.locator(f"#chat-{control}").is_disabled())
+        question = self.page.locator("#chat-question")
+        self.assertEqual(question.evaluate("node => getComputedStyle(node).cursor"), "not-allowed")
+        self.assertEqual(question.evaluate("node => getComputedStyle(node).backgroundColor"),
+                         question.evaluate("node => getComputedStyle(node).borderTopColor"))
 
     def test_ready_chat_enables_controls_and_preserves_busy_state(self):
         self.page.route("**/v1/console-chat/status", lambda route: route.fulfill(
@@ -24,6 +28,8 @@ class ChatStates(ConsoleTestCase):
         for control in ("question", "send", "clear"):
             self.assertTrue(self.page.locator(f"#chat-{control}").is_enabled())
         self.assertTrue(self.page.locator("#chat-repeat").is_disabled())
+        self.assertEqual(self.page.locator("#chat-question").get_attribute("placeholder"),
+                         "What does Stripe focus on, and what does it build?")
         pending = []
         self.page.route("**/v1/console-chat/messages", lambda route: pending.append(route))
         self.page.fill("#chat-question", "What does Stripe build?")
