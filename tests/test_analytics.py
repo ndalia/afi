@@ -81,6 +81,28 @@ class SummaryTests(TestCase):
         self.assertEqual(percentiles([float(n) for n in range(1, 21)]),
                          {"count": 20, "p50_seconds": 10.0, "p95_seconds": 19.0})
 
+    def test_worker_settled_operations_count_as_their_outcome(self):
+        now = datetime(2026, 11, 16, tzinfo=timezone.utc)
+        at = now.isoformat()
+        rows = {"intents": [
+            {"id": "i1", "principal_id": "a", "capability": "returns.create", "status": "verification_pending",
+             "created_at": at, "operation_state": "verified"},
+            {"id": "i2", "principal_id": "a", "capability": "returns.create", "status": "verification_pending",
+             "created_at": at, "operation_state": "unknown"}], "events": [], "operations": []}
+        requests = summarize(rows, days=30, environment="sandbox", now=now)["requests"]
+        self.assertEqual(requests["by_status"], {"succeeded": 1, "verification_pending": 1})
+
+    def test_time_to_outcome_starts_before_the_provider_reads(self):
+        now = datetime(2026, 11, 16, tzinfo=timezone.utc)
+        rows = {"intents": [{"id": "i1", "principal_id": "a", "capability": "orders.track", "status": "succeeded",
+                             "created_at": now.isoformat()}],
+                "events": [{"intent_id": "i1", "type": "intent.received", "created_at": now.isoformat(),
+                            "started_at": (now - timedelta(seconds=2)).isoformat()},
+                           {"intent_id": "i1", "type": "intent.succeeded",
+                            "created_at": (now + timedelta(seconds=1)).isoformat()}], "operations": []}
+        report = summarize(rows, days=30, environment="sandbox", now=now)
+        self.assertEqual(report["by_capability"][0]["time_to_outcome"]["p50_seconds"], 3.0)
+
     def test_unresolved_operations_report_their_age(self):
         now = datetime(2026, 11, 16, tzinfo=timezone.utc)
         rows = {"intents": [], "events": [], "operations": [

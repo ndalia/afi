@@ -400,6 +400,7 @@ class Engine:
         plan is stored: a write plan always waits in ``pending_approval`` for an explicit approval of
         its exact hash. A replay returns the stored intent and never executes either.
         """
+        started_at = utcnow()
         if req.capability not in actor.scopes:
             raise api_error(403, "scope_required", "Credential does not authorize this capability")
         try:
@@ -445,7 +446,8 @@ class Engine:
                    "created_at": now, "updated_at": now, "plan": None, "policy_version": policy["version"],
                    "approval": None, "result": None, "receipt": None, "error": None}
             conn.insert_intent(doc, idempotency_key, request_hash)
-            self._event(conn, doc, "intent.received", {"capability": req.capability})
+            # started_at precedes the company reads above, so time to outcome includes provider latency.
+            self._event(conn, doc, "intent.received", {"capability": req.capability, "started_at": started_at})
             missing = [field for field in REQUIRED_FIELDS[req.capability] if field not in validated_input]
             if missing:
                 doc["result"] = {"missing_fields": missing, "message": "Submit the completed input with a new idempotency key"}

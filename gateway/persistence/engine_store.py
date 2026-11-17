@@ -300,12 +300,16 @@ class PostgresEngineTx:
         return self._q(tenant_id, query, params).fetchone() is not None
 
     def analytics_rows(self, tenant_id, since, limit):
-        intents = self._q(tenant_id, """SELECT id, principal_id, capability, status, created_at,
-                                            document -> 'error' ->> 'code' AS error_code
-                                     FROM intents WHERE tenant_id = %s AND created_at >= %s
-                                     ORDER BY created_at DESC LIMIT %s""", (tenant_id, since, limit)).fetchall()
+        intents = self._q(tenant_id, """SELECT i.id, i.principal_id, i.capability, i.status, i.created_at,
+                                            i.document -> 'error' ->> 'code' AS error_code,
+                                            o.state AS operation_state
+                                     FROM intents i LEFT JOIN operations o
+                                       ON o.tenant_id = i.tenant_id AND o.intent_id = i.id
+                                     WHERE i.tenant_id = %s AND i.created_at >= %s
+                                     ORDER BY i.created_at DESC LIMIT %s""", (tenant_id, since, limit)).fetchall()
         ids = [r["id"] for r in intents]
-        events = self._q(tenant_id, """SELECT intent_id, type, created_at FROM intent_events
+        events = self._q(tenant_id, """SELECT intent_id, type, created_at, data ->> 'started_at' AS started_at
+                                    FROM intent_events
                                     WHERE tenant_id = %s AND intent_id = ANY(%s) AND type = ANY(%s)""",
                          (tenant_id, ids, list(ANALYTICS_EVENTS))).fetchall() if ids else []
         operations = self._q(tenant_id, "SELECT state, created_at FROM operations WHERE tenant_id = %s",

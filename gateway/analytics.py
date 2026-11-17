@@ -14,6 +14,8 @@ ANALYTICS_EVENTS = ("intent.received", "approval.required", "approval.granted", 
 TERMINAL = frozenset({"succeeded", "denied", "failed", "needs_input"})
 UNRESOLVED_OPERATIONS = frozenset({"prepared", "dispatching", "awaiting_verification", "unknown", "escalated"})
 TRAFFIC = {"mock": "fixture", "sandbox": "sandbox", "live": "live"}
+# The outbox worker settles an operation before anyone reads its intent; count the settled outcome.
+SETTLED = {"verified": "succeeded", "failed": "failed", "aborted": "failed"}
 
 
 def _time(value) -> datetime:
@@ -44,10 +46,14 @@ def summarize(rows: dict, *, days: int, environment: str, now: datetime | None =
     intents, events, operations = rows["intents"], rows["events"], rows["operations"]
     by_intent: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
     for event in events:
-        by_intent[event["intent_id"]].append((_time(event["created_at"]), event["type"]))
+        moment = event.get("started_at") if event["type"] == "intent.received" else None
+        by_intent[event["intent_id"]].append((_time(moment or event["created_at"]), event["type"]))
     for timeline in by_intent.values():
         timeline.sort()
 
+    for intent in intents:
+        if intent["status"] == "verification_pending" and intent.get("operation_state") in SETTLED:
+            intent["status"] = SETTLED[intent["operation_state"]]
     statuses = Counter(i["status"] for i in intents)
     total = len(intents)
     capabilities: dict[str, Counter] = defaultdict(Counter)
