@@ -42,6 +42,9 @@ class ConnectorDescriptor:
 def fingerprint(connector: ConnectorConfig) -> str:
     """Identifies what a connector id points at, so a repointed id is not mistaken for the original."""
     identity = connector.model_dump(mode="json", exclude={"id", "roles", "enabled"})
+    if identity.get("mapping") is None:
+        # Connectors without a mapping keep the fingerprints already pinned on their operations.
+        identity.pop("mapping", None)
     return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:32]
 
 
