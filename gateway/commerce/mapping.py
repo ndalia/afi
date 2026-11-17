@@ -11,6 +11,7 @@ write or verify role to them. Provider output stays untrusted: every record is p
 into the strict contract models, and an order the caller does not own is reported as
 not visible.
 """
+import json
 import re
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
@@ -27,6 +28,7 @@ from .registry import ConnectorConfigError
 
 MAPPING_VERSION = 1
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_ERROR_BYTES = 16 * 1024
 MAX_PROVIDER_ROWS = 500
 MAX_RESULTS = 50
 SELECTOR = r"^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+){0,7}$"
@@ -44,7 +46,7 @@ class _Model(BaseModel):
 class FromPath(_Model):
     path: str = Field(pattern=SELECTOR, description="Dotted selector into one response record, e.g. price.amount")
     default: str | int | bool | None = None
-    transform: Literal["string", "dollars_to_cents"] | None = None
+    transform: Literal["string", "integer", "dollars_to_cents"] | None = None
 
 
 class Const(_Model):
@@ -225,6 +227,12 @@ def resolve_field(record: Any, spec: Any) -> Any:
         return str(value)
     if spec.transform == "dollars_to_cents":
         return _cents(value)
+    if spec.transform == "integer":
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+    return value
     return value
 
 
@@ -285,24 +293,42 @@ class MappedHttpConnector:
             if value != "":
                 params[key] = value
         try:
-            response = self._client.get(path, params=params)
+            with self._client.stream("GET", path, params=params) as response:
+                limit = MAX_RESPONSE_BYTES if response.status_code == 200 else MAX_ERROR_BYTES
+                content = self._bounded(response, limit)
         except httpx.HTTPError as exc:
             raise VerificationUnavailable(f"{self.provider} read failed: {type(exc).__name__}") from exc
         if response.status_code == 404:
             return None
         if response.status_code != 200:
+            # Only the status and headers decide; a truncated error body can at most refine a 401.
+            seen = httpx.Response(response.status_code, headers=response.headers, content=content or b"")
             raise VerificationUnavailable(f"{self.provider} read returned HTTP {response.status_code}",
-                                          code=access_code(response), retry_after_seconds=retry_after(response))
-        if len(response.content) > MAX_RESPONSE_BYTES:
+                                          code=access_code(seen), retry_after_seconds=retry_after(seen))
+        if content is None:
             raise InvalidEvidence(f"{self.provider} response exceeds the {MAX_RESPONSE_BYTES} byte limit")
         try:
-            body = response.json()
+            body = json.loads(content)
         except ValueError as exc:
             raise InvalidEvidence(f"{self.provider} returned non-JSON data") from exc
         value = select(body, endpoint.items)
         if value is _MISSING:
             raise InvalidEvidence(f"{self.provider} response has no {endpoint.items!r}")
         return value
+
+    @staticmethod
+    def _bounded(response: httpx.Response, limit: int) -> bytes | None:
+        """The body, read no further than ``limit`` bytes; None when it is longer."""
+        declared = response.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            return None
+        chunks, size = [], 0
+        for chunk in response.iter_bytes():
+            size += len(chunk)
+            if size > limit:
+                return None
+            chunks.append(chunk)
+        return b"".join(chunks)
 
     def search_products(self, ctx: CommerceContext, query: ProductQuery) -> list[Product]:
         endpoint = self.mapping.products

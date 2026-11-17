@@ -137,6 +137,30 @@ class MappedReadTests(TestCase):
         huge = json.dumps({"data": [], "pad": "x" * (2 * 1024 * 1024)}).encode()
         with self.assertRaises(InvalidEvidence):
             connector(Store(body=huge)).search_products(CTX, ProductQuery())
+        with self.assertRaises(VerificationUnavailable) as caught:
+            connector(Store(status=500, body=huge)).search_products(CTX, ProductQuery())
+        self.assertEqual(caught.exception.code, "verification_unavailable")
+
+    def test_bodies_are_read_no_further_than_the_limit(self):
+        def endless():
+            yield b'{"data": ['
+            for _ in range(10_000):
+                yield b"x" * 1024
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, content=endless()))
+        spec = ConnectorConfig(id="store", kind="mapped_http", provider="Store", roles=("read",), mapping=mapping())
+        reader = MappedHttpConnector(spec, None, transport=transport)
+        with self.assertRaises(InvalidEvidence):
+            reader.search_products(CTX, ProductQuery())
+
+    def test_cent_strings_are_parsed_as_integers(self):
+        products = {**mapping()["products"], "fields": {"id": {"path": "id", "transform": "string"}, "name": "name",
+                                                       "price_cents": {"path": "cents", "transform": "integer"}}}
+        body = json.dumps({"data": [{"id": 1, "name": "A", "cents": "3400"}]}).encode()
+        found = connector(Store(body=body), products=products).search_products(CTX, ProductQuery())
+        self.assertEqual(found[0].price_cents, 3400)
+        bad = json.dumps({"data": [{"id": 1, "name": "A", "cents": "34.5"}]}).encode()
+        with self.assertRaises(InvalidEvidence):
+            connector(Store(body=bad), products=products).search_products(CTX, ProductQuery())
 
     def test_orders_are_visible_only_to_their_customer(self):
         store = Store()
@@ -151,6 +175,20 @@ class MappedReadTests(TestCase):
         self.assertEqual((evidence.customer_id, evidence.return_exists), ("cus_alice", False))
         reader.get_order(CTX, "a/../b")
         self.assertEqual(store.requests[-1].url.raw_path, b"/api/orders/a%2F..%2Fb")
+
+
+class FingerprintTests(TestCase):
+    def test_connectors_without_a_mapping_keep_their_pinned_fingerprints(self):
+        from gateway.commerce.registry import fingerprint
+        spec = ConnectorConfig(id="company_api", kind="http", provider="Acme", roles=("read", "verify"),
+                               settings={"base_url": "https://api.acme.example", "timeout_ms": 5000},
+                               credential_ref="ACME_KEY")
+        # The value main computed before ConnectorConfig.mapping existed.
+        self.assertEqual(fingerprint(spec), "3d19eeacd813c3a0f83bc777704206f1")
+        mapped = ConnectorConfig(id="store", kind="mapped_http", provider="Store", roles=("read",), mapping=mapping())
+        changed = ConnectorConfig(id="store", kind="mapped_http", provider="Store", roles=("read",),
+                                  mapping=mapping(base_url="https://other.example"))
+        self.assertNotEqual(fingerprint(mapped), fingerprint(changed))
 
 
 class MappedBindingTests(TestCase):
