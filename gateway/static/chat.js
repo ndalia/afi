@@ -1,12 +1,14 @@
 "use strict";
 
 const consoleChat = { token: null, ready: false, busy: false, generation: 0, statusRequest: 0, lastQuestion: null };
+const chatQuestionPlaceholder = $("chat-question").placeholder;
 
 function chatControls() {
   $("chat-send").disabled = !consoleChat.ready || consoleChat.busy;
   $("chat-repeat").disabled = !consoleChat.ready || consoleChat.busy || !consoleChat.lastQuestion;
-  $("chat-question").disabled = consoleChat.busy;
-  $("chat-clear").disabled = consoleChat.busy;
+  $("chat-question").disabled = !consoleChat.ready || consoleChat.busy;
+  $("chat-clear").disabled = !consoleChat.ready || consoleChat.busy;
+  $("chat-question").placeholder = consoleChat.ready ? chatQuestionPlaceholder : "Chat is unavailable. Check the local agent status above.";
 }
 
 function chatSession() {
@@ -48,13 +50,15 @@ async function loadChatStatus() {
     if (token !== state.session?.operator.token || request !== consoleChat.statusRequest) return;
     consoleChat.ready = Boolean(result.enabled && result.ready);
     $("chat-status").textContent = result.message;
-    $("chat-status").classList.toggle("error", !consoleChat.ready);
+    $("chat-status").classList.toggle("environment-notice", result.enabled === false);
+    $("chat-status").classList.toggle("error", result.enabled !== false && !consoleChat.ready);
     $("chat-source").replaceChildren();
     if (result.source_url) $("chat-source").append(document.createTextNode("Published source: "), chatLink(result.source_url));
   } catch (error) {
     if (token !== state.session?.operator.token || request !== consoleChat.statusRequest) return;
     consoleChat.ready = false;
     $("chat-status").textContent = error.message;
+    $("chat-status").classList.remove("environment-notice");
     $("chat-status").classList.add("error");
   }
   chatControls();

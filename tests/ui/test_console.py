@@ -6,6 +6,58 @@ from tests.ui.harness import AGENT, OPERATOR, ConsoleTestCase
 RETURN = {"order_id": "ord_1001", "reason": "Wrong item"}
 
 
+class ChatStates(ConsoleTestCase):
+    def test_chat_off_is_informational_and_disables_controls(self):
+        self.open("chat")
+        status = self.page.locator("#chat-status.environment-notice")
+        status.wait_for()
+        self.assertIn("Console chat is off", status.inner_text())
+        self.assertNotIn("error", status.get_attribute("class").split())
+        for control in ("question", "send", "repeat", "clear"):
+            self.assertTrue(self.page.locator(f"#chat-{control}").is_disabled())
+        question = self.page.locator("#chat-question")
+        self.assertEqual(question.evaluate("node => getComputedStyle(node).cursor"), "not-allowed")
+        self.assertEqual(question.evaluate("node => getComputedStyle(node).backgroundColor"),
+                         question.evaluate("node => getComputedStyle(node).borderTopColor"))
+
+    def test_ready_chat_enables_controls_and_preserves_busy_state(self):
+        self.page.route("**/v1/console-chat/status", lambda route: route.fulfill(
+            json={"enabled": True, "ready": True, "message": "Ready for questions."}))
+        self.open("chat")
+        self.page.locator("#chat-status").filter(has_text="Ready for questions.").wait_for()
+        for control in ("question", "send", "clear"):
+            self.assertTrue(self.page.locator(f"#chat-{control}").is_enabled())
+        self.assertTrue(self.page.locator("#chat-repeat").is_disabled())
+        self.assertEqual(self.page.locator("#chat-question").get_attribute("placeholder"),
+                         "What does Stripe focus on, and what does it build?")
+        pending = []
+        self.page.route("**/v1/console-chat/messages", lambda route: pending.append(route))
+        self.page.fill("#chat-question", "What does Stripe build?")
+        self.page.locator("#chat-send").click()
+        self.page.locator("#chat-status").filter(has_text="Retrieving through MCP").wait_for()
+        for control in ("question", "send", "repeat", "clear"):
+            self.assertTrue(self.page.locator(f"#chat-{control}").is_disabled())
+        self.assertEqual(len(pending), 1)
+        pending[0].fulfill(json={
+            "answer": "Stripe builds payments tools.", "status": "answered", "model": "codex",
+            "duration_ms": 20, "citations": [], "tool_calls": []})
+        self.page.locator("#chat-status").filter(has_text="Answer complete.").wait_for()
+        self.assertTrue(self.page.locator("#chat-repeat").is_enabled())
+
+    def test_chat_configuration_and_request_failures_remain_errors(self):
+        for failure in ("configuration", "request"):
+            with self.subTest(failure=failure):
+                self.page.unroute("**/v1/console-chat/status")
+                self.page.route("**/v1/console-chat/status", lambda route: route.fulfill(
+                    json={"enabled": True, "ready": False, "message": "Publish the prepared Stripe public page before using chat."}
+                ) if failure == "configuration" else route.abort())
+                self.open("chat")
+                self.page.locator("#chat-status.error").wait_for()
+                self.assertNotIn("environment-notice", self.page.locator("#chat-status").get_attribute("class").split())
+                for control in ("question", "send", "repeat", "clear"):
+                    self.assertTrue(self.page.locator(f"#chat-{control}").is_disabled())
+
+
 class ConsoleStates(ConsoleTestCase):
     def test_needs_input_receipt_omits_unevaluated_grant(self):
         intent = self.submit("returns.create", {}, "receipt-needs-input")
