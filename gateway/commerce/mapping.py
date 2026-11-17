@@ -302,7 +302,10 @@ class MappedHttpConnector:
             return None
         if response.status_code != 200:
             # Only the status and headers decide; a truncated error body can at most refine a 401.
-            seen = httpx.Response(response.status_code, headers=response.headers, content=content or b"")
+            # The body is already decoded, so its transfer headers must not make httpx decode it again.
+            headers = {k: v for k, v in response.headers.items()
+                       if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}
+            seen = httpx.Response(response.status_code, headers=headers, content=content or b"")
             raise VerificationUnavailable(f"{self.provider} read returned HTTP {response.status_code}",
                                           code=access_code(seen), retry_after_seconds=retry_after(seen))
         if content is None:

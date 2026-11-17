@@ -141,6 +141,16 @@ class MappedReadTests(TestCase):
             connector(Store(status=500, body=huge)).search_products(CTX, ProductQuery())
         self.assertEqual(caught.exception.code, "verification_unavailable")
 
+    def test_compressed_error_bodies_keep_their_access_code(self):
+        import gzip
+        body = gzip.compress(b'{"code": "token_expired"}')
+        transport = httpx.MockTransport(lambda request: httpx.Response(
+            401, content=body, headers={"content-encoding": "gzip"}))
+        spec = ConnectorConfig(id="store", kind="mapped_http", provider="Store", roles=("read",), mapping=mapping())
+        with self.assertRaises(VerificationUnavailable) as caught:
+            MappedHttpConnector(spec, None, transport=transport).search_products(CTX, ProductQuery())
+        self.assertEqual(caught.exception.code, "reauthorization_required")
+
     def test_bodies_are_read_no_further_than_the_limit(self):
         def endless():
             yield b'{"data": ['
